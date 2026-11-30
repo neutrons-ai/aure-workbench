@@ -217,13 +217,14 @@ def _stack_table(spec: Any, layers: list[Any]) -> list[str]:
         "|---|---|---|---|---|",
     ]
     for index, layer in enumerate(layers):
-        material = spec.materials.get(layer.material)
+        material = spec.materials.get(layer.material_key)
         rho = f"{material.rho:g}" if material is not None else "?"
         last = index == len(layers) - 1
         thickness = "semi-infinite" if last else f"{layer.thickness:g}"
         roughness = "—" if last else f"{layer.roughness:g}"
         lines.append(
-            f"| `{layer.name}` | {layer.material} | {rho} | {thickness} | {roughness} |"
+            f"| `{layer.name}` | {layer.material_key} | {rho} | {thickness} | "
+            f"{roughness} |"
         )
     return lines
 

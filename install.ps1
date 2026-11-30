@@ -166,9 +166,9 @@ function Install-NrWorkbench {
 
     Write-NrwStatus 'Installing nr-workbench on Windows'
 
-    # git is needed twice over: to resolve the AuRE dependency, which is
-    # pinned by commit SHA rather than published to PyPI, and at run time,
-    # because every fit records the commit of the project it ran in.
+    # git is needed twice over: to resolve the AuRE dependency, a git
+    # reference to its main branch rather than a package on PyPI, and at run
+    # time, because every fit records the commit of the project it ran in.
     if (-not (Test-NrwCommand git)) {
         throw @'
 git is required but not installed. Install it with:
@@ -212,13 +212,15 @@ and run this installer again.
 
     # --force so re-running the installer upgrades in place rather than
     # refusing over the existing nrw.exe, and --reinstall-package so a moved
-    # `main` is fetched again instead of served from uv's cached checkout of
-    # that ref (it implies --refresh-package, and naming just this package
-    # leaves the heavy scientific dependencies cached).
+    # `main` of nr-workbench and of AuRE is fetched again instead of served
+    # from uv's cached checkout of that ref (it implies --refresh-package, and
+    # naming just these two packages leaves the heavy scientific dependencies
+    # cached).
     $uvArgs = @(
         'tool', 'install',
         '--force',
         '--reinstall-package', 'nr-workbench',
+        '--reinstall-package', 'aure',
         '--python', $python,
         $spec
     )

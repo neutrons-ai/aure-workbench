@@ -19,6 +19,7 @@ code cannot.
 from __future__ import annotations
 
 import hashlib
+import keyword
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -330,12 +331,10 @@ def _stack(table: ParameterTable) -> str:
             *_factory_body(spec, layers),
         ]
 
-    # `probe.back_reflection` deliberately emits nothing. It used to write a
-    # comment here, which read as though declaring it did something -- it did
-    # not, and an inverted stack with the flag set still fit upside down. It is
-    # now an assertion checked in `spec/validate.py` against the ordering and
-    # against the measured critical edge, and the ordering above is the whole
-    # of the mechanism.
+    # `probe.back_reflection` emits nothing: the stack's order above is the
+    # whole of the mechanism, and the flag is an assertion that
+    # `spec/validate.py` checks against that order and against the measured
+    # critical edge.
     return "\n".join(lines)
 
 
@@ -634,12 +633,15 @@ def _ident(name: str) -> str:
     refuses ``₂`` (``D₂O`` is a SyntaxError), and binds an identifier after
     NFKC normalisation, so ``xⅡ`` and ``xII`` would be one name. Every
     character but an ASCII letter, digit or underscore becomes ``_``, so the
-    identifier written is the one Python binds.
+    identifier written is the one Python binds. A Python keyword (``class``,
+    ``None``) is suffixed ``_``, as ``aure_import.spec_layer_name`` does.
     """
     cleaned = "".join(
         c if c.isascii() and (c.isalnum() or c == "_") else "_" for c in name
     )
-    return cleaned if not cleaned[0].isdigit() else f"_{cleaned}"
+    if cleaned[0].isdigit():
+        return f"_{cleaned}"
+    return f"{cleaned}_" if keyword.iskeyword(cleaned) else cleaned
 
 
 def _unique_idents(names: list[str], taken: set[str]) -> list[str]:

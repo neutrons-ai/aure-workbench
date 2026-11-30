@@ -218,6 +218,22 @@ def test_wheel_requires_the_tiled_client_unconditionally(
     assert "Provides-Extra: tiled" not in metadata
 
 
+def test_wheel_requires_aure_main_naming_no_commit(
+    wheel_path: Path, wheel_namelist: list[str]
+) -> None:
+    """nrw tracks AuRE's main: the requirement names no branch, tag or commit,
+    so an install takes whatever main holds."""
+    metadata_name = next(n for n in wheel_namelist if n.endswith(".dist-info/METADATA"))
+    with zipfile.ZipFile(wheel_path) as archive:
+        metadata = archive.read(metadata_name).decode("utf-8")
+
+    [aure] = [
+        line for line in metadata.splitlines() if line.startswith("Requires-Dist: aure")
+    ]
+
+    assert aure.split("git+", 1)[1] == "https://github.com/neutrons-ai/aure.git", aure
+
+
 def test_wheel_declares_only_the_expected_direct_references(
     wheel_path: Path, wheel_namelist: list[str]
 ) -> None:

@@ -95,8 +95,8 @@ def is_available() -> bool:
 def claude_code_supported() -> bool:
     """Whether the installed AuRE can use the Claude Code CLI as its endpoint.
 
-    AuRE is pinned by SHA and tracks ``main``, so an installed copy may predate
-    the ``claude_code`` provider. Telling somebody to set a provider their AuRE
+    nrw tracks AuRE's ``main``, and an installed copy may predate the
+    ``claude_code`` provider. Telling somebody to set a provider their AuRE
     does not have is worse than telling them nothing, so every message that
     offers it asks this first.
 
@@ -164,10 +164,9 @@ def endpoint_hint() -> str:
 def resolved_commit() -> str | None:
     """Return the git commit AuRE was installed from, if recorded.
 
-    Through v0.1.x AuRE reported ``version = "0.1.0"`` regardless of which
-    commit was installed; v1.0.0 reports a real number. Either way the version
-    cannot identify the code, because we track ``main`` and it moves between
-    releases. The direct-reference URL pip records at install time can.
+    The version cannot identify the code: nrw tracks AuRE's ``main``, which
+    moves between releases without changing the version it reports. The
+    direct-reference URL pip records at install time can.
 
     Returns:
         The 40-character commit, or ``None`` if it cannot be determined.
@@ -196,29 +195,6 @@ def resolved_commit() -> str | None:
     return str(commit) if commit else None
 
 
-def pinned_commit() -> str | None:
-    """Return the AuRE commit this nr-workbench requires, if it pins one.
-
-    Read from nr-workbench's own installed metadata -- the ``aure @ git+...@<sha>``
-    requirement -- so nothing of AuRE is imported.
-
-    Returns:
-        The commit, or ``None`` if the requirement names none.
-    """
-    import re
-    from importlib.metadata import PackageNotFoundError, requires
-
-    try:
-        requirements = requires("nr-workbench") or []
-    except PackageNotFoundError:
-        return None
-    for requirement in requirements:
-        match = re.match(r"^aure\s*@\s*\S+@([0-9a-f]{7,40})\s*(?:;|$)", requirement)
-        if match is not None:
-            return match.group(1)
-    return None
-
-
 def contract() -> dict[str, list[str]]:
     """Check that every AuRE function this package calls still exists.
 
@@ -238,7 +214,9 @@ def contract() -> dict[str, list[str]]:
         except ImportError as exc:
             raise AureUnavailableError(
                 f"Cannot import {module_name}: {exc}. "
-                "Reinstall with `pip install -e .` to restore the AuRE pin."
+                "Reinstall AuRE: re-run the nr-workbench installer "
+                "(docs/install.md), or in a clone `pip install --force-reinstall "
+                '--no-deps "aure @ git+https://github.com/neutrons-ai/aure.git"`.'
             ) from exc
         absent = [name for name in names if not hasattr(module, name)]
         if absent:

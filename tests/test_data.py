@@ -168,7 +168,7 @@ def test_availability_check_does_not_import_aure() -> None:
 def test_aure_contract_still_holds() -> None:
     """Every AuRE function this package calls must still exist.
 
-    AuRE is pinned by commit and has no stability policy. When this fails, the
+    nrw tracks AuRE's main, which has no stability policy. When this fails, the
     fix is in `aure_adapter` and nowhere else -- that is what the module is for.
     """
     pytest.importorskip("aure")
@@ -225,8 +225,8 @@ def test_validate_flags_unnormalised_data() -> None:
 
 
 @pytest.mark.integration
-def test_resolved_commit_identifies_the_pin() -> None:
-    """We pin a SHA on AuRE's main, so the commit is the only identity."""
+def test_resolved_commit_is_a_full_sha() -> None:
+    """nrw tracks AuRE's main, so the commit is the only identity."""
     pytest.importorskip("aure")
     from nr_workbench.aure_adapter import resolved_commit
 

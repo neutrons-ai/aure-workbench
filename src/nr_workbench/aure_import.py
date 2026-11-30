@@ -208,9 +208,10 @@ STATE_NAMING_SINCE = ((1, 0, 2), 31)
 STATE_NAMING_COMMIT = "94710c8e6667c53febc582e5fc87a895c7338c54"
 
 #: What `nrw aure run` writes into the output directory: the AuRE commit the
-#: run used and the one nrw pins. AuRE itself records ``git describe`` only
-#: when it runs from a checkout, and an install from the pin reports version
-#: 1.0.2, which both sides of 94710c8 report.
+#: run used. AuRE itself records ``git describe`` only when it runs from a
+#: checkout, and an installed AuRE reports only its version, which does not
+#: identify a commit of main: 94710c8 and the commits before it all report
+#: 1.0.2.
 AURE_COMMIT_FILE = "nrw-aure.json"
 
 _DESCRIBE_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-(\d+)-g[0-9a-f]+)?(?:-dirty)?$")
@@ -509,9 +510,8 @@ def state_naming(output_dir: Path) -> tuple[bool | None, str | None]:
 
     Read, in order, from:
 
-    1. :data:`AURE_COMMIT_FILE`: a run whose AuRE commit is 94710c8, or the
-       commit nrw pinned when it ran, is at or after it. An nrw that writes
-       the file pins 94710c8 or later.
+    1. :data:`AURE_COMMIT_FILE`: a run whose AuRE commit is 94710c8 is at
+       it. Any other commit is placed by the next two.
     2. ``run_info.json``'s ``git describe``, which places any commit of a
        checkout.
     3. ``run_info.json``'s package version: below 1.0.2 is before, above it
@@ -531,10 +531,7 @@ def state_naming(output_dir: Path) -> tuple[bool | None, str | None]:
         ran = {}
     ran = ran if isinstance(ran, dict) else {}
     commit = ran.get("aure_commit")
-    if isinstance(commit, str) and commit in {
-        STATE_NAMING_COMMIT,
-        ran.get("pinned_commit"),
-    }:
+    if commit == STATE_NAMING_COMMIT:
         return True, commit
 
     info = _run_info(output_dir)
@@ -813,29 +810,6 @@ def run_files(measurement: Any) -> set[str]:
     return known
 
 
-def run_of(output_dir: Path, scan: Any) -> int | None:
-    """Recover which steady run a finished AuRE run was fitted to.
-
-    ``nrw aure run`` leaves ``setup.yaml`` one level above its output, and that
-    file names the exact data files AuRE was given. Matching them back against
-    the scan is stronger than asking the user again: the model's layer
-    thicknesses are only meaningful next to the angles of the files that
-    produced them, and pairing them with a *different* run's angles would
-    validate, fit, and be wrong with nothing saying so.
-
-    Args:
-        output_dir: The AuRE output directory.
-        scan: A :class:`~nr_workbench.project.scan.ScanResult`.
-
-    Returns:
-        The run number, or ``None`` when there is no setup to read or its
-        files match no single run -- in which case the caller should ask.
-    """
-    matches = runs_of(output_dir, scan)
-    # Ambiguity is not a thing to resolve by picking one.
-    return matches.pop() if len(matches) == 1 else None
-
-
 #: Names a layer may not take in a spec: the probe's own, in parameter paths
 #: (``probe.intensity``), and the one the generated script's stack builds with.
 _TAKEN_NAMES = frozenset({"probe", "SLD"})
@@ -920,6 +894,21 @@ _LAYER_BOUNDS = (
 #: Nuisance parameters AuRE ties across the probes of a state, by the probe
 #: attribute each fits: one parameter per state, as AuRE fitted them.
 _NUISANCES = ("sample_broadening", "theta_offset", "background")
+
+#: The value AuRE gives a nuisance whose block names none
+#: (``model_builder._BACKGROUND_DEFAULTS`` and ``_ANGLE_NUISANCE_DEFAULTS``).
+_NUISANCE_INIT = {"sample_broadening": 0.0, "theta_offset": 0.0, "background": 1e-6}
+
+
+def _nuisance_enabled(block: Any) -> bool:
+    """AuRE's rule (``model_builder._nuisance_enabled``) for whether a nuisance
+    block asks for the parameter: its ``enabled`` flag when it has one, else
+    any of ``init``, ``value``, ``min``, ``max`` or ``fixed``."""
+    if not isinstance(block, dict) or not block:
+        return False
+    if "enabled" in block:
+        return bool(block["enabled"])
+    return any(key in block for key in ("init", "value", "min", "max", "fixed"))
 
 
 def _free_parameters(
@@ -1042,9 +1031,10 @@ def _declared_span(lo: Any, hi: Any) -> list[float] | None:
 def _fitted_intensities(fit: dict[str, dict[str, Any]]) -> tuple[list[str], bool]:
     """AuRE's names of the intensities a fit refined, and whether one is per file.
 
-    ``intensity <file>`` in a single state's co-refinement, ``<state> <file>
-    intensity`` across states: one per file. ``<state> intensity``: one per
-    state. File labels and state names hold no spaces.
+    *fit* is one state's (:func:`state_fit`), which names an intensity per file
+    ``intensity <label>`` and one per state ``intensity``, whatever spaces the
+    label or the state's name hold. A fit of a model recording no states is
+    not scoped, and may name one per state ``<state> intensity``.
     """
     names = sorted(
         name
@@ -1053,7 +1043,7 @@ def _fitted_intensities(fit: dict[str, dict[str, Any]]) -> tuple[list[str], bool
         or name.startswith("intensity ")
         or name.endswith(" intensity")
     )
-    per_file = [n for n in names if n.startswith("intensity ") or len(n.split()) >= 3]
+    per_file = [name for name in names if name.startswith("intensity ")]
     return names, len(per_file) > 1
 
 
@@ -1078,7 +1068,8 @@ def _probe_parameters(
     needs 37% more than the 0.45 degree one. A spec gives a parameter one
     starting value, so the segments start at the median of AuRE's values,
     within the bounds AuRE fitted them in. Sample broadening, theta offset and
-    background are one parameter per state, from AuRE's fitted value.
+    background are one parameter per state, from AuRE's fitted value; one whose
+    block says ``fixed: true`` is held at the value AuRE gave it.
     """
     values = fit.get("parameters") or {}
     bounds = fit.get("bounds") or {}
@@ -1114,8 +1105,14 @@ def _probe_parameters(
         )
 
     for attribute in _NUISANCES:
-        fitted_name = _fitted_as(fit, attribute)
         block = model.get(attribute) if isinstance(model.get(attribute), dict) else {}
+        if _nuisance_enabled(block) and block.get("fixed", False):
+            held = block.get("init", block.get("value", _NUISANCE_INIT[attribute]))
+            parameters.append(
+                {"path": f"probe.{attribute}", "fixed": float(held), "per": "state"}
+            )
+            continue
+        fitted_name = _fitted_as(fit, attribute)
         span = bounds.get(fitted_name) if fitted_name else None
         # Enabled with no fit to say where it ended: the range AuRE declared.
         if span is None and block.get("enabled"):

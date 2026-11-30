@@ -294,17 +294,47 @@ def _roughness_coherence(spec: Any) -> list[Contradiction]:
     nominal SLD was never attained anywhere in the profile --- and the
     roughness responsible had never been declared as a parameter at all, so it
     sat at whatever the scaffold wrote.
-    """
-    layers = list(getattr(spec, "stack", None) or [])
-    if len(layers) < 2:
-        return []
 
+    Each stack a state or series is built from is checked with the ranges that
+    apply in those groups: a state's own stack when it declares one. A path
+    with several ranges there is checked at their widest.
+    """
+    stacks = [(layers, groups) for layers, groups in spec.stacks() if groups]
+    several = len(stacks) > 1
+    found = []
+    for layers, groups in stacks:
+        where = f" in the stack of {', '.join(groups)}" if several else ""
+        found.extend(_roughness_in(list(layers), _ranges_in(spec, groups), where))
+    return found
+
+
+def _ranges_in(spec: Any, groups: list[str]) -> dict[str, tuple[float, float]]:
+    """The declared bounds of each path, from the parameters that apply in any
+    of *groups*: those with no ``in``, and those whose ``in`` names one."""
     declared: dict[str, tuple[float, float]] = {}
     for parameter in getattr(spec, "parameters", None) or []:
+        targets = getattr(parameter, "in_", None)
+        named = {entry.partition("#")[0] for entry in targets} if targets else None
+        if named is not None and not named.intersection(groups):
+            continue
         bounds = _bounds_of(parameter)
-        if bounds is not None:
-            declared[str(getattr(parameter, "path", ""))] = bounds
+        if bounds is None:
+            continue
+        path = str(getattr(parameter, "path", ""))
+        if path in declared:
+            low, high = declared[path]
+            bounds = (min(low, bounds[0]), max(high, bounds[1]))
+        declared[path] = bounds
+    return declared
 
+
+def _roughness_in(
+    layers: list[Any], declared: dict[str, tuple[float, float]], where: str
+) -> list[Contradiction]:
+    """:func:`_roughness_coherence` for one stack; *where* names it in the
+    message when the spec has several."""
+    if len(layers) < 2:
+        return []
     found = []
     for index, layer in enumerate(layers):
         name = getattr(layer, "name", "")
@@ -331,8 +361,9 @@ def _roughness_coherence(spec: Any) -> list[Contradiction]:
                     severity="warn",
                     subject=name,
                     message=(
-                        f"{name}'s interfaces may sum to {top + bottom:g} A "
-                        f"against a minimum thickness of {thickness:g} A, so "
+                        f"{name}'s interfaces{where} may sum to "
+                        f"{top + bottom:g} A against a minimum thickness of "
+                        f"{thickness:g} A, so "
                         f"{name}'s nominal SLD may be attained nowhere in the "
                         "profile and its thickness and SLD stop being separable. "
                         "That is either a layer being erased, or a deliberate "
@@ -355,8 +386,9 @@ def _roughness_coherence(spec: Any) -> list[Contradiction]:
                     severity="info",
                     subject=f"{name}.roughness",
                     message=(
-                        f"{name}'s roughness may reach {top:g} A against a "
-                        f"minimum thickness of {thickness:g} A. Past half, "
+                        f"{name}'s roughness{where} may reach {top:g} A "
+                        f"against a minimum thickness of {thickness:g} A. "
+                        "Past half, "
                         f"{name} is no longer interpretable as a slab: it is a "
                         "parametrisation of a graded SLD profile, which is fine "
                         "as long as the profile rather than the thickness is what "

@@ -390,6 +390,28 @@ def test_agent_instructions_name_the_files_and_the_boundary() -> None:
     assert "never assume air" in " ".join(text.split())
 
 
+def test_the_assistant_may_give_a_state_its_own_stack() -> None:
+    """The one edit under `states`: a layer present in only some states."""
+    flat = " ".join(
+        agent_instructions(
+            spec_path="m.yaml", notes_path="sample.md", skills=[], sample="S1"
+        ).split()
+    )
+
+    assert "The one edit allowed under `states` is a state's own `stack`" in flat
+    assert "a layer present in only some states" in flat
+
+
+def test_the_endpoint_is_told_where_a_state_only_layer_goes(project: Path) -> None:
+    """The proposal carries one stack; a state-only layer is edited in after,
+    and the description says which."""
+    system, _ = build_prompt(skeleton=SKELETON, notes="", skills=find_skills(project))
+    flat = " ".join(system.split())
+
+    assert "is written as that state's own `stack` by editing the spec" in flat
+    assert "say in `description` which layer is absent from which state" in flat
+
+
 def test_both_requests_give_the_same_stack_order(project: Path) -> None:
     """The endpoint was told "AMBIENT FIRST, SUBSTRATE LAST" for every sample
     -- back reflection -- while the assistant was told the last entry is the
