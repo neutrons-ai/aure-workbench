@@ -1,66 +1,20 @@
 # TODO
 
-## Per-state stacks in nrw-model/1: adopt AuRE's `states[].layers`
+## Path-to-path ties (`same_as:`)
 
-**Problem.** A spec has one stack for every state; `per:` scopes a parameter's
-*value*, never a layer's *presence*. So a layer present in some states and
-absent in others cannot be written: a native oxide reduced away under
-potential, an SEI that forms only after cycling, a swollen layer with no dry
-counterpart. Nor can a parameter be tied to a different path (`CuOx.rho` to
-`Cu.rho`), which would be the other way to express it.
-
-Found on copper-oxide/sample1 (2026-11-18): the co-refinement of 230539 (OCV)
-and 230546 (under potential), testing "the oxide is gone under potential",
-had to fake the absent layer by fixing the 230546 CuOx SLD at the Cu value.
-That is numerically equivalent to removing the layer (to within the Cu SLD
-box), but it is a workaround every reader has to be told about.
-
-**AuRE already solves this** (README, "When the states differ in structure";
-present in the AuRE nrw pins, 487a31dc): a state may declare its own complete
-`layers:`, states without one inherit the shared stack, and a tie naming a
-layer a state does not have simply does not apply there.
-
-**Work:**
-
-1. [x] Schema: an optional per-state stack in nrw-model/1 (`states[].stack`,
-   mirroring the top-level `stack:`); a state without one inherits the
-   top-level stack. Same beam-enters-last ordering rule.
-2. [x] Resolution: a `per: model`/`per: state` declaration whose layer a state
-   lacks skips that state, as in AuRE. A declaration whose `in:` *names* a
-   state lacking the layer is an error, not a skip.
-3. [x] Codegen: one refl1d `Stack` per distinct state stack; per-state stacks
-   are part of the spec hash.
-4. [x] `nrw model validate`: run the stack-order / critical-edge check per
-   state stack; report which states inherit and which declare their own.
-5. [x] `nrw aure import`: `aure_import.py` reads one `layers` list. Check what
-   happens today to an AuRE run whose states declare their own `layers` --
-   if they are silently dropped, that is a bug independent of this feature --
-   and carry them into the spec once (1) exists.
-6. [x] Bump the AuRE pin. nrw's environment runs 487a31dc (2026-09-21); AuRE
-   HEAD 4f15783 has 30 more commits, including the warning when ties are set
-   and no state declares `layers` (286bf81), held parameters (f67fce9), and
-   the posterior evidence estimators (5169e05, 2026-10-21:
-   `aure.tools.posterior_tools`, Laplace with the sampled covariance and
-   bridge sampling from the DREAM chains, reported beside the BIC estimate).
-   The copper-oxide/sample1 final pass needs the last one -- see below.
-7. [x] Tests: a two-state spec with an oxide in one state only builds, shares
-   what it should, and matches the faked-copper equivalent to numerical
-   precision.
-8. [x] Docs: the `nrw-model-spec` and `steady-state-corefinement` skills;
-   say that the faked-copper workaround is no longer needed.
-
-Lower priority, separate: path-to-path ties (`same_as:`), for the cases a
-per-state stack does not cover.
+Lower priority. A parameter cannot be tied to a different path (`CuOx.rho` to
+`Cu.rho`). Per-state stacks cover a layer present in only some states; this is
+for the cases they do not.
 
 ## Model-selection evidence: BIC vs AuRE's posterior evidence vs nested sampling
 
 `nrw assess` reports BIC only. AuRE's posterior evidence (Laplace + bridge
-sampling from the DREAM chains, item 6 above) should be cheap to apply to an
-nrw fit, since nrw already keeps the chain (`fit/<model>-chain.mc.gz`) and the
-prior box. Before deciding whether nrw reports it, compare it against BIC and
+sampling from the DREAM chains, `aure.tools.posterior_tools`, in the AuRE nrw
+installs) should be cheap to apply to an nrw fit, since nrw already keeps the
+chain (`fit/<model>-chain.mc.gz`) and the prior box. Before deciding whether nrw reports it, compare it against BIC and
 against dynesty on real fits:
 
-1. [ ] Apply `posterior_tools` to recorded nrw DREAM fits (needs item 6).
+1. [ ] Apply `posterior_tools` to recorded nrw DREAM fits.
 2. [ ] Compare on copper-oxide/sample1, which has dynesty evidence for both a
    decisive and a marginal comparison (sample report "To do: per-state
    stacks, then refit the final models", item 5).
@@ -86,29 +40,6 @@ long script runs is recorded as the script's output.
    of that run, or of any other report-figure running there at the time.
 3. [ ] Test: run twice with identical output; `whence` still resolves.
 
-## Left over from the per-state-stacks build (branch `per-state-stacks`)
-
-Noticed by the builder, outside that plan, and not done (2026-11-19):
-
-1. [x] `contradictions._roughness_coherence` still checks only the top-level
-   stack -- extend it to every state stack.
-2. [x] The summary that `aure_cmd._report_result` prints after an AuRE run
-   shows the template stack, not each state's own.
-3. [x] AuRE nuisance blocks marked `fixed: true` (background, theta_offset,
-   sample_broadening) are imported free over their window -- honour `fixed`.
-4. [x] `spec/explain.py`'s stack table looks up `layer.material`, not
-   `material_key`, so a layer with no explicit material shows "None | ?"
-   (predates the branch).
-5. [x] The authoring prompts (`nrw model new --print-prompt` / `--from-notes`)
-   do not mention per-state stacks.
-6. [x] `codegen/generator.py` keeps a comment explaining the code by an earlier
-   version ("It used to write a comment here"), against the describe-as-is rule.
-7. [x] `aure_import.run_of` is now used only by tests -- remove or reuse.
-8. [x] A layer named after a Python keyword (`class`, `None`) still generates a
-   SyntaxError in the fit script: `_unique_idents` should also avoid keywords.
-9. [x] `_fitted_intensities`' docstring says AuRE state names hold no spaces;
-   they can (`ocv 2`), and the code now handles it.
-
 ## Left over from the settled-is-complete build (branch `settled-is-complete`)
 
 Settled data is always used and later data just adds to the sample (the
@@ -132,9 +63,7 @@ person's choice:
    settle alone (`agent/watch.py:51-53`) and marks it fitted by run number
    (`_runs_already_fitted`, `watch.py:344`, `:427`); `apply` now copies segment 1
    as soon as it settles. `docs/agent.md:278-284` still promises this cannot
-   happen. Fix if the watcher stays: a run counts as fitted only when all its
-   current `data/steady` files were inputs of the fit. Moot if the agent is
-   retired (next section).
+   happen. Moot once `nrw agent watch` is retired (next section).
 5. [ ] LOW: a run quarantined at the source after part of it was copied is not
    an attention item (`experiment/apply.py:571` DEFERRED, `:129`
    `ATTENTION_ACTIONS`): its clean earlier segments stay in the sample and
@@ -143,26 +72,49 @@ person's choice:
 6. [ ] INFO: `arrival.py:9-11` and `:136-139` still say a settled run needs
    evidence about the sequence of runs to count as complete.
 
-## Retire `nrw agent` in favour of nr-watcher
+## Retire nrw's watching: `nrw agent watch`, and settling in `nrw experiment`
 
-The person's call (2026-11-19): the nr-watcher project now does what `nrw
-agent` does -- watch for settled measurements and run unattended sessions -- so
-nrw should stop carrying its own.
+The person's call (2026-11-19, narrowed 2026-11-30): nr-watcher now watches
+for settled measurements and starts the sessions, so nrw drops its own
+watcher. `nrw agent run` and its harness options (`--harness claude|opencode`,
+limits, `--task-file`) stay -- nr-watcher calls `nrw agent run` -- and so do
+`status` and `stop`, which manage the sessions `run` starts, and `guard`.
+Arrival is not nrw's concern anywhere: `nrw experiment` stops judging
+settling too (2026-11-30).
 
-1. [ ] Inventory what `nrw agent` is: `run`, `watch`, `status`, `stop`
-   (`agent/session.py`, `running.py`, `watch.py`, `harness/`), the
-   `[agent.limits]` table in `nrw.toml`, `--task-file`, ESCALATIONS.md and the
-   unattended-session text in the scaffolded `AGENTS.md`, `docs/agent.md`, and
-   the `analyst-handoff` skill's reading of an unattended session.
-2. [ ] Decide what stays in nrw. `nrw agent guard` is not unattended-only: it
-   is the PreToolUse hook that refuses the person's commands to *interactive*
-   assistants too (and has its own open item above), so it likely stays,
-   perhaps renamed out of `agent`. `nrw handoff` reads what a session left.
-3. [ ] Check what nr-watcher needs from nrw (commands it calls, files it reads)
-   so retiring `nrw agent` does not break it.
-4. [ ] Remove the rest, with its tests and docs. Simplifies: the watcher's
-   partial-run problem (item 4 above), the agent limits, and the
-   unattended-session paths through `apply` and the guard.
+1. [ ] Remove `nrw agent watch` (`cli.py` `agent_watch_command`,
+   `agent/watch.py`, `tests/test_agent_watch.py`) and its docs
+   (`docs/agent.md`, the `nrw.toml` template's mention of it).
+2. [ ] Remove both checks `nrw agent run` borrows from `agent/watch.py`,
+   rather than move them. The still-arriving warning
+   (`session._observe_arrival`): arrival is not nrw's concern. The "DO NOT
+   FIT these runs" quarantine list (`session._observe_quarantine`): a person
+   may start a session over any data, including runs they want to check, so
+   a session's prompt is the wrong place to forbid them. Then remove what in
+   `arrival.py` only those served.
+3. [ ] `nrw experiment` stops judging settling: no `settle_seconds`
+   (`[experiment.source]` in `nrw.toml`, `SETTLE_RANGE` in
+   `project/experiment_schema.py`, the Settings page), no `arriving` /
+   `settling` / `clock-skew` states (`experiment/status.py`, `views.py`,
+   `live.py`, `apply.py`, `arrival.py`), and `tiled/data.py` stops dating
+   pulled files back (`PULLED_AGE`). Decide first: settling is what keeps
+   `apply` from copying a file the reduction is still writing. Without it,
+   such a copy is kept, and the finished file is later reported as
+   SOURCE_CHANGED, "probably re-reduced" (`apply._already_copied`), with the
+   partial copy kept until a person moves it away.
+4. [ ] Review the web UI for decisions made for nrw-as-watcher that no
+   longer make sense. Starting points: the Experiment page's `arriving` /
+   `settling` / `quarantined` states and its `arriving` filter
+   (`static/experiment.js:21-24`, `:200-203`; `templates/experiment.html:36`);
+   the Settings page's settle time and "Watcher" choice
+   (`templates/settings.html:71-87`); the session task box's "An unattended
+   session needs this" (`templates/experiment.html:254`).
+5. [ ] Docstrings and comments that cite `nrw agent watch` (`arrival.py`,
+   `experiment/apply.py`, `experiment/model.py`, `experiment/config.py`,
+   `experiment/sources/local.py`, `session.py`) and
+   `tests/test_experiment_render.py`, which imports `watch`.
+6. [ ] Moots the watcher's partial-run HIGH finding (item 4 of the
+   settled-is-complete section); item 3 bears on items 1 and 6 there.
 
 ## Two `nrw fit run` at once can crash on the hash cache
 
