@@ -107,6 +107,7 @@ nr-workbench replaces that with:
 | [Getting started](docs/getting-started.md) | One analysis end to end on real data, from an empty folder to a promoted fit |
 | [The Experiment page](docs/experiment.md) | Organizing a beamtime's runs into samples, then fitting and curating fits in `nrw serve` |
 | [Sharing through Tiled](docs/experiment-sources.md#tiled-pushed-and-pulled-by-a-person) | `nrw tiled push`, `status` and `pull` |
+| [Linking an existing project to Tiled](docs/tiled-existing-project.md) | A project started before its data was on Tiled, joined to the experiment's node |
 | [Your first fit](docs/first-fit.md) | A first model from AuRE, when you have data and no layer stack yet |
 | [Fitting options](docs/fitting.md) | Choosing a fitter and its settings, for nrw's fits and for AuRE's |
 | [Settings](docs/settings.md) | Which file holds which setting, and what is sent to a language model |
@@ -142,3 +143,46 @@ The workflow, code standards, and review process are in
 ## License
 
 BSD 3-Clause. See [LICENSE](LICENSE).
+
+## Installing from a clone, editable
+
+To work on nr-workbench itself, install `nrw` from your clone as an editable
+uv tool. The `nrw` on your PATH then runs the code in the clone, so an edit
+takes effect the next time you run it, with nothing to reinstall:
+
+```bash
+git clone https://github.com/neutrons-ai/aure-workbench.git
+cd aure-workbench
+uv tool install --force --editable --python 3.13 .
+```
+
+`--force` replaces an `nrw` the installer put there. Run the command again
+after changing the dependencies in `pyproject.toml`; edits to the source need
+nothing. To go back to the released install, re-run the
+[installer](docs/install.md).
+
+AuRE comes from its git `main`, and uv keeps serving the checkout it cached.
+To take AuRE's latest `main`, from any directory:
+
+```bash
+uv tool upgrade nr-workbench --reinstall-package aure
+```
+
+It ends with "Nothing to upgrade", which is about nr-workbench, still running
+from your clone; the lines above it show AuRE fetched and reinstalled.
+`nrw doctor` shows the AuRE version and commit now installed.
+
+To run a local AuRE clone the same way, name it in an overrides file:
+
+```bash
+git clone https://github.com/neutrons-ai/aure.git ../aure
+echo "-e $(cd ../aure && pwd)" > ../aure-editable.txt
+uv tool install --force --editable --python 3.13 . --overrides ../aure-editable.txt
+```
+
+`--with-editable ../aure` does not work here: nr-workbench requires AuRE from
+git, and uv refuses two sources for one package, while an override replaces
+the requirement. A fit run against an editable AuRE records the clone's
+location as its AuRE, not a commit, so the record does not say which AuRE code
+ran: make the fits you mean to keep with AuRE installed from git. To go back to
+it, run the first `uv tool install` again, without `--overrides`.
