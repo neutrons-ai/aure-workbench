@@ -312,6 +312,45 @@ def _seconds(value: Any, bounds: tuple[int, int], name: str) -> int | float:
     return int(value) if float(value).is_integer() else float(value)
 
 
+def _ipts_change_message(
+    runs: int | None, before: str | None, after: str | None
+) -> str:
+    """What changing the IPTS from *before* to *after* does to the *runs* the
+    catalog holds (``None`` when it cannot be read).
+
+    A run's IPTS is not kept in the catalog: nrw takes it from ``nrw.toml``,
+    so every catalogued run belongs to whichever IPTS is set.
+    """
+    if runs is None:
+        held, them = (
+            "The catalog cannot be read, so nrw cannot tell whether it holds runs.",
+            "any it holds",
+        )
+    elif before:
+        held, them = f"The catalog holds {runs} run(s) from {before}.", "them"
+    else:
+        held, them = (
+            f"The catalog holds {runs} run(s), and nrw.toml names no IPTS.",
+            "them",
+        )
+    if after:
+        effect = (
+            f" Setting the IPTS to {after} makes {them} {after}'s runs: nrw takes "
+            "a run's IPTS from nrw.toml, so `nrw tiled push` writes "
+            f"{them} into {after}'s node on Tiled, and a data folder whose "
+            f"location names {{ipts}} becomes {after}'s."
+        )
+    else:
+        effect = (
+            f" Clearing the IPTS leaves {them} with none, and `nrw tiled` with "
+            "no experiment to push them to."
+        )
+    effect += " Nothing in the catalog itself changes."
+    if before and after:
+        effect += f" If they are {before}'s runs, keep {before}."
+    return held + effect
+
+
 def save(
     root: Path,
     changes: Mapping[str, Any],
@@ -365,15 +404,8 @@ def save(
         after = edits["beamtime"]["ipts"].value or None
         if after == before:
             return
-        held = (
-            f"The catalog holds {catalogued_runs} run(s) from {before or 'no IPTS'}."
-            if catalogued_runs is not None
-            else "The catalog cannot be read, so nrw cannot tell whether it holds runs."
-        )
         raise NeedsConfirmation(
-            CONFIRM_IPTS_CHANGE,
-            f"{held} Changing the IPTS to {after or 'none'} points nrw at "
-            "another experiment's data; runs already catalogued stay as they are.",
+            CONFIRM_IPTS_CHANGE, _ipts_change_message(catalogued_runs, before, after)
         )
 
     result = write_as_nrw(

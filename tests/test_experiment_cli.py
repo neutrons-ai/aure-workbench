@@ -457,6 +457,10 @@ def test_settings_asks_before_changing_a_catalogued_experiments_ipts(
     asked = CliRunner().invoke(main, args)
     assert asked.exit_code != 0 and "--confirm-ipts-change" in asked.output
     assert load_config(expt).ipts == "IPTS-00001"
+    said = " ".join(asked.output.split())
+    assert "makes them IPTS-2's runs" in said
+    assert "`nrw tiled push` writes them into IPTS-2's node" in said
+    assert "If they are IPTS-00001's runs, keep IPTS-00001." in said
 
     done = CliRunner().invoke(main, [*args, "--confirm-ipts-change"])
     assert done.exit_code == 0, done.output
@@ -468,3 +472,16 @@ def test_settings_check_says_what_the_folder_holds(expt: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "3 run(s), 234277 to 234283" in result.output
+
+
+def test_setting_a_first_ipts_says_the_catalogued_runs_become_its() -> None:
+    """A project started with no IPTS: its runs become the new IPTS's, which is
+    what linking it to Tiled wants, and nothing in the catalog is rewritten."""
+    from nr_workbench.project.settings import _ipts_change_message
+
+    said = _ipts_change_message(8, None, "IPTS-36897")
+
+    assert said.startswith("The catalog holds 8 run(s), and nrw.toml names no IPTS.")
+    assert "makes them IPTS-36897's runs" in said
+    assert "Nothing in the catalog itself changes." in said
+    assert "keep" not in said
