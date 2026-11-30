@@ -40,38 +40,6 @@ long script runs is recorded as the script's output.
    of that run, or of any other report-figure running there at the time.
 3. [ ] Test: run twice with identical output; `whence` still resolves.
 
-## Left over from the settled-is-complete build (branch `settled-is-complete`)
-
-Settled data is always used and later data just adds to the sample (the
-person's decision, 2026-11-19). Noticed by the builder, outside that plan:
-
-1. [ ] `spec/resolve.py` still refuses `segments: auto` when a header plans
-   more segments than are on disk -- `apply` copies a partial run that specs
-   then cannot use. Only `_autoreduction.dat` headers carry a plan. Removing
-   the refusal is consistent with the new rule, and less code.
-2. [ ] `SourceRun.last_subrun` (`experiment/inventory.py`) is no longer used.
-3. [ ] Known, by choice: a fit made before its run gained a segment is not
-   flagged (`nrw check` compares only the files the fit read). A
-   `run-gained-data` check was built and dropped for simplicity; it is ~55
-   lines in `commands/provenance_cmd.py` if it is ever wanted.
-
-Security review of that branch (2026-11-19), logged rather than fixed by the
-person's choice:
-
-4. [ ] HIGH (real use, not a vulnerability): `nrw agent watch` can fit a run's
-   first segment alone and never refit the full run. It judges a run ready on
-   settle alone (`agent/watch.py:51-53`) and marks it fitted by run number
-   (`_runs_already_fitted`, `watch.py:344`, `:427`); `apply` now copies segment 1
-   as soon as it settles. `docs/agent.md:278-284` still promises this cannot
-   happen. Moot once `nrw agent watch` is retired (next section).
-5. [ ] LOW: a run quarantined at the source after part of it was copied is not
-   an attention item (`experiment/apply.py:571` DEFERRED, `:129`
-   `ATTENTION_ACTIONS`): its clean earlier segments stay in the sample and
-   `apply` exits 0. Add an attention action naming the reason when a
-   quarantined or clock-skew run already has recorded copies.
-6. [ ] INFO: `arrival.py:9-11` and `:136-139` still say a settled run needs
-   evidence about the sequence of runs to count as complete.
-
 ## Retire nrw's watching: `nrw agent watch`, and settling in `nrw experiment`
 
 The person's call (2026-11-19, narrowed 2026-11-30): nr-watcher now watches
@@ -80,11 +48,16 @@ watcher. `nrw agent run` and its harness options (`--harness claude|opencode`,
 limits, `--task-file`) stay -- nr-watcher calls `nrw agent run` -- and so do
 `status` and `stop`, which manage the sessions `run` starts, and `guard`.
 Arrival is not nrw's concern anywhere: `nrw experiment` stops judging
-settling too (2026-11-30).
+settling too, and copies a run whose segments do not fit together rather
+than hold it back (2026-11-30). This takes in what was left over from the
+settled-is-complete build.
 
 1. [ ] Remove `nrw agent watch` (`cli.py` `agent_watch_command`,
    `agent/watch.py`, `tests/test_agent_watch.py`) and its docs
-   (`docs/agent.md`, the `nrw.toml` template's mention of it).
+   (`docs/agent.md`, the `nrw.toml` template's mention of it). This ends the
+   watcher's HIGH finding from the settled-is-complete review -- it could fit
+   a run's first segment alone and never refit the full run -- and the
+   `docs/agent.md:278-284` promise that it cannot.
 2. [ ] Remove both checks `nrw agent run` borrows from `agent/watch.py`,
    rather than move them. The still-arriving warning
    (`session._observe_arrival`): arrival is not nrw's concern. The "DO NOT
@@ -97,24 +70,39 @@ settling too (2026-11-30).
    `project/experiment_schema.py`, the Settings page), no `arriving` /
    `settling` / `clock-skew` states (`experiment/status.py`, `views.py`,
    `live.py`, `apply.py`, `arrival.py`), and `tiled/data.py` stops dating
-   pulled files back (`PULLED_AGE`). Decide first: settling is what keeps
-   `apply` from copying a file the reduction is still writing. Without it,
-   such a copy is kept, and the finished file is later reported as
-   SOURCE_CHANGED, "probably re-reduced" (`apply._already_copied`), with the
-   partial copy kept until a person moves it away.
-4. [ ] Review the web UI for decisions made for nrw-as-watcher that no
+   pulled files back (`PULLED_AGE`). `arrival.py`'s docstring, which says a
+   settled run needs evidence about the sequence of runs to count as
+   complete, goes with it, and so does the unused `SourceRun.last_subrun`
+   (`experiment/inventory.py`). Decide first: settling is what keeps `apply`
+   from copying a file the reduction is still writing. Without it, such a
+   copy is kept, and the finished file is later reported as SOURCE_CHANGED,
+   "probably re-reduced" (`apply._already_copied`), with the partial copy
+   kept until a person moves it away.
+4. [ ] `apply` copies a run whose segments do not fit together -- a missing
+   segment, a subrun mismatch, a run filed as both steady and time-resolved
+   (`arrival.segment_problems`, `agent/watch.quarantine_reason`) -- and
+   reports the problem as an attention item, rather than deferring the run
+   (`experiment/apply.py:571` DEFERRED, `:129` `ATTENTION_ACTIONS`). The
+   `quarantined` state goes.
+5. [ ] `spec/resolve.py` stops refusing `segments: auto` when a header plans
+   more segments than are on disk: copying a run before its last segment is
+   now the normal case. Only `_autoreduction.dat` headers carry a plan.
+6. [ ] `nrw check` flags a fit whose run has gained a segment since (a
+   `run-gained-data` check): today it compares only the files the fit read,
+   so a fit of segment 1 of 3 stays current after 2 and 3 arrive. A version
+   was built once and dropped uncommitted (about 55 lines in
+   `commands/provenance_cmd.py`); it has to be written again.
+7. [ ] Review the web UI for decisions made for nrw-as-watcher that no
    longer make sense. Starting points: the Experiment page's `arriving` /
    `settling` / `quarantined` states and its `arriving` filter
    (`static/experiment.js:21-24`, `:200-203`; `templates/experiment.html:36`);
    the Settings page's settle time and "Watcher" choice
    (`templates/settings.html:71-87`); the session task box's "An unattended
    session needs this" (`templates/experiment.html:254`).
-5. [ ] Docstrings and comments that cite `nrw agent watch` (`arrival.py`,
+8. [ ] Docstrings and comments that cite `nrw agent watch` (`arrival.py`,
    `experiment/apply.py`, `experiment/model.py`, `experiment/config.py`,
    `experiment/sources/local.py`, `session.py`) and
    `tests/test_experiment_render.py`, which imports `watch`.
-6. [ ] Moots the watcher's partial-run HIGH finding (item 4 of the
-   settled-is-complete section); item 3 bears on items 1 and 6 there.
 
 ## Two `nrw fit run` at once can crash on the hash cache
 

@@ -14,9 +14,16 @@ subfolders.
 Each file becomes a ``bytes`` node named as the file, with no metadata, in
 ``<experiments>/IPTS-<n>/autoreduction/`` -- the layout ``nrw tiled pull
 --data`` reads. ``<experiments>`` is ``projects/isaac`` unless
-``TILED_EXPERIMENT_PATH`` or ``--experiments`` names another node. The
-experiment's node must already exist; ``autoreduction/`` is made when it is
-missing. Everything made is given the experiment node's access tags.
+``TILED_EXPERIMENT_PATH`` or ``--experiments`` names another node.
+``autoreduction/`` is made when it is missing. Everything made is given the
+experiment node's access tags.
+
+The experiment's node must exist, unless ``--create-experiment`` is given:
+then a missing one is made with its parent's access tags, as the workflows
+repository's producers make a proposal's node (``access_tags=[project]``),
+so access to it is the same as to the project. The node is read back once
+made, and when the server did not keep its tags nothing is registered in it.
+This script cannot remove a node it made.
 
 This is external registration, as in the workflows repository's generic
 producer: nothing is uploaded. Each node points at the file's absolute path,
@@ -42,6 +49,9 @@ access tags sent as its own version sends them. ``uv run`` installs it:
         /SNS/REF_L/IPTS-37740/shared/autoreduce/new_reduction
     uv run tools/tiled_register_reduced.py \\
         /SNS/REF_L/IPTS-37740/shared/autoreduce/new_reduction --register
+    uv run tools/tiled_register_reduced.py \\
+        /SNS/REF_L/IPTS-37740/shared/autoreduce/new_reduction --register \\
+        --create-experiment
 """
 
 from __future__ import annotations
@@ -164,6 +174,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Register the files. Without it, nothing is written.",
     )
+    parser.add_argument(
+        "--create-experiment",
+        action="store_true",
+        help="Make the experiment's node, with its parent's tags, when it is missing.",
+    )
     return parser.parse_args(argv)
 
 
@@ -211,23 +226,40 @@ def main(argv: list[str] | None = None) -> int:
     from tiled.structures.core import StructureFamily
 
     url = args.url.rstrip("/")
-    experiment_path = f"{args.experiments.strip('/')}/{ipts}"
+    experiments = args.experiments.strip("/")
+    experiment_path = f"{experiments}/{ipts}"
     registered: list[Path] = []
     try:
         client = from_uri(url, api_key=os.environ.get("TILED_API_KEY") or None)
         try:
             experiment = client[experiment_path]
         except KeyError:
+            experiment = None
+        if experiment is None and not args.create_experiment:
             print(
-                f"{url}/{experiment_path} is not there, or not shared with you: "
-                "it must exist before files are registered in it."
+                f"{url}/{experiment_path} is not there, or not shared with you. "
+                "Give --create-experiment to make it."
             )
             return 1
-        tags = tags_of(experiment)
-        try:
-            autoreduction = experiment[AUTOREDUCTION]
-        except KeyError:
-            autoreduction = None
+        if experiment is None:
+            try:
+                parent = client[experiments]
+            except KeyError:
+                print(f"{url}/{experiments} is not there, or not shared with you.")
+                return 1
+            tags, autoreduction = tags_of(parent), None
+            if not tags:
+                print(
+                    f"{experiments} carries no access tags to give the experiment: "
+                    "a node made with none is its maker's alone. Nothing was made."
+                )
+                return 1
+        else:
+            tags = tags_of(experiment)
+            try:
+                autoreduction = experiment[AUTOREDUCTION]
+            except KeyError:
+                autoreduction = None
         if (
             autoreduction is not None
             and autoreduction.structure_family != StructureFamily.container
@@ -238,6 +270,8 @@ def main(argv: list[str] | None = None) -> int:
         there = set(autoreduction.keys()) if autoreduction is not None else set()
         to_register = [path for path in angle_files if path.name not in there]
         print(f"Server:      {url}")
+        if experiment is None:
+            print(f"Experiment:  {experiment_path}, not there: to make")
         print(f"Destination: {experiment_path}/{AUTOREDUCTION}/, tags {tags}")
         print(f"Folder:      {folder}")
         print(
@@ -247,11 +281,36 @@ def main(argv: list[str] | None = None) -> int:
         if not to_register:
             return 0
         if not args.register:
+            if experiment is None:
+                print(f"  would make {experiment_path}, tags {tags}")
             for path in to_register:
                 print(f"  would register {path.name}")
             print(f"--register would register {len(to_register)} file(s).")
             return 0
 
+        if experiment is None:
+            parent.create_container(ipts, metadata={}, access_tags=tags)
+            # Read back from the server: what the client returns from making
+            # it holds the tags it sent, not the ones the server kept.
+            try:
+                experiment = client[experiment_path]
+            except KeyError:
+                print(
+                    f"Made {experiment_path}, but this login cannot read it back, "
+                    "so it does not carry the tags it was given. Nothing was "
+                    "registered. Only an admin of the server can remove it."
+                )
+                return 1
+            held = tags_of(experiment)
+            if not set(tags) <= set(held):
+                print(
+                    f"Made {experiment_path} WITHOUT the tags it was given ({tags}): "
+                    f"it has {held or 'none'}. Nothing was registered. Only an "
+                    "admin of the server can remove it."
+                )
+                return 1
+            tags = held
+            print(f"Made {experiment_path}, tags {held}")
         if autoreduction is None:
             autoreduction = experiment.create_container(
                 AUTOREDUCTION, metadata={}, access_tags=tags
