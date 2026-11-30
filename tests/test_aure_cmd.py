@@ -775,26 +775,6 @@ def test_import_infers_the_run_from_the_setup(sample: Path, fake_aure) -> None:
     assert document["states"][0]["run"] == 218386
 
 
-def test_run_of_matches_the_files_the_setup_named(sample: Path) -> None:
-    """The link is the data files themselves, not the directory's name."""
-    from nr_workbench.aure_import import run_of
-    from nr_workbench.project.scan import scan_sample
-
-    _run("aure", "new", "Sample1")
-    output = sample / "samples/Sample1/aure/Sample1-218386/output"
-    output.mkdir(parents=True, exist_ok=True)
-
-    assert run_of(output, scan_sample(sample, "Sample1")) == 218386
-
-
-def test_run_of_declines_to_guess_without_a_setup(sample: Path, tmp_path: Path) -> None:
-    """An output directory somebody moved is not evidence of anything."""
-    from nr_workbench.aure_import import run_of
-    from nr_workbench.project.scan import scan_sample
-
-    assert run_of(tmp_path, scan_sample(sample, "Sample1")) is None
-
-
 def test_our_knobs_beat_the_scientists_shell(
     sample: Path, fake_aure, monkeypatch
 ) -> None:
@@ -1122,6 +1102,23 @@ def _coref_run(project: Path, **run_info) -> Path:
     return output
 
 
+def test_run_reports_each_states_own_stack(sample: Path, capsys) -> None:
+    """ocv2 declares its own layers, without the oxide: its stack is shown as
+    it was built, not the template's."""
+    from nr_workbench.commands.aure_cmd import _report_result
+
+    output = _coref_run(sample)
+
+    _report_result(output, sample)
+
+    printed = capsys.readouterr().out
+    ocv1, ocv2 = printed.split("stack of ocv2")
+    assert "stack of ocv1" in ocv1
+    assert "CuOx" in ocv1
+    assert "CuOx" not in ocv2
+    assert "520 A" in ocv2
+
+
 def _import(*extra: str):
     return _run(
         "aure",
@@ -1202,9 +1199,8 @@ def test_a_single_state_run_from_an_older_aure_still_imports(sample: Path) -> No
 def test_run_records_which_aure_commit_it_used(
     sample: Path, fake_aure, monkeypatch
 ) -> None:
-    """AuRE records `git describe` only from a checkout; installed from the
-    pin, its version says nothing about the commit."""
-    from nr_workbench.aure_adapter import pinned_commit
+    """AuRE records `git describe` only from a checkout; installed, its
+    version says nothing about the commit."""
     from nr_workbench.aure_import import AURE_COMMIT_FILE
 
     monkeypatch.setattr(
@@ -1219,10 +1215,7 @@ def test_run_records_which_aure_commit_it_used(
             sample / "samples/Sample1/aure/Sample1-218386/output" / AURE_COMMIT_FILE
         ).read_text(encoding="utf-8")
     )
-    assert recorded == {
-        "aure_commit": "c0ffee" + "0" * 34,
-        "pinned_commit": pinned_commit(),
-    }
+    assert recorded == {"aure_commit": "c0ffee" + "0" * 34}
 
 
 def test_a_dry_run_records_no_commit(sample: Path) -> None:

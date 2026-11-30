@@ -3,9 +3,9 @@
 nr-workbench does not implement the provider — AuRE does. What it owns is the
 *advice*: every "no endpoint configured" message should offer
 `LLM_PROVIDER=claude_code` when the installed AuRE has that provider, and must
-not when it does not. AuRE is pinned by SHA and tracked on `main`, so an
-installed copy can easily predate it, and advice naming a provider the user
-cannot select is worse than no advice at all.
+not when it does not. nrw tracks AuRE's `main`, so an installed copy can
+easily predate it, and advice naming a provider the user cannot select is worse
+than no advice at all.
 
 The detection is a file check rather than an import because `aure.llm.providers`
 pulls in langchain, and this runs from error paths and from `nrw doctor`.

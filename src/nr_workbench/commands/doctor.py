@@ -64,11 +64,10 @@ def _package_version(name: str) -> str | None:
 def _aure_commit() -> str | None:
     """Recover the git commit aure was installed from, if recorded.
 
-    Through v0.1.x aure's ``pyproject.toml`` reported ``0.1.0`` across every
-    tag. v1.0.0 reports a real version, but we pin a SHA on ``main``, so the
-    version string still cannot identify a build. pip records the actual source
-    in ``direct_url.json`` for a VCS install, which is the only reliable
-    identifier -- and it is what belongs in a provenance record.
+    nrw tracks aure's ``main``, which moves without changing the version it
+    reports, so the version string cannot identify a build. pip records the
+    actual source in ``direct_url.json`` for a VCS install, which is the only
+    reliable identifier -- and it is what belongs in a provenance record.
 
     Returns:
         The resolved commit SHA, a URL, or None if not determinable.
@@ -118,8 +117,8 @@ def collect_checks() -> list[Check]:
         detail = version
         if name == "aure":
             commit = _aure_commit()
-            # We pin a SHA on aure's main, so two installs can share a
-            # declared version and be different code. Show the commit; it is
+            # nrw tracks aure's main, so two installs can share a declared
+            # version and be different code. Show the commit; it is
             # the only thing that identifies what is actually here.
             detail = (
                 f"{version} @ {commit[:12]}"

@@ -36,17 +36,16 @@ classifiers = [
 # them in -- we import them directly, and an undeclared transitive dependency
 # is a trap.
 #
-# AuRE is pinned by SHA, not tag or version. Through v0.1.x every build
-# reported version "0.1.0" regardless of the commit, and v0.1.0/v0.1.1 pointed
-# at the same commit, so pip's resolver could not tell them apart. v1.0.0
-# finally reports a real number, but the pin stays a SHA because main moves
-# between releases and we track it. Because this is a PEP 508 direct
-# reference, nr-workbench is install-from-git, not PyPI -- and it will stay
-# that way: the PyPI name `aure` is taken by an unrelated project, so there is
-# no version of this that ends in `pip install nr-workbench`.
+# AuRE is a direct git reference to its main branch, with no commit or
+# version: nrw tracks main. The PyPI name `aure` belongs to an unrelated
+# project, so AuRE is install-from-git, and so is nr-workbench -- there is no
+# version of this that ends in `pip install nr-workbench`. The installers
+# re-fetch AuRE on every upgrade (`--reinstall-package aure`); without that, uv
+# keeps serving the checkout it cached. The installed commit is what
+# identifies a build, and every fit records it (`provenance/env.py`).
 #
-# Currently 94710c8, 31 commits past the v1.0.2 release (it still reports
-# 1.0.2, which is why the SHA is what identifies it). What nrw relies on there:
+# What nrw relies on, in AuRE from 94710c8 on (versions above 1.0.2; 94710c8
+# itself still reports 1.0.2):
 #
 # * A state may declare its own `layers` / `substrate`. A tied parameter --
 #   including one of a layer only some states have -- is named
@@ -62,27 +61,8 @@ classifiers = [
 # * `aure.state.reported_fit` picks the fit a run reports; `aure_import.py`
 #   keeps its own copy of that rule, because it reads final_state.json
 #   without importing AuRE.
-#
-# The pin before it, 487a31d (v1.0.2 itself), is where
-# AuRE READS `_autoreduction.dat` ITSELF. Until that bump, nrw and AuRE
-# disagreed about the same files: nrw's `PARTIAL_RE` matches both reduction
-# dialects, so `nrw sample scan` called them per-angle segments, while AuRE saw
-# no instrument claiming them and read each as a complete curve with dQ as FWHM
-# and no incident angle -- a 2.355x resolution error on a file whose header
-# says `sigma`, plus the loss of every per-angle nuisance parameter. That
-# mismatch is why IPTS-37740 was fitted through hand-written model specs
-# instead of `nrw aure run`.
-#
-# The bump also brings: `theta` / `dq_is_fwhm` declarable per file in a setup
-# (the escape hatch for a format AuRE does not read yet), `aure formats` for
-# asking what it does read, and REF_L split into `REF_L_v1` / `REF_L_v2` with
-# the old names kept as aliases. See AuRE's docs/plan-new-reduction-format.md.
-#
-# Advanced to 487a31d for `aure --version`, which had reported 0.1.0 since
-# 0.1 because `cli.py` carried the number as a literal. That is the bug
-# `provenance/env.py` works around by recording the commit instead, and it
-# is why that workaround stays: the version is now truthful, but a SHA on
-# main still identifies a build and a version string still does not.
+# * AuRE reads `_autoreduction.dat` itself (REF_L_v2), so nrw and AuRE agree
+#   that those files are per-angle segments.
 dependencies = [
   "numpy>=1.24",
   "scipy>=1.11",
@@ -122,7 +102,7 @@ dependencies = [
   # and later send `access_tags`, which a 0.2.18 server ignores, making each
   # node its maker's alone. Move this with the server.
   "tiled[minimal-client]==0.2.18",
-  "aure @ git+https://github.com/neutrons-ai/aure.git@94710c8e6667c53febc582e5fc87a895c7338c54",
+  "aure @ git+https://github.com/neutrons-ai/aure.git",
 ]
 
 [project.optional-dependencies]
@@ -130,7 +110,7 @@ nexus = ["h5py>=3.9"]
 # The ISAAC schema mapping lives upstream: data-assembler produces neutral
 # typed records, nr-isaac-format maps them and talks to the Portal. Both are
 # git references, so this extra cannot go to PyPI -- which nr-workbench cannot
-# anyway while `aure` is pinned the same way.
+# anyway, while `aure` is a git reference too.
 isaac = [
   "nr-isaac-format @ git+https://github.com/isaac-neutrons/nr-isaac-format.git",
   "data-assembler @ git+https://github.com/isaac-neutrons/data-assembler.git",

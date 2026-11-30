@@ -716,6 +716,31 @@ def test_a_layer_named_with_a_subscript_generates_python() -> None:
     assert [layer.name for layer in built] == ["D₂O", "Film", "Si"]
 
 
+def test_layers_named_as_python_keywords_generate_python() -> None:
+    """`class` and `None` are names a layer may take, and SyntaxErrors as the
+    identifiers the factory binds them to."""
+    payload = {
+        **BASE,
+        "materials": {
+            **BASE["materials"],
+            "class": {"rho": 6.36},
+            "None": {"rho": 3.0},
+        },
+        "stack": [
+            {"name": "class", "thickness": 0, "roughness": 5},
+            {"name": "None", "thickness": 30, "roughness": 5},
+            *BASE["stack"][1:],
+        ],
+    }
+
+    source = generate(table_from(payload, {"a": 2, "b": 1}), now=FIXED_TIME)
+
+    compile(source, "<generated>", "exec")
+    assert "    class_ = SLD('class', rho=6.36)" in source
+    built = _factories_run(source)["create_sample"]()
+    assert [layer.name for layer in built] == ["class", "None", "Film", "Si"]
+
+
 def test_names_python_would_bind_as_one_build_their_own_stacks() -> None:
     """Python binds `create_sample_xⅡ` and `create_sample_xII` as one name, so
     the second state's stack was built for both."""

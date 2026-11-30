@@ -352,6 +352,11 @@ def build_prompt(
         "`reduced_dir`, `schema`, `name` or `sample`. Those are read from the "
         "files on disk and are already correct. Anything you return for them "
         "will be discarded.\n"
+        "- A layer present in only some states (an oxide reduced away under "
+        "potential, an SEI that forms only after cycling) is written as that "
+        "state's own `stack` by editing the spec afterwards. Return the shared "
+        "stack, and say in `description` which layer is absent from which "
+        "state.\n"
         "- Use the state and series names given in the skeleton when you write "
         "`in:` lists.\n"
         "- Prefer FEWER layers. Every layer under about 30 A is barely "
@@ -940,6 +945,11 @@ Fill in the model spec at {spec_path} for sample {sample}.
    exactly as they are, and add no angles. Each incident angle is read from its
    data file's own header when the spec is resolved. A `null` angle is one no
    file records, for the person who measured it to give -- never fill it in.
+
+   The one edit allowed under `states` is a state's own `stack`, for a layer
+   present in only some states (an oxide reduced away under potential): that
+   state gets the complete stack it is built from, in the same order as the
+   top-level one, and every other state keeps the top-level stack.
 
 4. {order}
 

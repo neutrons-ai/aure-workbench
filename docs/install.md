@@ -23,9 +23,9 @@ is also what stops a truncated download from running half an installation.
 
 1. **Checks the platform** — macOS or Linux; anything else stops with a pointer to
    the PowerShell command or WSL2.
-2. **Checks for `git`.** It is needed twice over: to fetch AuRE, which is pinned by
-   commit SHA rather than published to PyPI, and at run time, because every fit
-   records the commit of the project it ran in. `curl` is checked too, but only on
+2. **Checks for `git`.** It is needed twice over: to fetch AuRE, a git dependency
+   on its main branch rather than a package on PyPI, and at run time, because every
+   fit records the commit of the project it ran in. `curl` is checked too, but only on
    the path that has to download uv. A missing tool gets a package-manager hint
    rather than just a complaint.
 3. **Installs [uv](https://github.com/astral-sh/uv)** if you do not have it, into
@@ -86,10 +86,13 @@ in the URL stripped.
 
 ## What you are trusting
 
-Two things, and it is better to say so than to imply otherwise:
+Three things, and it is better to say so than to imply otherwise:
 
 - **This repository.** The command fetches `install.sh` from `main`, so whoever can
   push there can change what runs on your machine.
+- **[AuRE](https://github.com/neutrons-ai/aure)'s `main`.** nr-workbench names no
+  AuRE commit, so you get whatever AuRE's `main` holds at install time, and whoever
+  can push there can change it too. Every fit records the AuRE commit it ran with.
 - **[astral.sh](https://astral.sh).** The script downloads uv's own installer from
   `https://astral.sh/uv/install.sh` and runs it. That fetch is HTTPS to a fixed URL
   and the download is checked before it is executed, but it is not pinned to a
@@ -102,10 +105,10 @@ Everything the installer writes lives under your home directory. It never uses
 
 ## Upgrading
 
-Re-run the installer. It passes `--force --reinstall-package nr-workbench`, so a
-moved `main` is fetched again rather than served from uv's cached checkout of that
-ref, while the heavy scientific dependencies stay cached and the upgrade takes
-seconds.
+Re-run the installer. It passes `--force --reinstall-package nr-workbench
+--reinstall-package aure`, so a moved `main` of either is fetched again rather than
+served from uv's cached checkout of that ref, while the heavy scientific
+dependencies stay cached and the upgrade takes seconds.
 
 Run `nrw init` in each of your existing project folders afterwards. It never
 overwrites a file you have edited, and it refreshes the generated JSON Schema and

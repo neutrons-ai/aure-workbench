@@ -17,9 +17,8 @@ seconds is the fit.
 > **Prerequisite.** `curl -fsSL https://raw.githubusercontent.com/neutrons-ai/aure-workbench/main/install.sh | sh`
 > (Windows: `irm https://raw.githubusercontent.com/neutrons-ai/aure-workbench/main/install.ps1 | iex`;
 > from a checkout: `pip install -e .`). Run `nrw doctor` afterwards — it reports
-> every dependency plus the resolved AuRE commit, which matters because we pin a
-> SHA on AuRE's `main`: two installs can report the same version and be different
-> code.
+> every dependency plus the resolved AuRE commit, which matters because nrw tracks
+> AuRE's `main`: two installs can report the same version and be different code.
 
 ---
 

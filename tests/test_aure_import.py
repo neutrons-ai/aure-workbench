@@ -532,6 +532,43 @@ def test_a_fixed_intensity_is_not_made_free() -> None:
     assert "probe.intensity" not in {p["path"] for p in spec["parameters"]}
 
 
+@pytest.mark.parametrize(
+    ("attribute", "block", "held"),
+    [
+        # The model-level shape, with its `enabled` flag.
+        (
+            "background",
+            {"enabled": True, "fixed": True, "init": 2e-6, "min": 0.0, "max": 1e-5},
+            2e-6,
+        ),
+        # The per-state shape, which has no `enabled` key.
+        ("theta_offset", {"value": 0.003, "fixed": True}, 0.003),
+        # No value: AuRE's own.
+        ("sample_broadening", {"fixed": True, "min": 0.0, "max": 0.5}, 0.0),
+    ],
+)
+def test_a_fixed_nuisance_is_imported_held(
+    attribute: str, block: dict, held: float
+) -> None:
+    """AuRE withholds the range of a nuisance declared `fixed: true` and
+    applies its value; the spec holds it there rather than fitting it over
+    the window the block also names."""
+    model = {**MODEL, attribute: block}
+
+    spec = to_spec(model=model, sample="S", name="n", states=STATES)
+
+    [entry] = [p for p in spec["parameters"] if p["path"] == f"probe.{attribute}"]
+    assert entry == {"path": f"probe.{attribute}", "fixed": held, "per": "state"}
+
+
+def test_a_disabled_fixed_nuisance_is_not_imported() -> None:
+    model = {**MODEL, "background": {"enabled": False, "fixed": True, "init": 2e-6}}
+
+    spec = to_spec(model=model, sample="S", name="n", states=STATES)
+
+    assert "probe.background" not in {p["path"] for p in spec["parameters"]}
+
+
 def test_to_spec_refuses_without_states() -> None:
     """The schema rejects a spec with neither a state nor a series."""
     with pytest.raises(ImportError_, match="at least one state"):
@@ -1255,6 +1292,7 @@ def test_a_legacy_single_states_prefix_is_read_through() -> None:
         ({"git_describe": "v1.0.3"}, True),
         ({"aure_version": "1.0.1"}, False),
         ({"aure_version": "0.1.0"}, False),
+        ({"aure_version": "1.0.3"}, True),
         ({"aure_version": "1.1.0"}, True),
         # 1.0.2 is reported on both sides of the commit: it cannot be placed.
         ({"aure_version": "1.0.2"}, None),
@@ -1280,20 +1318,17 @@ def test_a_run_recording_nothing_cannot_be_placed(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("ran", "placed"),
     [
-        # The commit itself, as an install from the pin records it.
+        # The commit itself, as an install of it records it.
         ({"aure_commit": "94710c8e6667c53febc582e5fc87a895c7338c54"}, True),
-        # The commit nrw pinned when it ran: never older, for an nrw that
-        # records this file.
-        ({"aure_commit": "aa" * 20, "pinned_commit": "aa" * 20}, True),
         # A commit nrw does not know, on a 1.0.2 install: no telling.
-        ({"aure_commit": "bb" * 20, "pinned_commit": "aa" * 20}, None),
-        ({"aure_commit": None, "pinned_commit": "aa" * 20}, None),
+        ({"aure_commit": "bb" * 20}, None),
+        ({"aure_commit": None}, None),
     ],
 )
 def test_the_commit_nrw_recorded_places_an_installed_aure(
     tmp_path: Path, ran: dict, placed: bool | None
 ) -> None:
-    """An install from the pin records no `git describe`, and reports 1.0.2."""
+    """An installed AuRE records no `git describe`, and 94710c8 reports 1.0.2."""
     from nr_workbench.aure_import import AURE_COMMIT_FILE, state_naming
 
     (tmp_path / "run_info.json").write_text(
@@ -1318,20 +1353,6 @@ def test_an_unknown_commit_falls_back_to_what_aure_records(tmp_path: Path) -> No
     )
 
     assert state_naming(tmp_path) == (False, "v1.0.2-12-g4f15783")
-
-
-def test_the_pinned_commit_is_the_one_nrw_requires() -> None:
-    import tomllib
-
-    from nr_workbench.aure_adapter import pinned_commit
-
-    pyproject = Path(__file__).parents[1] / "pyproject.toml"
-    dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"][
-        "dependencies"
-    ]
-    [aure] = [d for d in dependencies if d.startswith("aure")]
-
-    assert pinned_commit() == aure.rsplit("@", 1)[1]
 
 
 def _renamed(model: dict, fit: dict, names: dict[str, str]) -> tuple[dict, dict]:
@@ -1372,6 +1393,26 @@ def test_a_state_whose_name_begins_anothers_keeps_its_own_values() -> None:
     assert entries(first)["probe.intensity"]["value"] == 1.02
     assert entries(first)["probe.intensity"]["range"] == [0.7, 1.2]
     assert entries(first)["probe.sample_broadening"]["value"] == 0.02
+
+
+def test_a_state_named_with_spaces_keeps_its_one_intensity() -> None:
+    """`ocv 2 intensity` is one intensity for the state `ocv 2`, not one for a
+    file of a state `ocv`: imported per state, and `ocv`'s two stay per file."""
+    model, fit = _renamed(COREF, COREF_FIT, {"reduced": "ocv 2"})
+
+    second = import_state("ocv 2", model=model, fit=fit)
+    first = import_state("ocv", model=model, fit=fit)
+
+    assert entries(second)["probe.intensity"]["per"] == "state"
+    assert entries(first)["probe.intensity"]["per"] == "measurement"
+
+
+def test_file_labels_with_spaces_are_still_one_intensity_each() -> None:
+    from nr_workbench.aure_import import _fitted_intensities
+
+    fit = {"parameters": {"intensity run a": 1.0, "intensity run b": 1.1}}
+
+    assert _fitted_intensities(fit) == (["intensity run a", "intensity run b"], True)
 
 
 def test_a_state_named_like_a_layer_keeps_the_shared_name() -> None:

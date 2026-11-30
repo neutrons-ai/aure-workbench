@@ -482,3 +482,64 @@ def test_a_pin_agreeing_with_its_own_state_stack_is_silent(tmp_path) -> None:
     assert [
         c for c in check(spec).contradictions if c.kind == "pin-contradicts-stack"
     ] == []
+
+
+#: A second state whose own stack keeps a thin oxide.
+THIN_OXIDE_STATE = """\
+  - name: s2
+    run: 100002
+    segments: auto
+    thetas: [0.45]
+    stack:
+      - {name: dTHF, thickness: 0, roughness: 5}
+      - {name: CuOx, thickness: 12, roughness: 4}
+      - {name: Cu, thickness: 500, roughness: 5}
+      - {name: Si}
+"""
+
+
+def spec_with_state(state: str, parameters: str, tmp_path: Any) -> Any:
+    """The template spec, plus *state*."""
+    text = (
+        SPEC.replace("@PARAMETERS@", parameters)
+        .replace("@CONSTRAINTS@", "")
+        .replace(
+            "  - {name: s1, run: 100001, segments: auto, thetas: [0.45]}\n",
+            "  - {name: s1, run: 100001, segments: auto, thetas: [0.45]}\n" + state,
+        )
+    )
+    path = tmp_path / "m.yaml"
+    path.write_text(text, encoding="utf-8")
+    return load_spec(path)
+
+
+def test_a_layer_a_states_own_stack_lets_vanish_is_flagged_there(tmp_path) -> None:
+    """The 12 A oxide of s2's own stack can be swallowed by its 11 A + 11 A
+    interfaces; the 40 A floor that keeps it whole applies in s1 only."""
+    parameters = """\
+  - {path: CuOx.thickness, range: [40, 80], in: [s1]}
+  - {path: CuOx.roughness, range: [5, 11], per: state}
+  - {path: Cu.roughness, range: [5, 11], per: state}
+"""
+    spec = spec_with_state(THIN_OXIDE_STATE, parameters, tmp_path)
+
+    found = [
+        c for c in check(spec).contradictions if c.kind == "roughness-swallows-layer"
+    ]
+
+    assert [c.subject for c in found] == ["CuOx"]
+    assert "in the stack of s2" in found[0].message
+    assert "min thickness 12" in found[0].evidence
+
+
+def test_a_range_for_one_state_does_not_reach_anothers_stack(tmp_path) -> None:
+    """A wide copper roughness declared for s2, which has no oxide, would let
+    s1's oxide vanish if it applied there; it does not."""
+    parameters = (
+        DEFAULT_PARAMETERS + "  - {path: Cu.roughness, range: [5, 60], in: [s2]}\n"
+    )
+    spec = spec_with_reduced_state(parameters, tmp_path)
+
+    found = [c for c in check(spec).contradictions if "roughness" in c.kind]
+
+    assert found == []

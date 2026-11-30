@@ -441,21 +441,17 @@ def _invoke(setup_path: Path, output: Path, overrides: dict[str, str]) -> int:
 
 
 def _record_aure_commit(output: Path) -> None:
-    """Write which AuRE commit this run uses, and which one nrw pins.
+    """Write which AuRE commit this run uses.
 
     AuRE records ``git describe`` only when it runs from a checkout, and an
-    install from the pin reports a version that does not identify the commit;
+    installed AuRE reports a version that does not identify the commit;
     `nrw aure import` reads this to place the run.
     """
-    from nr_workbench.aure_adapter import pinned_commit, resolved_commit
+    from nr_workbench.aure_adapter import resolved_commit
     from nr_workbench.aure_import import AURE_COMMIT_FILE
 
     (output / AURE_COMMIT_FILE).write_text(
-        json.dumps(
-            {"aure_commit": resolved_commit(), "pinned_commit": pinned_commit()},
-            indent=2,
-        )
-        + "\n",
+        json.dumps({"aure_commit": resolved_commit()}, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -477,18 +473,33 @@ def _aure_binary() -> str | None:
 
 
 def _report_result(output: Path, root: Path) -> None:
-    """Print what the run produced, and the command that follows."""
+    """Print what the run produced, and the command that follows.
+
+    A co-refinement of several states shows each state's own stack, as the
+    state was built: its own layers when it declares them.
+    """
     from nr_workbench.aure_import import (
         ImportError_,
+        aure_states,
         fitted_model,
         ordered_stack,
         read_final_state,
         reported_chisq,
+        state_model,
     )
 
     try:
         state = read_final_state(output)
         model = fitted_model(state)
+        states = [str(s.get("name")) for s in aure_states(model)]
+        stacks = (
+            [
+                (f"stack of {name}", ordered_stack(state_model(model, name)))
+                for name in states
+            ]
+            if len(states) >= 2
+            else [("stack", ordered_stack(model))]
+        )
     except ImportError_ as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -497,11 +508,12 @@ def _report_result(output: Path, root: Path) -> None:
     click.echo(
         f"  chi-squared  {chisq:.4g}" if chisq is not None else "  chi-squared  ?"
     )
-    click.echo("  stack (incident medium last):")
-    for entry in ordered_stack(model):
-        thickness = entry.get("thickness")
-        shown = f"{float(thickness):g} A" if thickness else "semi-infinite"
-        click.echo(f"    {entry['name']:<12} rho {entry.get('sld')!s:<8} {shown}")
+    for title, stack in stacks:
+        click.echo(f"  {title} (incident medium last):")
+        for entry in stack:
+            thickness = entry.get("thickness")
+            shown = f"{float(thickness):g} A" if thickness else "semi-infinite"
+            click.echo(f"    {entry['name']:<12} rho {entry.get('sld')!s:<8} {shown}")
 
     click.echo()
     click.echo("Next:")

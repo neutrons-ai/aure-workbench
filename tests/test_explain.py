@@ -213,3 +213,18 @@ def test_it_matches_the_spec_it_was_generated_from(project: Path) -> None:
     for parameter in spec["parameters"]:
         head = parameter["path"]
         assert head.split(".")[0] in document, f"{head} is not described"
+
+
+def test_a_layer_named_as_its_material_shows_that_material(project: Path) -> None:
+    """A layer with no `material:` is made of the material its name names, and
+    the table shows that material and its SLD, not "None | ?"."""
+    source = SPEC.replace(
+        "  - {name: CuOx, material: CuOx, thickness: 20, roughness: 5}\n",
+        "  - {name: CuOx, thickness: 20, roughness: 5}\n",
+    )
+    spec_path, table = build(project, source)
+
+    document = explain(table, spec_path=spec_path, now=FIXED)
+
+    assert "| `CuOx` | CuOx | 5 | 20 | 5 |" in document
+    assert "None" not in document

@@ -339,14 +339,16 @@ def test_install_sh_honours_each_override(
 def test_install_sh_upgrades_rather_than_serving_a_cached_ref(tmp_path: Path) -> None:
     """Re-running the installer is the documented way to upgrade.
 
-    Without `--reinstall-package`, uv can satisfy `@main` from its cached
-    checkout of that ref and report success while installing yesterday's
-    commit -- an upgrade that silently does nothing. This pins the flags; the
-    behaviour itself is only observable in the CI smoke job.
+    Without `--reinstall-package`, uv can satisfy `@main` -- nr-workbench's,
+    or AuRE's, which names no commit -- from its cached checkout of that ref
+    and report success while installing yesterday's commit: an upgrade that
+    silently does nothing. This pins the flags; the behaviour itself is only
+    observable in the CI smoke job.
     """
     result = _run_install_sh(tmp_path)
 
     assert "--reinstall-package nr-workbench" in result.stderr
+    assert "--reinstall-package aure" in result.stderr
     assert "--force" in result.stderr
 
 
@@ -453,6 +455,8 @@ def test_install_sh_passes_the_requirement_as_one_argument(uv_stub: UvStub) -> N
         "--force",
         "--reinstall-package",
         "nr-workbench",
+        "--reinstall-package",
+        "aure",
         "--python",
         DEFAULT_PYTHON,
         f"nr-workbench @ git+{GIT_URL}@main",
