@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Make an experiment's node on Tiled, ``projects/isaac/IPTS-<n>``, by hand.
 
+``projects/isaac`` is nrw's default; ``TILED_EXPERIMENT_PATH`` names another.
+
 A test tool for prototyping, not part of nrw: on the facility's server another
 process makes each experiment's node, and ``nrw tiled push`` and ``pull``
 write only inside one that exists. This makes one, so they can be tried on an
 experiment that has none yet.
 
-It writes to the server nrw uses: ``TILED_URL``, which is tiled.ornl.gov when
-nothing sets it, read as nrw reads it. It acts as you: with the login
-``nrw tiled login`` kept, or ``TILED_API_KEY``. What it makes stays there: it
-cannot remove it, and on tiled.ornl.gov the facility's own process may later
-want to make the same node.
+It writes to the server nrw uses: ``TILED_URL``, read as nrw reads it, so
+the facility's own server when that is the one set. It acts as you: with the
+login ``nrw tiled login`` kept, or ``TILED_API_KEY``. What it makes stays
+there: it cannot remove it, and on the facility's server the facility's own
+process may later want to make the same node.
 
 Without ``--create`` it makes nothing. It says the versions of the Tiled
 client here and of the server, who the server takes you to be, the tags of
@@ -60,7 +62,6 @@ def main(argv: list[str] | None = None) -> int:
     """
     from nr_workbench.project.experiment_schema import normalize_ipts
     from nr_workbench.tiled.server import (
-        EXPERIMENT_PATH,
         TiledSyncError,
         connect,
         experiment_node,
@@ -106,10 +107,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    path = EXPERIMENT_PATH.format(ipts=ipts)
-    parent_path = path.rsplit("/", 1)[0]
     try:
         chosen = server()
+        path = chosen.experiment_path(ipts)
+        parent_path = chosen.experiments
         with talking(chosen.url, library()):
             client = connect()
             served = client.context.server_info.library_version
@@ -123,10 +124,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print(f"{parent_path}: tags {tags_of(parent)}")
             if like is not None:
-                other = experiment_node(client, like)
+                other = experiment_node(client, chosen.experiment_path(like))
                 said = "not there" if other is None else f"tags {tags_of(other)}"
-                print(f"{EXPERIMENT_PATH.format(ipts=like)}: {said}")
-            there = experiment_node(client, ipts)
+                print(f"{chosen.experiment_path(like)}: {said}")
+            there = experiment_node(client, path)
             if there is not None:
                 print(f"{path}: there already, tags {tags_of(there)}. Nothing made.")
                 return 0
@@ -137,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             parent.create_container(ipts, access_tags=args.tags)
             # Read back from the server: what the client returns from making
             # it holds the tags it sent, not the ones the server kept.
-            made = experiment_node(client, ipts)
+            made = experiment_node(client, path)
             if made is None:
                 print(
                     f"{path}: made, but your login cannot read it back, so it does "

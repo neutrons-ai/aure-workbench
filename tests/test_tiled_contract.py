@@ -37,6 +37,10 @@ from nr_workbench.tiled.server import tags_of
 
 from .test_tiled_sync import catalogued, own_settings
 
+#: Where the experiments are on the local server: not nrw's default, so that
+#: every command is seen to read ``TILED_EXPERIMENT_PATH``.
+EXPERIMENTS = "facility/ref_l"
+
 pytestmark = pytest.mark.tiled_server
 
 #: Three segments of one REF_L measurement, as the reduction wrote them.
@@ -132,16 +136,19 @@ def local_tiled(tmp_path_factory) -> Iterator[tuple[str, str]]:
 
 @pytest.fixture
 def on_local_tiled(local_tiled, project: Path, monkeypatch, tmp_path: Path):
-    """The person's settings naming the local server, and the experiment's
-    node on it, made as another process makes it."""
+    """The person's settings naming the local server and where its
+    experiments are, and the experiment's node on it, made as another process
+    makes it."""
     from tiled.client import from_uri
 
     url, key = local_tiled
-    own_settings(f"TILED_URL={url}\nTILED_API_KEY={key}\n")
+    own_settings(
+        f"TILED_URL={url}\nTILED_EXPERIMENT_PATH={EXPERIMENTS}\nTILED_API_KEY={key}\n"
+    )
     monkeypatch.setenv("TILED_CACHE_DIR", str(tmp_path / "tiled-cache"))
     root = from_uri(url, api_key=key)
     ipts = f"IPTS-{secrets.randbelow(10**8):08d}"
-    for part in ("projects", "isaac"):
+    for part in EXPERIMENTS.split("/"):
         root = (
             root[part]
             if part in root
@@ -152,7 +159,7 @@ def on_local_tiled(local_tiled, project: Path, monkeypatch, tmp_path: Path):
     toml.write_text(
         toml.read_text(encoding="utf-8").replace("IPTS-00001", ipts), encoding="utf-8"
     )
-    return from_uri(url, api_key=key)[f"projects/isaac/{ipts}"]
+    return from_uri(url, api_key=key)[f"{EXPERIMENTS}/{ipts}"]
 
 
 def nrw(project: Path, *args: str):
@@ -321,8 +328,9 @@ def test_a_record_of_a_real_fits_size_is_kept_as_it_was_written(
     from nr_workbench.project.config import load_config
 
     kept = dict(on_local_tiled[f"analysis/S1/{A}"].metadata)
+    ipts = load_config(project).ipts
     (record,), _ = fit_records(
-        project, Remote(), ipts=load_config(project).ipts, reduced={}
+        project, Remote(), ipts=ipts, node=f"{EXPERIMENTS}/{ipts}", reduced={}
     )
     assert len(json.dumps(kept)) > 250_000
     assert kept == {**record.fields, "pushed_at": kept["pushed_at"]}

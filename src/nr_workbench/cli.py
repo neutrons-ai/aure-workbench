@@ -984,9 +984,10 @@ def isaac_push_command(fit_id: str, validate_only: bool, yes: bool) -> None:
 def tiled_group() -> None:
     """Tiled: push the catalog and the fits, say what is there, pull them back.
 
-    The server is TILED_URL (tiled.ornl.gov by default), read as nrw's other
-    settings are. Each command acts with your login, so an agent is refused
-    them all.
+    The server is TILED_URL, and its experiments are under
+    TILED_EXPERIMENT_PATH (projects/isaac by default), read as nrw's other
+    settings are; `nrw join` sets both. Each command acts with your login, so
+    an agent is refused them all.
     """
 
 
@@ -1091,6 +1092,27 @@ def tiled_pull_command(**kwargs: object) -> None:
     from nr_workbench.commands.tiled_cmd import run_pull
 
     run_pull(**kwargs)  # type: ignore[arg-type]
+
+
+@main.command("join")
+@click.argument("address")
+def join_command(address: str) -> None:
+    """Join an experiment shared on Tiled, from the line you were sent.
+
+    ADDRESS is the experiment's, such as
+    https://tiled.example.org/projects/isaac/IPTS-34567; `nrw tiled status`
+    prints the line to send. It finds the experiment there, logging you in
+    when you are not; then saves the server in ~/.nrw, makes the experiment's
+    project in ./IPTS-34567 or updates it, as `nrw tiled pull --ipts` does,
+    and serves it, opening its Experiment page. Ctrl-C stops the server;
+    paste the line again to update.
+
+    Nothing is written before it asks you, when your other projects use
+    another server, or when your TILED_API_KEY would be sent to a new one.
+    """
+    from nr_workbench.commands.join import run_join
+
+    run_join(address=address)
 
 
 @main.group("agent")

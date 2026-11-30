@@ -28,7 +28,7 @@ from typing import Any
 
 from nr_workbench.experiment.model import Catalog, RunKey
 from nr_workbench.tiled import server as server_module
-from nr_workbench.tiled.server import EXPERIMENT_PATH, TiledSyncError, tags_of
+from nr_workbench.tiled.server import TiledSyncError, tags_of
 
 #: The containers a push writes, in the experiment's own node.
 CONTEXT = "context"
@@ -187,12 +187,12 @@ def run_key(key: RunKey) -> str:
     return f"{key.run}-{key.kind}"
 
 
-def path_in(ipts: str, *parts: str) -> str:
-    """A path in the experiment's node, as a link names it."""
-    return "/".join((EXPERIMENT_PATH.format(ipts=ipts), *parts))
+def path_in(node: str, *parts: str) -> str:
+    """A path in the experiment's node, *node*, as a link names it."""
+    return "/".join((node, *parts))
 
 
-def header(ipts: str, url: str = "") -> dict[str, Any]:
+def header(ipts: str, node: str, url: str = "") -> dict[str, Any]:
     """A tree's own metadata: whose it is, who writes it, where its links
     lead, and the guide to reading it. ``node`` is the experiment's path:
     not ``experiment``, which is where ``context/`` keeps the experiment's
@@ -201,7 +201,7 @@ def header(ipts: str, url: str = "") -> dict[str, Any]:
         "ipts": ipts,
         "written_by": "nr-workbench",
         "server": url,
-        "node": EXPERIMENT_PATH.format(ipts=ipts),
+        "node": node,
         "guide": GUIDE,
     }
 
@@ -245,14 +245,15 @@ def plan_experiment(catalog: Catalog, remote: Remote) -> ExperimentPlan:
 
 
 def records_of(
-    catalog: Catalog, *, ipts: str, reduced: Mapping[int, Sequence[str]]
+    catalog: Catalog, *, ipts: str, node: str, reduced: Mapping[int, Sequence[str]]
 ) -> list[Record]:
     """The catalog's records as a push writes them: samples, then runs, so a
     reader never meets a run whose sample is not there yet.
 
     Args:
         catalog: The project's catalog.
-        ipts: The experiment, which every link is under.
+        ipts: The experiment.
+        node: Its own node's path, which every link is under.
         reduced: The reduced files in ``autoreduction/``, by run
             (:func:`~nr_workbench.tiled.data.reduced_by_run`): a run's record
             links each of its own.
@@ -268,7 +269,7 @@ def records_of(
             {
                 **sample_fields(entry),
                 "ipts": ipts,
-                "links": {"fits": path_in(ipts, ANALYSIS, sample_id)},
+                "links": {"fits": path_in(node, ANALYSIS, sample_id)},
             },
             SAMPLE_SPEC,
         )
@@ -283,12 +284,12 @@ def records_of(
                 "ipts": ipts,
                 "links": {
                     "sample": (
-                        path_in(ipts, CONTEXT, SAMPLES, entry.sample_id)
+                        path_in(node, CONTEXT, SAMPLES, entry.sample_id)
                         if entry.sample_id
                         else None
                     ),
                     "data": [
-                        path_in(ipts, AUTOREDUCTION, name)
+                        path_in(node, AUTOREDUCTION, name)
                         for name in reduced.get(key.run, ())
                     ],
                 },
@@ -348,6 +349,7 @@ def push(
     planned: list[Planned],
     *,
     ipts: str,
+    path: str,
     url: str = "",
     tree: Tree = CONTEXT_TREE,
     context_plan: ExperimentPlan | None = None,
@@ -364,6 +366,7 @@ def push(
         remote: *tree* as it was read for *planned*.
         planned: From :func:`plan_push`.
         ipts: The experiment's IPTS, for the tree's header.
+        path: The experiment's own node's path, for the tree's header.
         url: The server, which the header names.
         tree: The tree written.
         context_plan: From :func:`plan_experiment`, for ``context/`` alone;
@@ -399,14 +402,17 @@ def push(
             node_tags = _given(experiment, "The experiment's own node")
             node = experiment.create_container(
                 tree.name,
-                metadata={**header(ipts, url), **({EXPERIMENT: own} if writes else {})},
+                metadata={
+                    **header(ipts, path, url),
+                    **({EXPERIMENT: own} if writes else {}),
+                },
                 specs=[Spec(*tree.spec)],
                 access_tags=node_tags,
             )
             check(experiment, tree.name, node_tags)
         else:
             metadata = dict(node.metadata)
-            wanted = {**metadata, **header(ipts, url)}
+            wanted = {**metadata, **header(ipts, path, url)}
             if writes:
                 there = metadata.get(EXPERIMENT)
                 there = dict(there) if isinstance(there, Mapping) else {}

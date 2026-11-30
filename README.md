@@ -11,8 +11,8 @@ script, data, and environment that produced it.
 
 ## Quick start: join an experiment
 
-Five steps bring an experiment that is shared on Tiled to your own machine: its
-runs, its samples and its fits.
+Two pasted lines bring an experiment that is shared on Tiled to your own
+machine: its runs, its samples and its fits.
 
 1. **Install nrw.** On macOS and Linux:
 
@@ -30,35 +30,19 @@ runs, its samples and its fits.
    not found afterwards. [docs/install.md](docs/install.md) explains what the
    script does, and its options.
 
-2. **Log in to Tiled:**
+2. **Paste the `nrw join` line you were sent.** It names the experiment:
 
    ```bash
-   nrw tiled login
+   nrw join https://tiled.example.org/projects/isaac/IPTS-34567
    ```
 
-   It asks which login: answer `globus`. It then prints an address and a code
-   to enter in your browser.
+   It logs you in to Tiled: answer `globus` when it asks which login, then
+   enter the code it prints in the browser page that opens. It then makes the
+   project in a new folder, `IPTS-34567/`, holding the experiment's samples,
+   its reduced data and its fits, and opens its Experiment page in your
+   browser. `Ctrl-C` in the terminal stops the server.
 
-3. **Pull the experiment**, by its IPTS number:
-
-   ```bash
-   nrw tiled pull --ipts IPTS-34567
-   ```
-
-   That makes the project in a new folder, `IPTS-34567/`, holding the
-   experiment's samples, its reduced data and its fits.
-
-4. **Look at it in your browser:**
-
-   ```bash
-   cd IPTS-34567
-   nrw serve
-   ```
-
-   Open <http://127.0.0.1:8765/experiment>. `Ctrl-C` in the terminal stops the
-   server.
-
-5. **Open the folder in VS Code** when you want to work on the analysis with
+3. **Open the folder in VS Code** when you want to work on the analysis with
    Claude Code or GitHub Copilot: **File → Open Folder…**, or from the project
    folder:
 
@@ -73,8 +57,12 @@ runs, its samples and its fits.
    [Claude Code command line](https://code.claude.com/docs/en/setup), `claude`:
    nrw cannot run the copy inside the extension. Fitting itself needs neither.
 
-To get what others have pushed since, run `nrw tiled pull` again inside the
-project; it needs no `--ipts` there.
+To get what others have pushed since, paste the same line again, or run
+`nrw tiled pull` inside the project.
+
+**Inviting a collaborator.** In the experiment's project, `nrw tiled status`
+ends with its `invite` line: the `nrw join` line to send, with the install
+line above.
 
 ## Starting a project of your own
 

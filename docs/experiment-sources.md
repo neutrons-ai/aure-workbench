@@ -83,7 +83,8 @@ Rules a source must keep:
   watched and no other.
 
 **Where Tiled keeps an experiment.** On the facility server an experiment is
-the container `projects/isaac/IPTS-<n>/`, which another process makes. Its
+the container `projects/isaac/IPTS-<n>/`, which another process makes
+(`TILED_EXPERIMENT_PATH` names another node than `projects/isaac`). Its
 `autoreduction/` holds the reduced files as flat `bytes` nodes, named as the
 files in `new_reduction/`, which carry no metadata. A Tiled *source* is not
 planned: the folder stays the source, and away from the mount `nrw tiled pull
@@ -189,8 +190,9 @@ own command line, to an agent.
 
 | Command | What it does |
 |---|---|
-| `nrw tiled login`, `logout` | Tiled's device-code login through Globus (tiled.ornl.gov first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
-| `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, whether each fit there is here, and which reduced files there the data folder lacks |
+| `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` and `TILED_EXPERIMENT_PATH` into `~/.nrw`, pulls as `nrw tiled pull --ipts` does, and serves the project, opening its Experiment page |
+| `nrw tiled login`, `logout` | Tiled's device-code login through Globus (the facility's server first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
+| `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
 | `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one |
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |
@@ -204,9 +206,20 @@ three. Reduced files that cannot be copied, because Tiled has no
 can write (the facility's mount, for one), are then said, and the catalog and
 the fits are still pulled. With `--data`, either stops the pull.
 
-The server is `TILED_URL` (tiled.ornl.gov by default), and `TILED_API_KEY`
-is sent instead of a login when set: both read as nrw's other settings are,
+The server is `TILED_URL`, which has no default: until it is set, every
+`nrw tiled` command says so. The experiments are under
+`TILED_EXPERIMENT_PATH`, `projects/isaac` by default. `TILED_API_KEY` is sent
+instead of a login when set. All three are read as nrw's other settings are,
 from the shell, the project's `.env`, `~/.nrw`, then `~/.aure`.
+
+`nrw join` writes the first two into `~/.nrw`, which every project reads, so
+it writes nothing until each check has passed. It stops when the shell or a
+project's `.env` names another server or node, which would win over
+`~/.nrw`. It asks, once, when `~/.nrw` or `~/.aure` names another server or
+node, which the person's other projects use whatever the shell or this
+project's `.env` names; and when a `TILED_API_KEY` would reach the address's
+server, sent by this join or, once `~/.nrw` names it, by the other projects.
+Last, it finds the experiment on the address's server.
 
 **What a push writes.** In the experiment's node, `context/` holds `runs/`
 and `samples/`, with one container per record: nrw's fields are its metadata,
@@ -265,7 +278,7 @@ written, and Tiled keeps each version a write replaced.
 and a parent with none is refused: under Tiled's tag policy, a node made
 without them is its maker's alone, invisible to everyone else on the
 experiment. A server keeps only tags sent as its own version of Tiled sends
-them, so nrw requires the client of tiled.ornl.gov's version, 0.2.18: a
+them, so nrw requires the client of the facility server's version, 0.2.18: a
 0.2.19 or later client sends them as `access_tags`, which a 0.2.18 server
 ignores. A push reads back the first node it makes, and stops when the server
 did not keep its tags.
@@ -383,9 +396,9 @@ experiment's tags. So do a fit's record of a three-segment fit's size, read
 back as it was written, and a colleague's pull of the catalog and the fit,
 whose problem file bumps loads at the chi-squared recorded. A Globus login
 and `pull --data` are tested against a fake of the client alone, and were
-each checked once against tiled.ornl.gov (2026-10-27). A node's tags are read
+each checked once against the facility's server (2026-10-27). A node's tags are read
 as a 0.2.18 server sends them (`access_blob`) and as a 0.2.23 server does
-(`access_tags`). Which tags tiled.ornl.gov's policy allows is not among the
+(`access_tags`). Which tags the facility server's policy allows is not among the
 tests.
 
 ## tNR, later

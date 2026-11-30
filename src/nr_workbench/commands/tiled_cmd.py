@@ -45,14 +45,42 @@ def _project(root: str | None, *, or_else: str = "") -> Path:
     return layout.root
 
 
-def _project_of(root: str | None, ipts: str, *, dry_run: bool) -> Path:
-    """The project ``pull --ipts`` writes into, made when it is not one yet.
+def project_folder(root: str | None, ipts: str) -> Path:
+    """The project a pull of the experiment *ipts* writes into, made or not.
 
     It is ``--root``, else the project the command runs in, else a folder
     named for the experiment, ``IPTS-34347``, in the working directory. A
-    project there already must be the experiment's own. One to make is made
-    as ``nrw init --ipts`` makes it, once the experiment is found on Tiled
-    with the person's login: a mistyped number makes no folder.
+    project there already must be the experiment's own.
+
+    Raises:
+        click.ClickException: The project there is another experiment's.
+    """
+    from nr_workbench.project.config import CONFIG_FILENAME
+    from nr_workbench.project.experiment_schema import normalize_ipts
+    from nr_workbench.project.layout import ProjectNotFoundError, find_project_root
+
+    if root:
+        project = Path(root).resolve()
+    else:
+        try:
+            project = find_project_root()
+        except ProjectNotFoundError:
+            project = (Path.cwd() / ipts).resolve()
+    if (project / CONFIG_FILENAME).is_file():
+        held = _ipts(project)
+        if normalize_ipts(held) != ipts:
+            raise click.ClickException(
+                f"{project} is the project of {held}, not of {ipts}: nothing was "
+                f"pulled. Outside a project, --ipts {ipts} makes its own."
+            )
+    return project
+
+
+def _project_of(root: str | None, ipts: str, *, dry_run: bool) -> Path:
+    """The project ``pull --ipts`` writes into (:func:`project_folder`),
+    made when it is not one yet: as ``nrw init --ipts`` makes it, once the
+    experiment is found on Tiled with the person's login, so a mistyped
+    number makes no folder.
 
     Raises:
         click.ClickException: *ipts* is not an IPTS; the project is another
@@ -61,28 +89,15 @@ def _project_of(root: str | None, ipts: str, *, dry_run: bool) -> Path:
     """
     from nr_workbench.project.config import CONFIG_FILENAME
     from nr_workbench.project.experiment_schema import normalize_ipts
-    from nr_workbench.project.layout import ProjectNotFoundError, find_project_root
-    from nr_workbench.tiled.server import EXPERIMENT_PATH, connect, experiment_node
+    from nr_workbench.tiled.server import connect, experiment_node
 
     named = normalize_ipts(ipts)
     if named is None:
         raise click.ClickException(
             f"--ipts {ipts} is not an IPTS: write it as IPTS-34347, or 34347."
         )
-    if root:
-        project = Path(root).resolve()
-    else:
-        try:
-            project = find_project_root()
-        except ProjectNotFoundError:
-            project = (Path.cwd() / named).resolve()
+    project = project_folder(root, named)
     if (project / CONFIG_FILENAME).is_file():
-        held = _ipts(project)
-        if normalize_ipts(held) != named:
-            raise click.ClickException(
-                f"{project} is the project of {held}, not of {named}: nothing was "
-                f"pulled. Outside a project, --ipts {named} makes its own."
-            )
         return project
     if dry_run:
         raise click.ClickException(
@@ -92,9 +107,10 @@ def _project_of(root: str | None, ipts: str, *, dry_run: bool) -> Path:
     # Asked as the pull will ask once the project is made: of the same server,
     # with the same key or login.
     with _asking(project, to_make=True) as (chosen, _):
-        if experiment_node(connect(project, to_make=True), named) is None:
+        path = chosen.experiment_path(named)
+        if experiment_node(connect(project, to_make=True), path) is None:
             raise click.ClickException(
-                f"{EXPERIMENT_PATH.format(ipts=named)} is not on {chosen.url}, or "
+                f"{path} is not on {chosen.url}, or "
                 f"not shared with this login: {project} was not made."
             )
     from nr_workbench.commands.init_cmd import run_init
@@ -198,7 +214,6 @@ def status(project: Path) -> dict[str, Any]:
     )
     from nr_workbench.tiled.data import reduced_by_run
     from nr_workbench.tiled.server import (
-        EXPERIMENT_PATH,
         connect,
         experiment_node,
         server,
@@ -210,11 +225,12 @@ def status(project: Path) -> dict[str, Any]:
     catalog = _catalog(project)
     chosen = server(project)
     client = connect(project)
-    node = experiment_node(client, ipts)
+    path = chosen.experiment_path(ipts)
+    node = experiment_node(client, path)
     remote = read_remote(node) if node is not None else None
     reduced = reduced_by_run(node) if node is not None else {}
     planned = (
-        plan_push(records_of(catalog, ipts=ipts, reduced=reduced), remote)
+        plan_push(records_of(catalog, ipts=ipts, node=path, reduced=reduced), remote)
         if remote is not None
         else []
     )
@@ -230,7 +246,10 @@ def status(project: Path) -> dict[str, Any]:
         ),
         "who": whoami(client),
         "ipts": ipts,
-        "experiment": EXPERIMENT_PATH.format(ipts=ipts),
+        "experiment": path,
+        "experiments_set_in": chosen.experiments_source,
+        # What a collaborator pastes to join it: `nrw join <address>`.
+        "address": chosen.address(ipts),
         "experiment_found": node is not None,
         "tags": tags_of(node) if node is not None else [],
         "context_found": remote is not None and remote.node is not None,
@@ -251,7 +270,7 @@ def status(project: Path) -> dict[str, Any]:
         # The fits there against this project's: what a push writes, and
         # what a pull would bring.
         "analysis": (
-            _analysis_status(node, project, ipts=ipts, reduced=reduced)
+            _analysis_status(node, project, ipts=ipts, path=path, reduced=reduced)
             if node is not None
             else None
         ),
@@ -276,9 +295,15 @@ def _compared(
 
 
 def _analysis_status(
-    experiment: Any, project: Path, *, ipts: str, reduced: dict[int, list[str]]
+    experiment: Any,
+    project: Path,
+    *,
+    ipts: str,
+    path: str,
+    reduced: dict[int, list[str]],
 ) -> dict[str, Any]:
-    """``analysis/`` on Tiled against this project's fits."""
+    """``analysis/`` on Tiled against this project's fits; *path* is the
+    experiment's node."""
     from nr_workbench.project.layout import ProjectLayout
     from nr_workbench.provenance.index import FitIndex
     from nr_workbench.tiled.analysis import ANALYSIS_TREE, fit_records, label_of
@@ -286,7 +311,7 @@ def _analysis_status(
     from nr_workbench.tiled.pull import fits_of
 
     remote = read_remote(experiment, ANALYSIS_TREE)
-    fits, left = fit_records(project, remote, ipts=ipts, reduced=reduced)
+    fits, left = fit_records(project, remote, ipts=ipts, node=path, reduced=reduced)
     records, only_on_tiled = _compared(plan_push(fits, remote, ANALYSIS_TREE), remote)
     index = FitIndex(ProjectLayout(root=project).index_file)
     known = {str(entry.get("fit_id")) for entry in index.fits()}
@@ -352,6 +377,7 @@ def run_status(*, root: str | None = None, as_json: bool = False) -> None:
     _echo_context(found)
     _echo_analysis(found["analysis"])
     _echo_data(found["data"])
+    click.echo(f"invite      nrw join {found['address']}")
 
 
 def _echo_context(found: dict[str, Any]) -> None:
@@ -475,12 +501,7 @@ def run_push(
         records_of,
     )
     from nr_workbench.tiled.data import reduced_by_run
-    from nr_workbench.tiled.server import (
-        EXPERIMENT_PATH,
-        TiledSyncError,
-        connect,
-        experiment_node,
-    )
+    from nr_workbench.tiled.server import TiledSyncError, connect, experiment_node
 
     project = _project(root)
     ipts = _ipts(project)
@@ -497,25 +518,30 @@ def run_push(
         )
         return
     with _asking(project) as (chosen, _):
-        experiment = experiment_node(connect(project), ipts)
+        path = chosen.experiment_path(ipts)
+        experiment = experiment_node(connect(project), path)
         if experiment is None:
             raise TiledSyncError(
-                f"{EXPERIMENT_PATH.format(ipts=ipts)} is not on {chosen.url}, or "
+                f"{path} is not on {chosen.url}, or "
                 "not shared with this login: nothing was pushed."
             )
-        place = f"{chosen.url}/{EXPERIMENT_PATH.format(ipts=ipts)}"
+        place = chosen.address(ipts)
         reduced = reduced_by_run(experiment)
         remote = remote_fits = context_plan = None
         planned: list[Any] = []
         planned_fits: list[Any] = []
         if with_catalog:
             remote = read_remote(experiment)
-            planned = plan_push(records_of(catalog, ipts=ipts, reduced=reduced), remote)
+            planned = plan_push(
+                records_of(catalog, ipts=ipts, node=path, reduced=reduced), remote
+            )
             context_plan = plan_experiment(catalog, remote)
             _echo_context_push(f"{place}/{CONTEXT}", planned, context_plan)
         if with_fits:
             remote_fits = read_remote(experiment, ANALYSIS_TREE)
-            fits, left = fit_records(project, remote_fits, ipts=ipts, reduced=reduced)
+            fits, left = fit_records(
+                project, remote_fits, ipts=ipts, node=path, reduced=reduced
+            )
             planned_fits = plan_push(fits, remote_fits, ANALYSIS_TREE)
             if planned_fits or left:
                 _echo_fits_push(f"{place}/{ANALYSIS}", planned_fits, left)
@@ -548,6 +574,7 @@ def run_push(
                 remote,
                 planned,
                 ipts=ipts,
+                path=path,
                 url=chosen.url,
                 context_plan=context_plan,
             )
@@ -559,6 +586,7 @@ def run_push(
                 remote_fits,
                 planned_fits,
                 ipts=ipts,
+                path=path,
                 url=chosen.url,
                 tree=ANALYSIS_TREE,
             )
@@ -677,7 +705,7 @@ def run_pull(
     ``--ipts`` names the experiment, and makes its project when there is none
     (:func:`_project_of`); without it, the experiment is the project's.
     """
-    from nr_workbench.tiled.server import EXPERIMENT_PATH, connect, experiment_node
+    from nr_workbench.tiled.server import connect, experiment_node
 
     asked_for_data = data
     if not (context or data or fits):
@@ -693,11 +721,12 @@ def run_pull(
     if no_folder and asked_for_data:
         raise click.ClickException(f"{no_folder} Nothing was pulled.")
     with _asking(project) as (chosen, _):
-        experiment = experiment_node(connect(project, data_sources=data), ipts)
-        place = f"{chosen.url}/{EXPERIMENT_PATH.format(ipts=ipts)}"
+        path = chosen.experiment_path(ipts)
+        experiment = experiment_node(connect(project, data_sources=data), path)
+        place = chosen.address(ipts)
         if (context or fits) and experiment is None:
             raise click.ClickException(
-                f"{EXPERIMENT_PATH.format(ipts=ipts)} is not on {chosen.url}, or "
+                f"{path} is not on {chosen.url}, or "
                 "not shared with this login: nothing was pulled."
             )
         if context:
@@ -708,7 +737,7 @@ def run_pull(
             _pull_data(
                 experiment,
                 folder,
-                ipts,
+                path,
                 runs=runs,
                 dry_run=dry_run,
                 required=asked_for_data,
@@ -790,20 +819,20 @@ def _pull_context(
 def _pull_data(
     experiment: Any,
     folder: Path | None,
-    ipts: str,
+    path: str,
     *,
     runs: tuple[int, ...],
     dry_run: bool,
     required: bool,
 ) -> None:
-    """Each reduced file on Tiled the data folder lacks, copied in. Tiled
-    holding none stops the pull when the reduced files are *required*, and is
-    said when they are not."""
+    """Each reduced file on Tiled the data folder lacks, copied in from the
+    experiment at *path*. Tiled holding none stops the pull when the reduced
+    files are *required*, and is said when they are not."""
     from nr_workbench.tiled.data import AUTOREDUCTION, autoreduction_of, plan_pull, pull
-    from nr_workbench.tiled.server import EXPERIMENT_PATH, TiledSyncError
+    from nr_workbench.tiled.server import TiledSyncError
 
     assert folder is not None
-    where = f"{EXPERIMENT_PATH.format(ipts=ipts)}/{AUTOREDUCTION}"
+    where = f"{path}/{AUTOREDUCTION}"
     autoreduction = autoreduction_of(experiment) if experiment is not None else None
     if autoreduction is None:
         absent = f"{where} is not on Tiled, or not shared with this login"

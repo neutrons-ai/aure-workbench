@@ -271,7 +271,13 @@ def _judge_one(tokens: list[str]) -> Verdict:
     if "promote" in subcommands:
         return Verdict(allowed=False, rule="promote", reason=_REASONS["promote"])
 
-    if "tiled" in subcommands:
+    # `nrw join` logs in and pulls as `nrw tiled` does: the word right after
+    # nrw, so that `join` given as a value elsewhere is no call of it.
+    joins = any(
+        _is_nrw(word) and words[place + 1] == "join"
+        for place, word in enumerate(words[:-1])
+    )
+    if "tiled" in subcommands or joins:
         return Verdict(allowed=False, rule="tiled", reason=_REASONS["tiled"])
 
     if "experiment" in subcommands and (

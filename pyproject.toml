@@ -117,7 +117,7 @@ dependencies = [
   # pins pydantic-settings below 2.12, which nothing else here needs. Imported
   # inside the `nrw tiled` commands only.
   #
-  # Exactly the version tiled.ornl.gov runs. A client must send a new node's
+  # Exactly the version the facility's Tiled server runs. A client must send a new node's
   # access tags as its server reads them: 0.2.18 sends `access_blob`, 0.2.19
   # and later send `access_tags`, which a 0.2.18 server ignores, making each
   # node its maker's alone. Move this with the server.

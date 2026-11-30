@@ -421,10 +421,19 @@ def _tiled_checks() -> list[Check]:
     """Where ``nrw tiled`` would go, and with what: read from files, never sent."""
     import importlib.util
 
-    from nr_workbench.tiled.server import INSTALL, TiledSyncError, server
+    from nr_workbench.tiled.server import INSTALL, NoServer, TiledSyncError, server
 
     try:
         chosen = server()
+    except NoServer:
+        # Tiled is optional: a project of one's own needs no server.
+        return [
+            Check(
+                "tiled",
+                _OK,
+                "no server set: `nrw join <address>`, or TILED_URL in ~/.nrw, sets one",
+            )
+        ]
     except TiledSyncError as exc:
         return [Check("tiled", "warn", str(exc))]
     detail = f"{chosen.url} ({chosen.source})"

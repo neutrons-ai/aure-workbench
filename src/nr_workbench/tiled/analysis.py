@@ -133,7 +133,12 @@ class Left:
 
 
 def fit_records(
-    root: Path, remote: Remote, *, ipts: str, reduced: Mapping[int, Sequence[str]]
+    root: Path,
+    remote: Remote,
+    *,
+    ipts: str,
+    node: str,
+    reduced: Mapping[int, Sequence[str]],
 ) -> tuple[list[Record], list[Left]]:
     """The project's fits as a push writes them over *remote*.
 
@@ -144,7 +149,8 @@ def fit_records(
     Args:
         root: Project root.
         remote: ``analysis/`` as it was read.
-        ipts: The experiment, which every link is under.
+        ipts: The experiment.
+        node: Its own node's path, which every link is under.
         reduced: The reduced files in ``autoreduction/``, by run
             (:func:`~nr_workbench.tiled.data.reduced_by_run`).
 
@@ -183,6 +189,7 @@ def fit_records(
                 pushed_at=stamp,
                 pushed_by=who,
                 ipts=ipts,
+                node=node,
                 reduced=reduced,
             )
             records.append(Record(sample, fit_id, fields, FIT_SPEC))
@@ -226,6 +233,7 @@ def record_of(
     pushed_at: str,
     pushed_by: str,
     ipts: str,
+    node: str,
     reduced: Mapping[int, Sequence[str]],
 ) -> dict[str, Any]:
     """One fit's record, as Tiled holds it.
@@ -237,7 +245,8 @@ def record_of(
         root: Project root, where its data files are.
         pushed_at: When the push runs, ISO-8601 UTC.
         pushed_by: Who runs it.
-        ipts: The experiment, which every link is under.
+        ipts: The experiment.
+        node: Its own node's path, which every link is under.
         reduced: The reduced files in ``autoreduction/``, by run.
 
     Returns:
@@ -269,7 +278,7 @@ def record_of(
     on_tiled = {name for names in reduced.values() for name in names}
     for recorded, item in record["data"].items():
         name = PurePosixPath(recorded).name
-        item["tiled"] = path_in(ipts, AUTOREDUCTION, name) if name in on_tiled else None
+        item["tiled"] = path_in(node, AUTOREDUCTION, name) if name in on_tiled else None
     sample = str(entry.get("sample") or "")
     runs = runs_read(record["data"])
     record.update(_search_keys(curation))
@@ -277,8 +286,8 @@ def record_of(
     record["sample_id"] = sample
     record["runs"] = runs
     record["links"] = {
-        "sample": path_in(ipts, CONTEXT, SAMPLES, sample),
-        "runs": [path_in(ipts, CONTEXT, RUNS, run_key(RunKey(run))) for run in runs],
+        "sample": path_in(node, CONTEXT, SAMPLES, sample),
+        "runs": [path_in(node, CONTEXT, RUNS, run_key(RunKey(run))) for run in runs],
     }
     record["nr_workbench"] = __version__
     record["written_by"] = "nr-workbench"

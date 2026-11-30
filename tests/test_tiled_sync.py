@@ -21,14 +21,18 @@ from nr_workbench.agent.guard import judge
 from nr_workbench.cli import main
 from nr_workbench.tiled import server as server_module
 from nr_workbench.tiled.context import header
-from nr_workbench.tiled.server import TiledSyncError, connect, server
+from nr_workbench.tiled.server import NoServer, TiledSyncError, connect, server
 
 KEY = "K" * 32
 
+#: The person's server: nrw has none built in.
+URL = "https://tiled.example.org"
+
 
 def own_settings(text: str) -> None:
-    """The person's ``~/.nrw``, where the suite's isolation points it."""
-    env_module.USER_ENV_PATH.write_text(text, encoding="utf-8")
+    """The person's ``~/.nrw``, where the suite's isolation points it: naming
+    :data:`URL` as their server, then *text*, whose own ``TILED_URL`` wins."""
+    env_module.USER_ENV_PATH.write_text(f"TILED_URL={URL}\n{text}", encoding="utf-8")
     env_module.USER_ENV_PATH.chmod(0o600)
 
 
@@ -88,7 +92,7 @@ class FakeNode:
         a tiled 0.2.23 server sends them."""
         return {
             "attributes": {"access_tags": list(self.tags)},
-            "links": {"self": f"https://tiled.ornl.gov/api/v1/metadata/{self.key}"},
+            "links": {"self": f"{URL}/api/v1/metadata/{self.key}"},
         }
 
     def data_sources(self) -> list[Any]:
@@ -155,7 +159,7 @@ class FakeResponse:
     def raise_for_status(self) -> None:
         import httpx
 
-        request = httpx.Request("GET", "https://tiled.ornl.gov/api/v1/asset/bytes/x")
+        request = httpx.Request("GET", f"{URL}/api/v1/asset/bytes/x")
         httpx.Response(self.status, request=request).raise_for_status()
 
 
@@ -252,11 +256,12 @@ class FakeTiled:
 
 @pytest.fixture
 def tiled(monkeypatch, tmp_path: Path) -> FakeTiled:
-    """The fake, loaded where the real client would be; its token cache in
-    the test's own folder, never the person's."""
+    """The fake, loaded where the real client would be, as the person's
+    server; its token cache in the test's own folder, never the person's."""
     fake = FakeTiled(FakeNode({"projects": FakeNode({"isaac": FakeNode({})})}))
     monkeypatch.setattr(server_module, "library", fake.library)
     monkeypatch.setenv("TILED_CACHE_DIR", str(tmp_path / "tiled-cache"))
+    own_settings("")
     return fake
 
 
@@ -279,13 +284,61 @@ def on_tiled(fake: FakeTiled, ipts: str = "IPTS-00001", **node: Any) -> FakeNode
 # --------------------------------------------------------------------------
 
 
-def test_the_server_is_ornls_unless_the_person_names_another(project: Path) -> None:
-    assert server(project).url == "https://tiled.ornl.gov"
-    assert server(project).source == "nrw's default"
+def test_no_server_is_built_in_so_a_command_says_how_to_name_one(
+    project: Path,
+) -> None:
+    with pytest.raises(NoServer):
+        server(project)
 
-    own_settings("TILED_URL=https://tiled-test.ornl.gov/\n")
+    shown = nrw("status", "--root", str(project))
 
-    assert server(project).url == "https://tiled-test.ornl.gov"
+    assert shown.exit_code == 1
+    assert "No Tiled server is set" in shown.output and "nrw join" in shown.output
+
+
+def test_the_server_is_the_one_the_person_names(project: Path) -> None:
+    own_settings("TILED_URL=https://tiled-test.example.org/\n")
+
+    chosen = server(project)
+
+    assert chosen.url == "https://tiled-test.example.org"
+    assert chosen.source.endswith(".nrw")
+
+
+def test_the_experiments_are_under_projects_isaac_unless_the_person_names_another(
+    project: Path,
+) -> None:
+    own_settings("")
+    chosen = server(project)
+
+    assert (chosen.experiments, chosen.experiments_source) == (
+        "projects/isaac",
+        "nrw's default",
+    )
+    assert chosen.experiment_path("IPTS-1") == "projects/isaac/IPTS-1"
+
+    own_settings("TILED_EXPERIMENT_PATH=/beamlines/ref_l/\n")
+    chosen = server(project)
+
+    assert chosen.experiment_path("IPTS-1") == "beamlines/ref_l/IPTS-1"
+    assert chosen.address("IPTS-1") == f"{URL}/beamlines/ref_l/IPTS-1"
+    assert chosen.experiments_source.endswith(".nrw")
+
+
+def test_a_command_looks_for_the_experiment_under_the_path_set(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    elsewhere = FakeNode({"ref_l": FakeNode({"IPTS-00001": FakeNode()})})
+    elsewhere.share(tiled.root.log)
+    tiled.root.children["beamlines"] = elsewhere
+    own_settings("TILED_EXPERIMENT_PATH=beamlines/ref_l\n")
+
+    found = json.loads(nrw("status", "--root", str(project), "--json").output)
+
+    assert found["experiment"] == "beamlines/ref_l/IPTS-00001"
+    assert found["experiment_found"]
+    assert found["address"] == f"{URL}/beamlines/ref_l/IPTS-00001"
 
 
 def test_the_persons_key_is_sent_and_said_where_it_is_set(project: Path) -> None:
@@ -298,7 +351,7 @@ def test_the_persons_key_is_sent_and_said_where_it_is_set(project: Path) -> None
 
 def test_an_address_with_a_path_is_refused(project: Path) -> None:
     """The client would take the path for the place everything is under."""
-    own_settings("TILED_URL=https://tiled.ornl.gov/api/v1\n")
+    own_settings(f"TILED_URL={URL}/api/v1\n")
 
     with pytest.raises(TiledSyncError, match="has a path"):
         server(project)
@@ -312,6 +365,7 @@ def test_an_address_with_a_path_is_refused(project: Path) -> None:
 def test_a_client_not_installed_says_how_to_install_it(project: Path, monkeypatch):
     import sys
 
+    own_settings("")
     monkeypatch.setitem(sys.modules, "tiled.client.constructors", None)
 
     with pytest.raises(TiledSyncError, match="re-run the nr-workbench installer"):
@@ -365,15 +419,15 @@ def test_with_the_persons_key_no_login_is_looked_for(
 
     connect(project)
 
-    assert tiled.asked == [("https://tiled.ornl.gov", KEY)]
+    assert tiled.asked == [(URL, KEY)]
     assert tiled.context.logins == []
 
 
 @pytest.mark.parametrize(
     ("failure", "said"),
     [
-        ("no-answer", "https://tiled.ornl.gov did not answer as asked: refused"),
-        ("the-clients-own", "https://tiled.ornl.gov: a key and a login both"),
+        ("no-answer", f"{URL} did not answer as asked: refused"),
+        ("the-clients-own", f"{URL}: a key and a login both"),
     ],
 )
 def test_the_clients_failures_on_connecting_are_said_as_nrws(
@@ -386,6 +440,7 @@ def test_the_clients_failures_on_connecting_are_said_as_nrws(
                 raise http.ConnectError("refused")
             raise RuntimeError("a key and a login both")
 
+    own_settings("")
     monkeypatch.setattr(
         server_module,
         "library",
@@ -414,7 +469,7 @@ def test_a_login_that_has_run_out_says_to_log_in_again(
     shown = nrw("status", "--root", str(project))
 
     assert shown.exit_code == 1
-    assert "The login for https://tiled.ornl.gov has run out" in shown.output
+    assert f"The login for {URL} has run out" in shown.output
 
 
 def test_logging_out_ends_the_kept_login(project: Path, tiled: FakeTiled) -> None:
@@ -423,7 +478,7 @@ def test_logging_out_ends_the_kept_login(project: Path, tiled: FakeTiled) -> Non
     said = server_module.logout(project)
 
     assert tiled.context.logged_out
-    assert "Logged out of https://tiled.ornl.gov" in said
+    assert f"Logged out of {URL}" in said
 
 
 def test_with_a_key_there_is_no_login_to_end(project: Path, tiled: FakeTiled) -> None:
@@ -458,6 +513,10 @@ def test_status_says_whose_the_login_is_and_what_the_experiment_holds(
     assert "not made yet" in shown.output
     assert found["experiment"] == "projects/isaac/IPTS-00001"
     assert (found["experiment_found"], found["context_found"]) == (True, False)
+    # Last, the line its owner sends a collaborator.
+    assert shown.output.rstrip().endswith(
+        f"invite      nrw join {URL}/projects/isaac/IPTS-00001"
+    )
 
 
 def test_status_of_an_experiment_not_on_tiled_says_so(
@@ -498,7 +557,7 @@ def test_login_logs_in_and_says_as_whom(project: Path, tiled: FakeTiled) -> None
 
 @pytest.fixture
 def two_logins(tiled: FakeTiled) -> FakeTiled:
-    """A server that offers two logins, as tiled.ornl.gov does."""
+    """A server that offers two logins, as the facility's does."""
     tiled.context.server_info.authentication.providers = [
         SimpleNamespace(provider="globus"),
         SimpleNamespace(provider="password"),
@@ -576,7 +635,9 @@ def test_a_server_with_one_login_is_not_asked_which(
         "nrw tiled status",
         "nrw tiled login",
         "cd x && nrw tiled push",
-        "tiled login https://tiled.ornl.gov",
+        f"tiled login {URL}",
+        f"nrw join {URL}/projects/isaac/IPTS-1",
+        "cd x && python -m nr_workbench.cli join x",
         "tiled api_key create",
         "/opt/conda/bin/tiled tree /projects",
         "python -m tiled whoami",
@@ -589,7 +650,15 @@ def test_the_hook_refuses_every_tiled_command(command: str) -> None:
     assert not verdict.allowed and verdict.rule == "tiled"
 
 
-@pytest.mark.parametrize("command", ["grep tiled notes.md", "nrw fit ls --tiled-x"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "grep tiled notes.md",
+        "nrw fit ls --tiled-x",
+        "grep join notes.md",
+        "nrw fit run fit.py --note join",
+    ],
+)
 def test_the_hook_lets_the_word_alone_through(command: str) -> None:
     assert judge(command).allowed
 
@@ -628,13 +697,23 @@ def test_doctor_says_where_tiled_commands_would_go_and_with_what(
     (check,) = doctor._tiled_checks()
 
     assert said in check.detail and KEY not in check.detail
-    assert check.detail.startswith("https://tiled.ornl.gov (nrw's default)")
+    assert check.detail.startswith(f"{URL} (")
+
+
+def test_doctor_says_no_server_is_set_and_how_to_set_one() -> None:
+    """Tiled is optional: a project of one's own needs no server."""
+    from nr_workbench.commands import doctor
+
+    (check,) = doctor._tiled_checks()
+
+    assert check.status == "ok"
+    assert "no server set" in check.detail and "nrw join" in check.detail
 
 
 def test_doctor_warns_of_an_address_no_command_would_use() -> None:
     from nr_workbench.commands import doctor
 
-    own_settings("TILED_URL=https://tiled.ornl.gov/api/v1\n")
+    own_settings(f"TILED_URL={URL}/api/v1\n")
 
     (check,) = doctor._tiled_checks()
 
@@ -694,7 +773,9 @@ def test_a_first_push_makes_the_catalog_with_the_experiments_tags(
         ("create", "234280-steady", *tags),
     ]
     context = ready["context"]
-    assert context.metadata == header("IPTS-00001", server(project).url)
+    assert context.metadata == header(
+        "IPTS-00001", "projects/isaac/IPTS-00001", server(project).url
+    )
     assert context.specs == [FakeSpec("context-experiment", "1")]
     run = ready["context/runs/234277-steady"]
     assert run.specs == [FakeSpec("context-run", "2")]
@@ -723,7 +804,7 @@ def test_a_push_writes_the_experiments_context_into_contexts_metadata(
     assert "+ the experiment's context: summary, notes" in shown.output
     assert "Pushed 3 record(s) and the experiment's context." in shown.output
     assert ready["context"].metadata == {
-        **header("IPTS-00001", server(project).url),
+        **header("IPTS-00001", "projects/isaac/IPTS-00001", server(project).url),
         "experiment": {
             "summary": "Does Li plate on Cu?",
             "notes": "",
@@ -1080,7 +1161,7 @@ def test_a_push_to_an_experiment_not_on_tiled_writes_nothing(
     shown = pushed(project)
 
     assert shown.exit_code == 1
-    assert "projects/isaac/IPTS-00001 is not on https://tiled.ornl.gov" in shown.output
+    assert f"projects/isaac/IPTS-00001 is not on {URL}" in shown.output
 
 
 def test_an_empty_catalog_has_nothing_to_push(project: Path, tiled: FakeTiled):
@@ -1101,7 +1182,9 @@ def test_a_field_a_newer_nrw_wrote_is_left_for_it_to_push(project: Path) -> None
         samples={"S1": SampleContext("S1", title="Cu", extra={"future": object()})}
     )
 
-    (record,) = records_of(catalog, ipts="IPTS-00001", reduced={})
+    (record,) = records_of(
+        catalog, ipts="IPTS-00001", node="projects/isaac/IPTS-00001", reduced={}
+    )
 
     assert "future" not in record.fields and record.fields["title"] == "Cu"
 
@@ -1388,7 +1471,7 @@ def test_each_file_is_fetched_from_its_own_address_whole(
     pulled(project, away)
 
     http = experiment[f"autoreduction/{SEGMENT}"].context.http_client
-    address = f"https://tiled.ornl.gov/api/v1/asset/bytes/{SEGMENT}"
+    address = f"{URL}/api/v1/asset/bytes/{SEGMENT}"
     assert http.asked == [(address, {"id": 7}, "identity")]
     assert tiled.data_sources == [True]
 
@@ -1422,7 +1505,7 @@ def test_a_login_that_runs_out_during_a_pull_says_to_log_in_again(
     shown = pulled(project, away)
 
     assert shown.exit_code == 1
-    assert "The login for https://tiled.ornl.gov has run out" in shown.output
+    assert f"The login for {URL} has run out" in shown.output
     assert list(away.iterdir()) == []
 
 

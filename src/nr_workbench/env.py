@@ -52,9 +52,10 @@ KNOWN_VARS = (
     # with -- read by nr-isaac-format, which nrw passes its environment.
     "ISAAC_URL",
     "ISAAC_KEY",
-    # The Tiled server `nrw tiled` uses, and the key it sends instead of a
-    # login.
+    # The Tiled server `nrw tiled` uses, the node its experiments are under,
+    # and the key it sends instead of a login.
     "TILED_URL",
+    "TILED_EXPERIMENT_PATH",
     "TILED_API_KEY",
 )
 
@@ -190,6 +191,34 @@ def where_set(
         for name in KNOWN_VARS
         if name in environ
     }
+
+
+def persons_settings() -> dict[str, Setting]:
+    """Each known variable as ``~/.nrw``, then ``~/.aure``, set it: what a
+    command reads where neither the shell nor a project's ``.env`` sets it.
+
+    The two files replayed as :func:`where_set` replays them, each value
+    interpolated against the environment, the first file to set a variable
+    winning.
+
+    Returns:
+        Variable name to its value and the file it is set in.
+    """
+    environ = {k: v for k, v in os.environ.items() if k not in _set_by_files}
+    found: dict[str, Setting] = {}
+    for path in (USER_ENV_PATH, AURE_ENV_PATH):
+        if not path.is_file():
+            continue
+        try:
+            values = _resolved(path, environ)
+        except (OSError, UnicodeError):
+            continue
+        for name, value in values.items():
+            if value is None or name in found:
+                continue
+            found[name] = Setting(value, path)
+            environ.setdefault(name, value)
+    return {name: found[name] for name in KNOWN_VARS if name in found}
 
 
 def _resolved(path: Path, environ: dict[str, str]) -> dict[str, str | None]:

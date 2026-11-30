@@ -15,6 +15,7 @@ def run_serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     debug: bool = False,
+    open_page: str | None = None,
 ) -> None:
     """Serve the project UI.
 
@@ -23,6 +24,8 @@ def run_serve(
         host: Interface to bind to.
         port: Port to listen on.
         debug: Enable the Flask reloader and debugger.
+        open_page: A page, such as ``/experiment``, to open in the browser
+            once the server answers.
 
     Raises:
         click.ClickException: If no project can be found or the port is taken.
@@ -86,6 +89,10 @@ def run_serve(
             "anyone who\n    can reach this port can read the project.",
             err=True,
         )
+    if open_page is not None:
+        page = f"http://{shown}:{port}{open_page}"
+        click.echo(f"  Opening {page} in your browser. Ctrl-C here stops the server.")
+        open_when_up(host, port, page)
 
     try:
         run_app(app, host=host, port=port, debug=debug)
@@ -101,6 +108,37 @@ def run_serve(
         stopped = app.config["NRW_MODELS"].jobs.stop()
         if stopped is not None:
             click.echo(f"  Stopped the {stopped.label}.")
+
+
+def open_when_up(host: str, port: int, page: str) -> None:
+    """Open *page* in the browser once a server answers on *port*.
+
+    From a thread, because the server holds this one. Nothing is opened when
+    a server answers there already: it is another, and this one cannot bind.
+    """
+    import socket
+    import threading
+    import time
+    import webbrowser
+
+    def answers() -> bool:
+        try:
+            with socket.create_connection((host, port), timeout=0.2):
+                return True
+        except OSError:
+            return False
+
+    if answers():
+        return
+
+    def wait() -> None:
+        for _ in range(50):
+            if answers():
+                webbrowser.open(page)
+                return
+            time.sleep(0.2)
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def _echo_data_folder(root: Path) -> None:

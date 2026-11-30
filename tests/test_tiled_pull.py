@@ -40,6 +40,7 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     KEY,
     NOW,
     SEGMENT,
+    URL,
     FakeNode,
     FakeTiled,
     catalogued,
@@ -996,7 +997,7 @@ def test_ipts_for_a_project_that_names_none_is_refused(
         ),
         (
             ("--ipts", "00002", "--context"),
-            "projects/isaac/IPTS-00002 is not on https://tiled.ornl.gov",
+            f"projects/isaac/IPTS-00002 is not on {URL}",
         ),
     ],
 )
@@ -1046,7 +1047,7 @@ def test_the_project_to_make_is_looked_up_on_the_server_its_pull_asks(
     shown = from_tiled("--ipts", "00001", "--context")
 
     assert shown.exit_code == 0, shown.output
-    assert set(tiled.asked) == {("https://tiled.ornl.gov", None)}
+    assert set(tiled.asked) == {(URL, None)}
 
 
 def test_a_key_above_the_project_to_make_does_not_stand_in_for_a_login(
@@ -1067,12 +1068,12 @@ def test_the_env_of_the_folder_to_make_a_project_of_is_read_before_and_after(
     desk: Path, tiled: FakeTiled, experiment: FakeNode
 ) -> None:
     (desk / "li-on-cu").mkdir()
-    project_env(desk / "li-on-cu", "TILED_URL=https://tiled-test.ornl.gov\n")
+    project_env(desk / "li-on-cu", "TILED_URL=https://tiled-test.example.org\n")
 
     shown = from_tiled("--ipts", "00001", "--root", "li-on-cu", "--context")
 
     assert shown.exit_code == 0, shown.output
-    assert set(tiled.asked) == {("https://tiled-test.ornl.gov", None)}
+    assert set(tiled.asked) == {("https://tiled-test.example.org", None)}
 
 
 def test_a_folder_that_cannot_be_made_is_said_and_nothing_is_pulled(

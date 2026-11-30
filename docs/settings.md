@@ -4,7 +4,7 @@
 |---|---|---|---|
 | `nrw.toml` | the project | the IPTS, the data folder, the watcher, the assistants, and how nrw fits (`[fit]`) | yes |
 | `.env` in the project | you, on this machine | the language-model endpoint and its key; the Settings page's *Language model* writes it | no (gitignored) |
-| `~/.nrw` | you | the same, for all your projects; and the ISAAC Portal and its key (`ISAAC_URL`, `ISAAC_KEY`) | — |
+| `~/.nrw` | you | the same, for all your projects; the ISAAC Portal and its key (`ISAAC_URL`, `ISAAC_KEY`); and the Tiled server and the node its experiments are under (`TILED_URL`, `TILED_EXPERIMENT_PATH`), which `nrw join` writes | — |
 | `~/.aure` | you, and AuRE | the endpoint too, and AuRE's own fit defaults (`FIT_METHOD`, `FIT_STEPS`, `FIT_BURN`) | — |
 
 [fitting.md](fitting.md) has what `[fit]` takes, and how AuRE's fits are set

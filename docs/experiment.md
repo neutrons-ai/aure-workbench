@@ -597,7 +597,7 @@ A catalog file that exists but cannot be read is never treated as empty. The
 page shows it read-only, and nothing is saved over it until it is restored.
 
 **Sharing it on Tiled.** `nrw tiled push` writes the catalog to the
-experiment's `context/` on tiled.ornl.gov, and the starred and final fits to
+experiment's `context/` on Tiled, and the starred and final fits to
 its `analysis/`, where everyone on the experiment, and other programs, can
 read them; `nrw tiled status` says what is there. Each fit goes as analysed
 data: its model with its parameters and the data it was fitted to, in the

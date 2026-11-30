@@ -1,12 +1,14 @@
 """The person's Tiled server, and a client of it that asks no one to log in.
 
-The server and its key are ``TILED_URL`` and ``TILED_API_KEY``, read as every
+The server, the node its experiments are under, and the key are
+``TILED_URL``, ``TILED_EXPERIMENT_PATH`` and ``TILED_API_KEY``, read as every
 other setting is: the shell, the project's ``.env``, ``~/.nrw``, then
-``~/.aure``.
+``~/.aure``. No server is built in: ``nrw join`` writes the first two into
+``~/.nrw`` from an experiment's address.
 
-Only ``nrw tiled login`` starts a login. When the server offers several
-(tiled.ornl.gov offers ``globus`` and ``password``), nrw asks which, by name
-or number, and hands the client that one alone; the client's own question
+Only ``nrw tiled login`` and ``nrw join`` start a login. When the server
+offers several (the facility's offers ``globus`` and ``password``), nrw asks
+which, by name or number, and hands the client that one alone; the client's own question
 takes only a number and fails on a name. Tiled's device-code flow then
 prints Globus's address and a code, and waits. The client keeps the login in
 its own token cache, and renews it; every other command uses what it kept,
@@ -20,14 +22,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-#: The server nrw uses when the person names none: ORNL's.
-DEFAULT_URL = "https://tiled.ornl.gov"
+if TYPE_CHECKING:
+    from nr_workbench.env import Setting
 
-#: Where an experiment's own node is on it, by the experiment's IPTS. Another
-#: process makes the node, and its ``autoreduction/``.
-EXPERIMENT_PATH = "projects/isaac/{ipts}"
+#: The node the experiments are under when ``TILED_EXPERIMENT_PATH`` names
+#: none. An experiment's own node is ``<it>/<IPTS>``; another process makes
+#: it, and its ``autoreduction/``.
+DEFAULT_EXPERIMENTS = "projects/isaac"
+
+#: A server's address, as the messages that ask for one show it.
+EXAMPLE_URL = "https://tiled.example.org"
 
 #: How an environment that lacks the client gets it: nr-workbench requires it,
 #: so installing nr-workbench again brings it. Not ``pip install
@@ -43,14 +49,27 @@ class TiledSyncError(Exception):
     """A Tiled command could not do what it was asked; the message says why."""
 
 
+class NoServer(TiledSyncError):
+    """``TILED_URL`` is set nowhere: nrw has no server to ask."""
+
+
+#: What :class:`NoServer` says.
+NO_SERVER = (
+    "No Tiled server is set: paste the `nrw join` line you were sent, or put "
+    f"TILED_URL={EXAMPLE_URL} (your server) in ~/.nrw."
+)
+
+
 @dataclass(frozen=True)
 class Server:
     """The server a command would use, and the key it would send.
 
     Attributes:
         url: The server's address, with no trailing ``/``.
-        source: Where it was set, as a person reads it: ``~/.nrw``, or
-            "nrw's default".
+        source: Where it was set, as a person reads it: ``~/.nrw``.
+        experiments: The node the experiments are under, with no ``/`` at
+            either end.
+        experiments_source: Where it was set, or "nrw's default".
         key: ``TILED_API_KEY`` as the person set it, sent instead of a login;
             ``None`` when unset.
         key_source: Where the key was set.
@@ -58,12 +77,22 @@ class Server:
 
     url: str
     source: str
+    experiments: str = DEFAULT_EXPERIMENTS
+    experiments_source: str = "nrw's default"
     key: str | None = None
     key_source: str = ""
 
+    def experiment_path(self, ipts: str) -> str:
+        """The experiment's own node on the server: ``projects/isaac/IPTS-1``."""
+        return f"{self.experiments}/{ipts}"
+
+    def address(self, ipts: str) -> str:
+        """The experiment's address, which ``nrw join`` takes."""
+        return f"{self.url}/{self.experiment_path(ipts)}"
+
 
 def server(root: Path | None = None, *, to_make: bool = False) -> Server:
-    """The person's server and key.
+    """The person's server, where its experiments are, and the key.
 
     Args:
         root: The project.
@@ -72,27 +101,59 @@ def server(root: Path | None = None, *, to_make: bool = False) -> Server:
             own ``.env`` when it holds one, and from no ``.env`` above it.
 
     Raises:
+        NoServer: ``TILED_URL`` is set nowhere, or set empty.
         TiledSyncError: ``TILED_URL`` names no server, or has a path.
     """
-    from nr_workbench.env import shown_source, where_set
+    from nr_workbench.env import shown_source
+
+    settings = settings_for(root, to_make=to_make)
+    named = settings.get("TILED_URL")
+    if named is None or not named.value.strip():
+        raise NoServer(NO_SERVER)
+    url = named.value.strip().rstrip("/")
+    source = shown_source(named.source, root)
+    problem = _url_problem(url)
+    if problem is not None:
+        raise TiledSyncError(f"TILED_URL, set in {source}, {problem}")
+    experiments, experiments_source = DEFAULT_EXPERIMENTS, "nrw's default"
+    path = settings.get("TILED_EXPERIMENT_PATH")
+    if path is not None and node_path(path.value):
+        experiments = node_path(path.value)
+        experiments_source = shown_source(path.source, root)
+    key = settings.get("TILED_API_KEY")
+    if key is not None and key.value:
+        return Server(
+            url,
+            source,
+            experiments,
+            experiments_source,
+            key.value,
+            shown_source(key.source, root),
+        )
+    return Server(url, source, experiments, experiments_source)
+
+
+def settings_for(
+    root: Path | None = None, *, to_make: bool = False
+) -> dict[str, Setting]:
+    """The settings a command run in *root* reads, each with where it is set.
+
+    Args:
+        root: The project.
+        to_make: As :func:`server` takes it.
+    """
+    from nr_workbench.env import where_set
 
     # A folder with no nrw.toml does not stop the search for a `.env`, which
     # goes on into the folders above it; a project does.
     above = to_make and root is not None and not (Path(root) / ".env").is_file()
-    settings = where_set(root, skip_project=above)
-    named = settings.get("TILED_URL")
-    if named is not None and named.value.strip():
-        url = named.value.strip().rstrip("/")
-        source = shown_source(named.source, root)
-    else:
-        url, source = DEFAULT_URL, "nrw's default"
-    problem = _url_problem(url)
-    if problem is not None:
-        raise TiledSyncError(f"TILED_URL, set in {source}, {problem}")
-    key = settings.get("TILED_API_KEY")
-    if key is not None and key.value:
-        return Server(url, source, key.value, shown_source(key.source, root))
-    return Server(url, source)
+    return where_set(root, skip_project=above)
+
+
+def node_path(text: str) -> str:
+    """*text* as a node's path: its parts joined by one ``/``, none at either
+    end; ``""`` when it names none."""
+    return "/".join(part for part in text.strip().split("/") if part)
 
 
 def _url_problem(url: str) -> str | None:
@@ -105,8 +166,52 @@ def _url_problem(url: str) -> str | None:
     if not parts.hostname:
         return "names no server."
     if parts.path not in ("", "/"):
-        return f"has a path: give the server alone, such as {DEFAULT_URL}."
+        return f"has a path: give the server alone, such as {EXAMPLE_URL}."
     return None
+
+
+@dataclass(frozen=True)
+class Address:
+    """An experiment's address, split: what ``nrw join`` saves and pulls.
+
+    Attributes:
+        url: The server, as ``TILED_URL`` holds it.
+        experiments: The node the experiments are under, as
+            ``TILED_EXPERIMENT_PATH`` holds it.
+        ipts: The experiment.
+    """
+
+    url: str
+    experiments: str
+    ipts: str
+
+
+def parse_address(text: str) -> Address:
+    """Split an experiment's address: the server, the node the experiments
+    are under, and the IPTS, its last part.
+
+    Raises:
+        TiledSyncError: *text* is not one: no ``http(s)://`` server, no node
+            before the IPTS, or a last part that is no IPTS.
+    """
+    from nr_workbench.project.experiment_schema import normalize_ipts
+
+    example = f"{EXAMPLE_URL}/{DEFAULT_EXPERIMENTS}/IPTS-34567"
+    parts = urllib.parse.urlsplit(text.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise TiledSyncError(
+            f"{text!r} is not an experiment's address: give the whole line you "
+            f"were sent, such as `nrw join {example}`."
+        )
+    path = node_path(parts.path)
+    experiments, _, last = path.rpartition("/")
+    ipts = normalize_ipts(last)
+    if ipts is None or not experiments:
+        raise TiledSyncError(
+            f"{text} does not end in the node the experiments are under and "
+            f"then an IPTS, as {example} does."
+        )
+    return Address(f"{parts.scheme}://{parts.netloc}", experiments, ipts)
 
 
 class Library(NamedTuple):
@@ -213,6 +318,7 @@ def connect(
     login: bool = False,
     data_sources: bool = False,
     to_make: bool = False,
+    using: Server | None = None,
 ) -> Any:
     """A client of the person's server, at its root, acting as the person.
 
@@ -220,13 +326,14 @@ def connect(
     A login is started only with *login*, with the one of the server's logins
     the person chooses (:func:`choose_login`) when it offers several. With
     *data_sources*, each node read says what files back it, in the same
-    answer. *to_make* is :func:`server`'s.
+    answer. *to_make* is :func:`server`'s. *using* is the server to ask
+    instead of the one the settings name.
 
     Raises:
         TiledSyncError: Not logged in, the server refused or did not answer,
             or the client is not installed.
     """
-    chosen = server(root, to_make=to_make)
+    chosen = using if using is not None else server(root, to_make=to_make)
     tiled = library()
     with talking(chosen.url, tiled):
         try:
@@ -296,11 +403,12 @@ def whoami(client: Any) -> str:
     return ", ".join(identities) or str(principal.get("type") or "no one named")
 
 
-def experiment_node(client: Any, ipts: str) -> Any | None:
-    """The experiment's own node; ``None`` when it is not there, or not
+def experiment_node(client: Any, path: str) -> Any | None:
+    """The experiment's own node, at *path*
+    (:meth:`Server.experiment_path`); ``None`` when it is not there, or not
     shared with this login: the server says the same for both."""
     try:
-        return client[EXPERIMENT_PATH.format(ipts=ipts)]
+        return client[path]
     except KeyError:
         return None
 
