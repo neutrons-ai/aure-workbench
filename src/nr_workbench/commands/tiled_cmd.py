@@ -610,6 +610,13 @@ def run_push(
                 url=chosen.url,
                 tree=ANALYSIS_TREE,
             )
+            from nr_workbench.provenance.changes import log_pushed
+
+            log_pushed(
+                FitIndex(ProjectLayout(root=project).index_file),
+                written,
+                f"{place}/{ANALYSIS}",
+            )
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
 
 
@@ -681,31 +688,14 @@ def run_history(*, fit: str, diff: str | None = None, root: str | None = None) -
 
 
 def _fit_on_tiled(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]:
-    """The sample, fit id and node of the one fit on Tiled *fit* names.
+    """:func:`nr_workbench.tiled.history.find_fit`, its refusal said as a
+    command's error."""
+    from nr_workbench.tiled.history import FitNotOnTiled, find_fit
 
-    Raises:
-        click.ClickException: No fit there matches, or several do.
-    """
-    from nr_workbench.tiled.analysis import ANALYSIS_TREE
-    from nr_workbench.tiled.context import read_remote
-
-    remote = read_remote(experiment, ANALYSIS_TREE)
-    found = list(remote.records)
-    exact = [(sample, key) for sample, key in found if key == fit]
-    matches = exact or [
-        (sample, key)
-        for sample, key in found
-        if key.endswith(f"-{fit}") or key.startswith(fit)
-    ]
-    if not matches:
-        raise click.ClickException(
-            f"No fit {fit} in {where}: it has not been pushed from this experiment."
-        )
-    if len(matches) > 1:
-        named = ", ".join(f"{sample}/{key}" for sample, key in matches)
-        raise click.ClickException(f"{fit} names several fits in {where}: {named}.")
-    sample, key = matches[0]
-    return sample, key, remote.containers[sample][key]
+    try:
+        return find_fit(experiment, fit, where)
+    except FitNotOnTiled as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _changes(planned: list[Any]) -> list[Any]:

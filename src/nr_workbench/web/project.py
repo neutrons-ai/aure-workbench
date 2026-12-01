@@ -29,6 +29,7 @@ from nr_workbench.project.layout import ProjectLayout
 from nr_workbench.project.scan import scan_sample
 from nr_workbench.provenance.index import FitIndex
 from nr_workbench.provenance.summary import annotate, annotation_for
+from nr_workbench.web.history import fit_history
 from nr_workbench.web.readers import (
     Curve,
     DataFormatError,
@@ -628,6 +629,7 @@ class ProjectData:
             "manifest": manifest,
             "labels": self._labels_for(resolved),
             "comparison": self._comparison_for(directory),
+            "history": fit_history(self.root, self.index.entries(), resolved, record),
             "curves": curves,
             "profiles": profiles,
             "parameters": self._parameters(directory / "fit"),
@@ -643,6 +645,89 @@ class ProjectData:
             "directory": directory.relative_to(self.root).as_posix(),
             "problems": [p.as_dict() for p in problems],
         }
+
+    def tiled_history(self, fit_id: str) -> dict[str, Any]:
+        """Tiled's versions of a fit's record, newest first, as
+        ``nrw tiled history`` reads them, for the page to show on request.
+
+        Each version says who pushed it and when, when Tiled replaced it, what
+        changed from the version before, and for its ``NOTES.md`` and
+        ``model.md`` whether this project's log knows that text: ``yours``,
+        ``seen on a pull``, or ``not seen here`` -- a version changed
+        somewhere else.
+
+        Raises:
+            FileNotFoundError: No such fit here.
+            NoServer: The project names no Tiled server.
+            TiledSyncError: The server refused, or is not reachable.
+            FitNotOnTiled: The fit is not in the experiment's ``analysis/``.
+        """
+        import hashlib
+
+        from nr_workbench.project.config import load_config
+        from nr_workbench.provenance.changes import COPY_TILED, SNAPSHOTS, events_of
+        from nr_workbench.tiled.analysis import ANALYSIS
+        from nr_workbench.tiled.history import (
+            changed_parts,
+            find_fit,
+            pairs,
+            signature,
+            versions,
+        )
+        from nr_workbench.tiled.server import (
+            TiledSyncError,
+            connect,
+            experiment_node,
+            server,
+        )
+
+        resolved = str(self._resolve_fit(fit_id)["fit_id"])
+        ipts = load_config(self.root).ipts
+        if not ipts:
+            raise TiledSyncError("nrw.toml names no IPTS, so no experiment on Tiled.")
+        chosen = server(self.root)
+        experiment = experiment_node(connect(self.root), chosen.experiment_path(ipts))
+        if experiment is None:
+            raise TiledSyncError(
+                f"{chosen.experiment_path(ipts)} is not on {chosen.url}, or not "
+                "shared with this login."
+            )
+        where = f"{chosen.address(ipts)}/{ANALYSIS}"
+        sample, key, node = find_fit(experiment, resolved, where)
+        found = versions(node)
+
+        # Each text of NOTES.md and model.md this project's log knows.
+        known: dict[str, dict[str, str]] = {name: {} for name in SNAPSHOTS}
+        for event in events_of(self.index, resolved):
+            said = "seen on a pull" if event.get("copy") == COPY_TILED else "yours"
+            for name, change in (event.get("files") or {}).items():
+                if name in known and isinstance(change, dict) and change.get("now"):
+                    known[name].setdefault(str(change["now"]), said)
+
+        shown = []
+        for version, before in pairs(found):
+            notes = {}
+            for name in SNAPSHOTS:
+                item = (version.record.get("files") or {}).get(name)
+                if isinstance(item, dict):
+                    text = str(item.get("text") or "").encode("utf-8")
+                    sha = hashlib.sha256(text).hexdigest()
+                    notes[name] = known[name].get(sha, "not seen here")
+            shown.append(
+                {
+                    "number": version.number,
+                    "current": version.current,
+                    "signature": signature(version.record),
+                    "replaced_at": version.replaced_at,
+                    "changed": (
+                        changed_parts(before.record, version.record)
+                        if before is not None
+                        else None
+                    ),
+                    "notes": notes,
+                }
+            )
+        return {"where": f"{where}/{sample}/{key}", "versions": shown}
 
     def _notes_for(self, fit_id: str, sample: Any, directory: Path) -> dict[str, Any]:
         """The prose about one fit: its own note, and the reports citing it.

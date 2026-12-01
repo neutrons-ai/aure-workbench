@@ -1,0 +1,76 @@
+/* The fit page's "Show Tiled's versions": the fit's record on Tiled, version
+ * by version, read with the person's login when they ask for it.
+ *
+ * Every value is set as text: a version's signature and its notes come from
+ * whoever pushed it.
+ */
+"use strict";
+
+(function () {
+  const button = document.getElementById("tiled-history-load");
+  const out = document.getElementById("tiled-history");
+  if (!button || !out) return;
+
+  function line(text, className) {
+    const div = document.createElement("div");
+    div.className = className || "text-secondary";
+    div.textContent = text;
+    return div;
+  }
+
+  function render(body) {
+    out.replaceChildren(line(body.where, "mono text-secondary"));
+    const list = document.createElement("ol");
+    list.className = "history mb-0 mt-1";
+    for (const version of body.versions) {
+      const item = document.createElement("li");
+      const title = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = `version ${version.number}` + (version.current ? " (now)" : "");
+      title.append(name, " ", version.signature);
+      item.append(title);
+      if (version.replaced_at) item.append(line(`replaced ${version.replaced_at}`));
+      if (version.changed === null) {
+        item.append(line("the first version on Tiled"));
+      } else {
+        const what = version.changed.length
+          ? version.changed.join(", ")
+          : "nothing but who pushed it and when";
+        item.append(line(`changed: ${what}`));
+      }
+      for (const [file, seen] of Object.entries(version.notes || {})) {
+        const badge = document.createElement("span");
+        badge.className =
+          "badge me-1 " + (seen === "not seen here" ? "text-bg-warning" : "text-bg-light");
+        badge.textContent = `${file}: ${seen}`;
+        item.append(badge);
+      }
+      list.append(item);
+    }
+    out.append(list);
+  }
+
+  button.addEventListener("click", async function () {
+    button.disabled = true;
+    out.replaceChildren(line("Reading Tiled…"));
+    try {
+      const response = await fetch(
+        `/api/fits/${encodeURIComponent(button.dataset.fitId)}/tiled-history`
+      );
+      const body = await response.json();
+      if (!response.ok) {
+        out.replaceChildren(
+          line(body.error || `Tiled could not be read (${response.status}).`)
+        );
+        button.disabled = false;
+        return;
+      }
+      render(body);
+      button.textContent = "Read Tiled again";
+      button.disabled = false;
+    } catch (error) {
+      out.replaceChildren(line(`Tiled could not be read: ${error}`));
+      button.disabled = false;
+    }
+  });
+})();

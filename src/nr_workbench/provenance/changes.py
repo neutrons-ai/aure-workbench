@@ -42,6 +42,11 @@ from nr_workbench.provenance.index import FitIndex
 #: The index event kind.
 EVENT_CHANGE = "change"
 
+#: The index event a push to Tiled appends for each fit it writes: who pushed
+#: it (``who``, and ``as``, the identity Tiled took the login to be), when,
+#: and whether the record was written whole or its curation alone.
+EVENT_TILED_PUSH = "tiled-push"
+
 #: How a change was made.
 HOW_FIT_RUN = "nrw fit run"
 HOW_NOTE = "nrw note"
@@ -193,6 +198,31 @@ def log_written(
         return None
     index = FitIndex(layout.index_file)
     return _append(layout, index, entry, directory, how, files, who=_user())
+
+
+def log_pushed(index: FitIndex, written: list[Any], where: str) -> None:
+    """Log each fit a push to Tiled wrote, one ``tiled-push`` event each.
+
+    Args:
+        index: The project's fit index.
+        written: The pushed :class:`~nr_workbench.tiled.context.Planned`
+            items, in ``analysis/``.
+        where: The ``analysis/`` node's address on the server.
+    """
+    for item in written:
+        fields = item.record.fields
+        index.append(
+            {
+                "fit_id": item.record.key,
+                "sample": item.record.container,
+                "who": fields.get("pushed_by"),
+                "as": fields.get("pushed_as"),
+                "at": fields.get("pushed_at"),
+                "whole": "files" in fields,
+                "where": f"{where}/{item.record.container}/{item.record.key}",
+            },
+            event=EVENT_TILED_PUSH,
+        )
 
 
 def adopt(index: FitIndex, entry: Mapping[str, Any], events: Any) -> int:

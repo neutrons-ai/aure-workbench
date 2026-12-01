@@ -28,7 +28,13 @@ found by its digest the next time `nrw check`, `nrw note`, `nrw assess` or
 and when the file was written. Every version of `NOTES.md` and `model.md` is
 kept beside the fit's results, in `samples/<sample>/history/<fit_id>/`, so any
 two can be compared. `nrw whence <fit_id>` lists each change and where each
-version is kept.
+version is kept. On the fit's page in `nrw serve`, the **History** panel, below
+Provenance, shows the same timeline, with what was decided about the fit and
+each push to Tiled; each kept version opens to what changed from the one
+before. **Show Tiled's versions** reads the fit's record on Tiled, version by
+version, and marks a version's `NOTES.md` as yours, seen on a pull, or not seen
+here: changed somewhere else. It is offered when the server is bound to this
+machine, since it reads Tiled with your login.
 
 Re-running an identical fit is recorded as a replicate of the first, and a
 result whose data has changed underneath it is reported as `STALE` everywhere

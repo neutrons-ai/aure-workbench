@@ -330,6 +330,48 @@
       </div>
     </div>
 
+    {# What happened to the fit after it ran: each change to its files, what was
+       decided about it, its pushes; Tiled's own versions on request, for a
+       writer, since they are read with the person's login. #}
+    <div class="panel" id="fit-history">
+      <div class="panel-head">
+        <span>History</span>
+        <span class="hint">{{ fit.history|length }} event(s), oldest first</span>
+      </div>
+      <ol class="history p-3 mb-0 small">
+        {% for item in fit.history %}
+        <li class="history-{{ item.kind }}{% if item.outside %} history-outside{% endif %}{% if item.tiled %} history-tiled{% endif %}">
+          <div>
+            <span class="mono text-secondary">{{ item.at or '—' }}</span>
+            <strong>{{ item.title }}</strong>{% if item.who %} by {{ item.who }}{% endif %}
+          </div>
+          {% if item.detail %}<div class="text-secondary">{{ item.detail }}</div>{% endif %}
+          {% if item.files %}
+          <div class="text-secondary">
+            {% for file in item.files %}<span class="mono">{{ file.name }}</span>{% if file.gone %} (deleted){% endif %}{% if file.modified %} (written {{ file.modified }}){% endif %}{{ ", " if not loop.last }}{% endfor %}
+          </div>
+          {% for file in item.files if file.diff or file.text %}
+          <details class="history-version">
+            <summary>{{ file.name }}: {{ "what changed" if file.diff else "this version" }}</summary>
+            <pre class="diff">{% if file.diff %}{% for d in file.diff %}<span class="diff-line diff-{{ d.kind }}">{{ d.line }}</span>{% endfor %}{% else %}{{ file.text|join('\n') }}{% endif %}</pre>
+            {% if file.snapshot %}<div class="mono text-secondary history-path">{{ file.snapshot }}</div>{% endif %}
+          </details>
+          {% endfor %}
+          {% endif %}
+        </li>
+        {% else %}
+        <li class="text-secondary">Nothing recorded yet. <code>nrw check</code> starts this fit's history.</li>
+        {% endfor %}
+      </ol>
+      {% if writer %}
+      <div class="px-3 pb-3">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="tiled-history-load"
+                data-fit-id="{{ fit.fit_id }}">Show Tiled's versions</button>
+        <div id="tiled-history" class="small mt-2" aria-live="polite"></div>
+      </div>
+      {% endif %}
+    </div>
+
     <div class="panel">
       <div class="panel-head"><span>Reproduce</span></div>
       <div class="p-3">
@@ -354,6 +396,7 @@
 <script src="{{ url_for('static', filename='nrwpage.js') }}"></script>
 <script src="{{ url_for('static', filename='curation.js') }}"></script>
 <script src="{{ url_for('static', filename='isaac.js') }}"></script>
+<script src="{{ url_for('static', filename='history.js') }}"></script>
 <script>
 (function () {
   NRW.fitPanel("plot-fit", "plot-residual", {{ fit.curves|tojson }});

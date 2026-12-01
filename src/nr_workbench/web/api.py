@@ -16,7 +16,12 @@ from typing import Any
 from flask import Blueprint, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
+from nr_workbench.bounded import Bounded, Busy, TimedOut
 from nr_workbench.web.project import ProjectData
+
+#: Reads of Tiled for a fit page: a slow server answers 504 rather than hold
+#: the page.
+TILED_READS = Bounded(slots=2, timeout=30.0, name="nrw-tiled-history", what="Tiled")
 
 
 def data() -> ProjectData:
@@ -56,6 +61,39 @@ def _unexpected(exc: Exception) -> tuple[Any, int]:
 def overview() -> Any:
     """Project summary and one card per sample."""
     return jsonify(data().overview())
+
+
+@api.get("/fits/<fit_id>/tiled-history")
+def tiled_history(fit_id: str) -> Any:
+    """Tiled's versions of a fit's record, read with the person's login.
+
+    Offered only by a server bound to this machine, as the curation buttons
+    are: anyone who can reach the page would read Tiled as its owner. 403
+    otherwise; 409 when the project names no server, 404 when the fit is not
+    on Tiled, 502 when Tiled refuses, 503/504 when it does not answer.
+    """
+    from nr_workbench.tiled.history import FitNotOnTiled
+    from nr_workbench.tiled.server import NoServer, TiledSyncError
+
+    if not current_app.config.get("NRW_WRITABLE"):
+        reason = current_app.config.get("NRW_READ_ONLY_REASON") or (
+            "This server is read-only."
+        )
+        return jsonify(
+            {"error": f"{reason} Tiled is read only from this machine."}
+        ), 403
+    try:
+        return jsonify(TILED_READS.run(data().tiled_history, fit_id))
+    except NoServer as exc:
+        return jsonify({"error": str(exc)}), 409
+    except FitNotOnTiled as exc:
+        return jsonify({"error": str(exc)}), 404
+    except TiledSyncError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Busy as exc:
+        return jsonify({"error": str(exc)}), 503
+    except TimedOut as exc:
+        return jsonify({"error": str(exc)}), 504
 
 
 @api.get("/samples/<sample_id>")

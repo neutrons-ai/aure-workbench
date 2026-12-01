@@ -28,6 +28,43 @@ SIGNATURE = ANALYSIS_TREE.ignore
 NOT_PARTS = (*SIGNATURE, "changes")
 
 
+class FitNotOnTiled(LookupError):
+    """No fit on Tiled has the id asked for, or several do."""
+
+
+def find_fit(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]:
+    """The sample, fit id and node of the one fit in ``analysis/`` *fit* names:
+    its id, or its end (the hash) or its start.
+
+    Args:
+        experiment: The experiment's node.
+        fit: What names the fit.
+        where: The ``analysis/`` node's address, for the refusal.
+
+    Raises:
+        FitNotOnTiled: No fit there matches, or several do.
+    """
+    from nr_workbench.tiled.context import read_remote
+
+    remote = read_remote(experiment, ANALYSIS_TREE)
+    found = list(remote.records)
+    exact = [(sample, key) for sample, key in found if key == fit]
+    matches = exact or [
+        (sample, key)
+        for sample, key in found
+        if key.endswith(f"-{fit}") or key.startswith(fit)
+    ]
+    if not matches:
+        raise FitNotOnTiled(
+            f"No fit {fit} in {where}: it has not been pushed from this experiment."
+        )
+    if len(matches) > 1:
+        named = ", ".join(f"{sample}/{key}" for sample, key in matches)
+        raise FitNotOnTiled(f"{fit} names several fits in {where}: {named}.")
+    sample, key = matches[0]
+    return sample, key, remote.containers[sample][key]
+
+
 @dataclass(frozen=True)
 class Version:
     """One version of a fit's record.
