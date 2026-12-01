@@ -128,7 +128,7 @@ a `.par` file.
 | A change `Δ = end − start`, with an interval | Must come from the **joint posterior**. Differencing two medians and adding errors in quadrature overstates the uncertainty whenever the endpoints are correlated — by ~2x at r = 0.85. |
 | A stoichiometry from an SLD | Depends on scattering lengths, an assumed number density, and a conservation assumption. |
 | An areal quantity (`rho x t`) | Often the only combination the data determine when the factors are degenerate — and differencing the factor instead of the product can flip a conclusion. |
-| BIC or any model comparison | `nrw` reports chi-squared and `n_free`, never BIC. `n`, `k` and the chi-squared convention all have to be stated. |
+| BIC or any model comparison | `nrw assess` reports BIC as `χ²_total + k·ln(n)` and, for a DREAM fit, AuRE's evidence ln Z. `n`, `k`, the BIC form and which estimate decided all have to be stated. |
 | A significance in sigma | Which spreads were combined, and how. |
 | A correlation coefficient | Which fit's chain, and which two parameters. |
 | Anything from a header or timestamp | Timezone, and which file. |

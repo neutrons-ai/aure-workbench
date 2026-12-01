@@ -6,17 +6,72 @@ body {
 }
 
 /* The sample landscape: three stacked plot panels beside a scrolling rail of
-   prose. The rail scrolls independently so the plots stay put while reading. */
+   prose. The rail scrolls independently so the plots stay put while reading.
+   The handle between them sets --rail-width (static/rail.js); until it does,
+   the rail is --rail-default wide. */
 .landscape {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 22rem;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) 0.5rem var(--rail-width, var(--rail-default, 22rem));
+  column-gap: 0.25rem;
+  row-gap: 1rem;
   align-items: start;
+}
+
+/* The fit page's rail holds the fit's notes and the reports citing it, which
+   are read there, so it opens at half the width. */
+.landscape.rail-half {
+  --rail-default: 50%;
+}
+
+.rail-handle {
+  position: sticky;
+  top: 1rem;
+  height: calc(100vh - 2rem);
+  border-radius: 0.25rem;
+  cursor: col-resize;
+  touch-action: none;
+  /* A hairline down the middle, so the handle can be found before it is hovered. */
+  background: linear-gradient(
+    to right,
+    transparent calc(50% - 0.5px),
+    var(--bs-border-color) calc(50% - 0.5px) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+
+.rail-handle:hover,
+.rail-handle.dragging {
+  background: var(--bs-border-color);
+}
+
+/* A "?" that opens an explanation (static/help.js). */
+.help-toggle {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 50%;
+  font-size: 0.7rem;
+  line-height: 1rem;
+  text-decoration: none;
+  vertical-align: text-top;
+}
+
+.evidence-help {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--bs-tertiary-bg);
+  font-weight: normal;
+  text-align: left;
 }
 
 @media (max-width: 1200px) {
   .landscape {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rail-handle {
+    display: none;
   }
 }
 
@@ -277,6 +332,7 @@ tr.fit-story > td > span + span::before {
    --rail-width on the landscape. */
 .landscape.split {
   grid-template-columns: minmax(0, 1fr) auto var(--rail-width, 22rem);
+  column-gap: 1rem;
 }
 
 .splitter {

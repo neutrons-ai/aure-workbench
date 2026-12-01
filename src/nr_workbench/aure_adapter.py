@@ -59,6 +59,9 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     # endpoint at all -- so a rename has to fail here, not there.
     "aure.llm.config": ("llm_available", "get_llm_config", "get_llm_info"),
     "aure.llm.providers": ("get_llm",),
+    # `nrw assess`'s evidence: the summary of a DREAM draw, and the marker of
+    # the convention its numbers were computed under.
+    "aure.tools.posterior_tools": ("summarize_dream_fit", "POSTERIOR_FORMULA"),
 }
 
 
@@ -618,6 +621,82 @@ def mixture_sld(
 ) -> float:
     """SLD of a two-solvent mixture. The inverse of contrast_match_ratio."""
     return low + float(fraction_deuterated) * (high - low)
+
+
+# --------------------------------------------------------------------------
+# Posterior evidence
+# --------------------------------------------------------------------------
+
+
+def posterior_evidence(problem: Any, state: Any) -> dict[str, Any] | None:
+    """AuRE's log-evidence ``ln Z`` for a DREAM fit, from the fit's own draw.
+
+    ``aure.tools.posterior_tools.summarize_dream_fit`` gives two estimates:
+    Laplace, from the draw's covariance, and bridge sampling, which holds for
+    any posterior shape the sampler explored and costs 2000 likelihood
+    evaluations. The bridge estimate is ``ln Z`` whenever it exists. Values are
+    in nats, with ``ln L = -chi2/2``: the data-only constant is dropped, as BIC
+    drops it, so ``ln Z`` compares fits of the same data and nothing else.
+
+    Args:
+        problem: The bumps ``FitProblem`` the draw belongs to, its parameters
+            in the draw's column order. Bridge sampling moves them; they are
+            restored before this returns.
+        state: The bumps DREAM state (``bumps.dream.state.load_state``).
+
+    Returns:
+        The JSON-safe slice of AuRE's summary that nrw reports, or ``None``
+        when AuRE finds no DREAM draw in *state*. ``trusted`` is AuRE's verdict
+        that the estimate may decide a comparison: the chains mixed and the
+        bridge error is at most 0.5 nats. ``converged`` needs both a split-R-hat
+        (``rhat_max``) within ``rhat_limit`` and at least ``n_unique_min``
+        distinct draws (``n_unique``). ``laplace_bridge_gap`` above 1 nat
+        means the posterior is not Gaussian. ``concerns`` are AuRE's reasons,
+        in words.
+
+    Raises:
+        AureUnavailableError: If AuRE cannot be imported.
+    """
+    from types import SimpleNamespace
+
+    try:
+        from aure.tools import posterior_tools
+    except ImportError as exc:
+        raise AureUnavailableError(
+            f"Cannot import AuRE's posterior tools: {exc}"
+        ) from exc
+
+    # A fixed seed: the same fit assessed twice reports the same number.
+    summary = posterior_tools.summarize_dream_fit(
+        problem, SimpleNamespace(state=state), rng=np.random.default_rng(0)
+    )
+    if summary is None:
+        return None
+    checks = summary.get("checks") or {}
+    draw = summary.get("draw") or {}
+    limits = summary.get("thresholds") or {}
+    return {
+        "formula": summary.get("formula"),
+        "method": summary.get("log_evidence_method"),
+        "log_evidence": summary.get("log_evidence"),
+        "error": summary.get("log_evidence_error"),
+        "laplace": summary.get("log_evidence_laplace"),
+        "bridge": summary.get("log_evidence_bridge"),
+        "bridge_error": summary.get("log_evidence_bridge_error"),
+        "laplace_bridge_gap": checks.get("laplace_bridge_gap"),
+        "gaussian": checks.get("gaussian"),
+        "trusted": bool(summary.get("evidence_trusted")),
+        "converged": checks.get("converged"),
+        "rhat_max": draw.get("rhat_max"),
+        "rhat_limit": limits.get("rhat_max"),
+        "n_unique": draw.get("n_unique"),
+        "n_unique_min": limits.get("n_unique_min"),
+        "truncated": list(summary.get("truncated_by_bounds") or []),
+        "p_d": summary.get("p_d"),
+        "k": summary.get("k"),
+        "n_data": summary.get("n_data"),
+        "concerns": [str(c) for c in summary.get("concerns") or []],
+    }
 
 
 # --------------------------------------------------------------------------

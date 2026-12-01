@@ -783,7 +783,7 @@ the interval checks read a DREAM posterior, and the amoeba fit above has none.
 
 ```
   fit       20260807-163359Z-0103d9c7
-  chisq     1.285   BIC 1048.0
+  chisq     1.285   BIC 5086.7
   free      8   points 3915
 
   warn    tnr218389 CuOx roughness's 95% interval reaches its bound even though
@@ -802,6 +802,36 @@ not a measurement. A 95% interval spanning most of its prior means the fit
 handed your range back. With an LLM endpoint configured (`.env`), it also asks
 whether the values are physically sensible given `sample.md` and the skills its
 notes call for — labelled as a model's opinion, because it has not seen the data.
+
+**Comparing models: BIC and ln Z.** BIC is `χ²_total + k·ln(n)`, with
+`χ²_total` the un-normalised sum (bumps prints χ² per degree of freedom). For a
+DREAM fit, `nrw assess` also prints AuRE's log-evidence, computed from the fit's
+own chain. From a 30-parameter co-refinement:
+
+```
+  chisq     1.145   BIC 1882.5
+  evidence  ln Z -951.46 +- 0.05 (bridge), Laplace -952.32
+            provisional: the chains did not mix (split-R-hat 1.31)
+```
+
+Both numbers compare fits of the same data and nothing else: each drops a
+constant that depends only on the data, so on its own the value means nothing.
+Lower BIC is better, higher ln Z is better, and an ln Z difference under 1 nat
+decides nothing. ln Z is the bridge-sampling estimate, which holds for any
+posterior shape the sampler explored. BIC is its large-sample Gaussian
+approximation, and it charges every parameter ½ ln n whether the data constrain
+it or not. When they disagree, believe ln Z. Checked against nested sampling
+(dynesty) on ten pairs of real co-refinements, ln Z reached the same verdict on
+all ten, and BIC missed all four of the close ones. Its quoted error is
+optimistic, though: on those pairs it was off by up to about 1 nat.
+
+*Provisional* means AuRE will not let the number decide yet: the chains did not
+mix (run DREAM longer), or the bridge error is above 0.5 nats. If Laplace and
+bridge differ by more than 1 nat, `nrw assess` warns that the posterior is not
+Gaussian, so BIC's picture does not hold for that fit. Computing ln Z reads the
+whole chain, which takes 3–15 s per fit. The sample page lists −BIC/2 and ln Z
+beside each fit. [Comparing models](evidence.md) explains every number and
+check, and what to do when ln Z is provisional.
 
 Then add the sentence no check can write:
 

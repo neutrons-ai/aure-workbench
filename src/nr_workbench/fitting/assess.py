@@ -2,14 +2,14 @@
 
 Two halves, deliberately separated by what they need.
 
-The **computable** half runs everywhere, with no language model and no AuRE
-import. It reads the bumps problem JSON, the ``.par`` file and the DREAM
-``-err.json`` and reports what those say about whether the answer is trustable:
-parameters pressed against their bounds, posteriors that span most of their
-prior, a maximum-likelihood point sitting outside its own credible interval,
-per-model chi-squared spread, and BIC against the sibling fits of the same
-sample. None of that is a matter of opinion, and all of it is the kind of thing
-that gets missed at 2am.
+The **computable** half needs no language model. It reads the bumps problem
+JSON, the ``.par`` file and the DREAM ``-err.json`` and reports what those say
+about whether the answer is trustable: parameters pressed against their bounds,
+posteriors that span most of their prior, a maximum-likelihood point sitting
+outside its own credible interval, per-model chi-squared spread, and BIC. For a
+DREAM fit it also reports AuRE's log-evidence from the fit's chain
+(:func:`read_evidence`), the one part that imports AuRE. None of that is a
+matter of opinion, and all of it is the kind of thing that gets missed at 2am.
 
 The **judgement** half, :mod:`nr_workbench.fitting.judge`, asks a model whether
 the numbers are physically sensible given ``sample.md`` and the skills its notes
@@ -145,6 +145,8 @@ class Assessment:
         n_free: Free parameters.
         n_points: Data points, summed across models.
         bic: Bayesian information criterion, when computable.
+        evidence: AuRE's log-evidence for a DREAM fit
+            (:func:`nr_workbench.aure_adapter.posterior_evidence`).
         findings: What the computable checks found.
         judgement: The language model's verdict, when one ran.
         problems: What could not be checked, and why.
@@ -155,6 +157,7 @@ class Assessment:
     n_free: int | None = None
     n_points: int | None = None
     bic: float | None = None
+    evidence: dict[str, Any] | None = None
     findings: list[Finding] = field(default_factory=list)
     judgement: dict[str, Any] | None = None
     problems: list[str] = field(default_factory=list)
@@ -168,6 +171,7 @@ class Assessment:
             "n_free": self.n_free,
             "n_points": self.n_points,
             "bic": self.bic,
+            "evidence": self.evidence,
             "findings": [f.as_dict() for f in self.findings],
             "judgement": self.judgement,
             "problems": self.problems,
@@ -195,18 +199,55 @@ VERDICT_LISTS: tuple[tuple[str, str], ...] = (
 QUALITIES = ("excellent", "good", "marginal", "poor")
 
 
-def bic(chisq: float, n_points: int, n_free: int) -> float:
-    """Bayesian information criterion from a *reduced* chi-squared.
+def bic(chi2_total: float, n_points: int, n_free: int) -> float:
+    """Bayesian information criterion for data with known uncertainties.
+
+    The variances are the data's ``dR`` column, not something the fit
+    estimates, so ``-2 ln L`` is the total chi-squared up to a constant that is
+    the same for every model of the same data. ``-BIC/2`` is then the
+    large-sample approximation to the log-evidence, and AuRE computes the same
+    form (its ``BIC_FORMULA`` is ``chi2_total+k_ln_n``).
 
     Args:
-        chisq: Reduced chi-squared.
+        chi2_total: The un-normalised chi-squared, ``sum(((R - R_model)/dR)**2)``.
+            bumps reports it divided by the degrees of freedom; multiply back.
         n_points: Number of data points.
         n_free: Number of free parameters.
 
     Returns:
-        ``n ln(chi2) + k ln(n)``, AuRE's form, so the two are comparable.
+        ``chi2_total + k ln(n)``.
     """
-    return n_points * math.log(chisq) + n_free * math.log(n_points)
+    return chi2_total + n_free * math.log(n_points)
+
+
+def points_and_bic(info: dict[str, Any]) -> tuple[int | None, float | None]:
+    """A fit's data-point count and BIC, from its manifest's ``info``.
+
+    Args:
+        info: The manifest's ``info`` block.
+
+    Returns:
+        ``(n_points, bic)``; BIC is ``None`` when chi-squared, the point count or
+        the free-parameter count is missing.
+    """
+    # `info.n_points` is bumps' `dof`, not N. The per-model counts are the
+    # honest total, and BIC is wrong by k log n if you use the wrong one.
+    models = info.get("models") or []
+    counted = sum(m.get("n_points", 0) for m in models if isinstance(m, dict))
+    n_points = counted or info.get("n_points")
+    chisq, n_free = info.get("chisq"), info.get("n_free")
+    if not (
+        isinstance(chisq, int | float)
+        and chisq > 0
+        and isinstance(n_points, int)
+        and isinstance(n_free, int)
+        and n_points > n_free
+    ):
+        return n_points, None
+    # bumps' chi-squared is the total over n - k degrees of freedom: nrw's
+    # parameters have uniform priors, which add none.
+    chi2_total = float(chisq) * (n_points - n_free)
+    return n_points, bic(chi2_total, n_points, n_free)
 
 
 def read_bounds(fit_dir: Path) -> dict[str, tuple[float, float]]:
@@ -641,26 +682,14 @@ def check(fit_dir: Path, manifest: dict[str, Any]) -> Assessment:
     """
     info = manifest.get("info") or {}
     provenance = manifest.get("provenance") or {}
+    n_points, fit_bic = points_and_bic(info)
     result = Assessment(
         fit_id=str(provenance.get("fit_id") or fit_dir.name),
         chisq=info.get("chisq"),
         n_free=info.get("n_free"),
+        n_points=n_points,
+        bic=fit_bic,
     )
-
-    # `info.n_points` is bumps' `dof`, not N. The per-model counts are the
-    # honest total, and BIC is wrong by k log n if you use the wrong one.
-    models = info.get("models") or []
-    counted = sum(m.get("n_points", 0) for m in models if isinstance(m, dict))
-    result.n_points = counted or info.get("n_points")
-
-    if (
-        isinstance(result.chisq, int | float)
-        and result.chisq > 0
-        and isinstance(result.n_points, int)
-        and result.n_points > 0
-        and isinstance(result.n_free, int)
-    ):
-        result.bic = bic(float(result.chisq), result.n_points, result.n_free)
 
     values = read_par(fit_dir)
     bounds = read_bounds(fit_dir)
@@ -700,6 +729,14 @@ def check(fit_dir: Path, manifest: dict[str, Any]) -> Assessment:
     result.findings.extend(_attainment_findings(fit_dir))
     result.findings.extend(_inflation_findings(result.chisq, result.n_points, stats))
     result.findings.extend(_residual_findings(fit_dir))
+
+    from nr_workbench.aure_adapter import AureUnavailableError
+
+    try:
+        result.evidence = read_evidence(fit_dir)
+    except (EvidenceError, AureUnavailableError) as exc:
+        result.problems.append(f"No evidence was computed: {exc}")
+    result.findings.extend(_evidence_findings(result.evidence))
 
     spread = per_model_chisq(fit_dir)
     if len(spread) > 1:
@@ -808,6 +845,195 @@ def _inflation_findings(
                 "intervals by that factor before quoting one, and before calling any "
                 "difference between states significant"
                 + (f". For example: {examples}" if examples else ".")
+            ),
+        )
+    ]
+
+
+class EvidenceError(Exception):
+    """Raised when a fit's DREAM chain cannot be turned into an evidence."""
+
+
+def read_evidence(fit_dir: Path) -> dict[str, Any] | None:
+    """AuRE's log-evidence for a DREAM fit, from the chain the fit left.
+
+    The draw scored is the one the fit reported: the reloaded chain is trimmed
+    of its burn-in and its outlier chains are set aside, as bumps' DREAM did
+    before writing ``-err.json``. The likelihood is evaluated on bumps' own
+    export of the problem (``fit/<model>.json``), which holds the data and runs
+    no code. The frozen ``model.py`` is used only when that file is missing or
+    refused. It took 13 s on a 30-parameter co-refinement, most of it reading
+    the chain.
+
+    Args:
+        fit_dir: The result directory.
+
+    Returns:
+        :func:`nr_workbench.aure_adapter.posterior_evidence`'s block, or
+        ``None`` when the fit left no DREAM chain (an optimiser run).
+
+    Raises:
+        EvidenceError: If the chain or the problem cannot be read, they name
+            different parameters, or the problem does not give the chain's own
+            best log-likelihood (its model or data changed since the fit).
+        AureUnavailableError: If AuRE cannot be imported.
+    """
+    chain = next(iter(sorted((fit_dir / "fit").glob("*-chain.mc.gz"))), None)
+    if chain is None:
+        return None
+
+    import numpy as np
+    from bumps.dream.state import load_state
+
+    from nr_workbench import aure_adapter
+
+    try:
+        # bumps drops the last suffix of the name it is given, so a model named
+        # `cu_1.5nm` would be looked for as `cu_1`; a throwaway suffix is
+        # dropped instead.
+        state = load_state(str(chain)[: -len("-chain.mc.gz")] + ".par")
+        # What DreamFit did after sampling, in its order; nrw runs DREAM with
+        # its defaults, `trim=True` and the IQR outlier test. The burn-point
+        # test draws from numpy's global generator, so it is seeded here, and
+        # the generator put back, for one fit to get one answer every time.
+        saved = np.random.get_state()
+        np.random.seed(0)
+        try:
+            state.portion = state.trim_portion()
+            state.mark_outliers()
+        finally:
+            np.random.set_state(saved)
+    except Exception as exc:  # noqa: BLE001 - whatever bumps raises, it did not load
+        raise EvidenceError(f"{chain.name} could not be read: {exc}") from exc
+    problem = _evidence_problem(fit_dir)
+    # The draw's columns are the problem's parameters in order; a problem that
+    # lists them differently would score every draw at the wrong point.
+    labels = [str(label) for label in problem.labels()]
+    if [str(label) for label in state.labels] != labels:
+        raise EvidenceError(
+            f"{chain.name} and the fit's problem name different parameters, so "
+            "the chain cannot be scored against it."
+        )
+    _check_reproduces_the_chain(problem, state, chain.name)
+    return aure_adapter.posterior_evidence(problem, state)
+
+
+def _check_reproduces_the_chain(problem: Any, state: Any, name: str) -> None:
+    """Refuse a problem that does not give the chain's best log-likelihood.
+
+    A chain scored against data or a model other than the ones it sampled
+    gives an ln Z about neither; the frozen script, for one, reads the data
+    files as they are now.
+    """
+    best_x, best_logp = state.best()
+    start = problem.getp()
+    try:
+        problem.setp(best_x)
+        here = -float(problem.nllf())
+    finally:
+        problem.setp(start)
+    if not math.isclose(here, float(best_logp), rel_tol=1e-6, abs_tol=1e-6):
+        raise EvidenceError(
+            f"the fit's problem gives ln L {here:.4f} at {name}'s best point, where "
+            f"the chain recorded {float(best_logp):.4f}: its model or data changed "
+            "since the fit, so the chain cannot be scored against it."
+        )
+
+
+def _evidence_problem(fit_dir: Path) -> Any:
+    """The fit's bumps problem: its exported file, else its frozen script."""
+    from nr_workbench.fitting.runner import (
+        FitError,
+        load_problem,
+        load_problem_file,
+        problem_path,
+    )
+
+    refused: list[str] = []
+    exported = problem_path(fit_dir)
+    if exported is not None:
+        try:
+            return load_problem_file(exported).problem
+        except FitError as exc:
+            refused.append(str(exc))
+    script = fit_dir / "model.py"
+    if script.is_file():
+        try:
+            return load_problem(script).problem
+        except FitError as exc:
+            refused.append(str(exc))
+    raise EvidenceError(
+        "the fit's problem could not be loaded to score its chain"
+        + (
+            f": {'; '.join(refused)}"
+            if refused
+            else ": it left neither fit/<model>.json nor model.py"
+        )
+    )
+
+
+def describe_evidence(evidence: dict[str, Any]) -> tuple[str, str]:
+    """The evidence in two short phrases: the estimate, and whether to trust it.
+
+    Args:
+        evidence: An :class:`Assessment`'s ``evidence``.
+
+    Returns:
+        ``(estimate, trust)``, e.g. ``("ln Z -951.46 +- 0.05 (bridge), Laplace
+        -952.32", "provisional: the chains did not mix (split-R-hat 1.31)")``.
+    """
+    value, error = evidence.get("log_evidence"), evidence.get("error")
+    if value is None:
+        estimate = "ln Z not computable"
+    else:
+        estimate = f"ln Z {value:.2f}" + (
+            f" +- {error:.2f}" if error is not None else ""
+        )
+        estimate += f" ({evidence.get('method')})"
+        laplace = evidence.get("laplace")
+        if evidence.get("method") == "bridge" and laplace is not None:
+            estimate += f", Laplace {laplace:.2f}"
+
+    if evidence.get("trusted"):
+        return estimate, "trusted"
+    if evidence.get("converged") is False:
+        rhat, limit = evidence.get("rhat_max"), evidence.get("rhat_limit")
+        unique, needed = evidence.get("n_unique"), evidence.get("n_unique_min")
+        mixed = rhat is not None and limit is not None and rhat <= limit
+        if mixed and unique is not None and needed and unique < needed:
+            why = f"too few distinct draws ({unique} of the {needed} needed)"
+        else:
+            why = "the chains did not mix" + (
+                f" (split-R-hat {rhat:.2f})" if rhat is not None else ""
+            )
+    elif evidence.get("converged") is None:
+        # Too few generations left after the burn-in for split-R-hat.
+        why = "no convergence diagnostic for this draw"
+    elif evidence.get("method") != "bridge":
+        why = "no bridge-sampling estimate"
+    elif error is not None:
+        why = f"the bridge error is +-{error:.2f} nats"
+    else:
+        why = "AuRE does not trust it"
+    return estimate, f"provisional: {why}"
+
+
+def _evidence_findings(evidence: dict[str, Any] | None) -> list[Finding]:
+    """The Laplace-bridge gap, AuRE's test that the posterior is Gaussian."""
+    if not evidence or evidence.get("gaussian") is not False:
+        return []
+    gap = float(evidence["laplace_bridge_gap"])
+    return [
+        Finding(
+            kind="evidence-not-gaussian",
+            severity="warn",
+            value=gap,
+            message=(
+                f"AuRE's two evidence estimates differ by {gap:.1f} nats (Laplace "
+                f"{evidence['laplace']:.2f}, bridge {evidence['bridge']:.2f}): the "
+                "posterior is not Gaussian, so neither the Laplace estimate nor BIC's "
+                "large-sample picture holds for this fit. Compare models on the "
+                "bridge ln Z."
             ),
         )
     ]
@@ -1193,6 +1419,9 @@ def as_markdown(assessment: Assessment) -> str:
         facts.append(f"{assessment.n_points} points")
     if assessment.bic is not None:
         facts.append(f"BIC {assessment.bic:.1f}")
+    if assessment.evidence:
+        estimate, trust = describe_evidence(assessment.evidence)
+        facts.append(f"{estimate}, {trust}")
     if facts:
         lines += [", ".join(facts), ""]
 

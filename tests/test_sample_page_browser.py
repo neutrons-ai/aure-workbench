@@ -21,7 +21,7 @@ from .test_settings_page_browser import (  # noqa: F401 - fixtures
     browser,
     page,
 )
-from .test_web import write_reduced
+from .test_web import _assess_with_evidence, two_fits, write_reduced  # noqa: F401
 
 pytestmark = pytest.mark.integration
 
@@ -75,3 +75,137 @@ def test_unticking_a_run_takes_it_off_the_plot_and_ticking_puts_it_back(
         what="the run to be back",
     )
     assert shown(page) == ["100001#1", "100001#2", "100002 combined"]
+
+
+def _drag(page: Page, dx: float, *, clicks: int = 1) -> None:
+    """Press on the rail handle's middle, move by *dx* pixels, release."""
+    box = page.js(
+        "(() => { const r = document.querySelector('.rail-handle')"
+        ".getBoundingClientRect(); return [r.left + r.width / 2, r.top + 40]; })()"
+    )
+    x, y = box
+    common = {"button": "left", "clickCount": clicks}
+    page.send("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, **common)
+    if dx:
+        page.send(
+            "Input.dispatchMouseEvent", type="mouseMoved", x=x + dx, y=y, **common
+        )
+    page.send("Input.dispatchMouseEvent", type="mouseReleased", x=x + dx, y=y, **common)
+
+
+def _rail_width(page: Page) -> float:
+    return page.js("document.querySelector('aside.rail').getBoundingClientRect().width")
+
+
+def test_dragging_the_rail_handle_resizes_the_rail_and_the_width_is_kept(
+    page: Page, site: Site
+) -> None:
+    """Dragged left by 120 px the rail is 120 px wider, on this page and the
+    next sample page opened; a double-click puts the default back."""
+    page.send("Page.navigate", url=f"{site.url}/s/Sample1")
+    page.wait_for(
+        "document.readyState === 'complete' && "
+        "(document.getElementById('plot-refl') || {}).data !== undefined",
+        what="the plot",
+    )
+    default = _rail_width(page)
+
+    _drag(page, -120)
+
+    assert _rail_width(page) == pytest.approx(default + 120, abs=2)
+    assert float(page.js("localStorage.getItem('nrw.rail.sample')")) == pytest.approx(
+        default + 120, abs=2
+    )
+
+    page.send("Page.reload")
+    page.wait_for("document.readyState === 'complete'", what="the reload")
+    page.wait_for(
+        f"Math.abs(document.querySelector('aside.rail').getBoundingClientRect().width"
+        f" - {default + 120}) < 3",
+        what="the kept width",
+    )
+
+    _drag(page, 0, clicks=1)
+    _drag(page, 0, clicks=2)
+
+    page.wait_for(
+        f"Math.abs(document.querySelector('aside.rail').getBoundingClientRect().width"
+        f" - {default}) < 3",
+        what="the default width",
+    )
+    assert page.js("localStorage.getItem('nrw.rail.sample')") is None
+    assert page.errors == []
+
+
+def test_the_rail_cannot_be_dragged_wider_than_most_of_the_page(
+    page: Page, site: Site
+) -> None:
+    """The plots keep at least 30% of the landscape."""
+    page.send("Page.navigate", url=f"{site.url}/s/Sample1")
+    page.wait_for("document.readyState === 'complete'", what="the page")
+    whole = page.js(
+        "document.querySelector('.landscape').getBoundingClientRect().width"
+    )
+
+    _drag(page, -5000)
+
+    assert _rail_width(page) == pytest.approx(0.7 * whole, abs=2)
+
+
+def test_the_question_mark_by_the_evidence_columns_opens_and_closes_the_note(
+    page: Page, two_fits: Path
+) -> None:
+    """Hidden until asked for, so the table stays a table."""
+    from nr_workbench.web.app import create_app
+
+    from .test_web import ProjectData
+
+    _assess_with_evidence(two_fits, ProjectData(two_fits).fits("Sample1")[0]["fit_id"])
+    with serving(create_app(two_fits, autostart=False)) as served:
+        page.send("Page.navigate", url=f"{served.url}/s/Sample1")
+        page.wait_for("document.readyState === 'complete'", what="the page")
+        note = "document.getElementById('evidence-help')"
+        button = "document.querySelector('[data-toggles=\"evidence-help\"]')"
+        assert page.js(f"{note}.hidden") is True
+        assert page.js(f"{button}.getAttribute('aria-expanded')") == "false"
+
+        page.js(f"{button}.click()")
+
+        assert page.js(f"{note}.hidden") is False
+        assert page.js(f"{note}.getBoundingClientRect().height") > 0
+        assert page.js(f"{button}.getAttribute('aria-expanded')") == "true"
+
+        page.js(f"{button}.click()")
+
+        assert page.js(f"{note}.hidden") is True
+        assert page.errors == []
+
+
+def test_the_fit_page_rail_opens_at_half_the_width_and_resets_to_it(
+    page: Page, two_fits: Path
+) -> None:
+    """Half the landscape until dragged; a double-click goes back to half."""
+    from nr_workbench.web.app import create_app
+
+    from .test_web import ProjectData
+
+    fit_id = ProjectData(two_fits).fits("Sample1")[0]["fit_id"]
+    with serving(create_app(two_fits, autostart=False)) as served:
+        page.send("Page.navigate", url=f"{served.url}/f/{fit_id}")
+        page.wait_for("document.readyState === 'complete'", what="the fit page")
+        whole = page.js(
+            "document.querySelector('.landscape').getBoundingClientRect().width"
+        )
+        assert _rail_width(page) == pytest.approx(whole / 2, abs=2)
+
+        _drag(page, 100)
+        assert _rail_width(page) == pytest.approx(whole / 2 - 100, abs=2)
+
+        _drag(page, 0, clicks=1)
+        _drag(page, 0, clicks=2)
+        page.wait_for(
+            "Math.abs(document.querySelector('aside.rail').getBoundingClientRect()"
+            f".width - {whole / 2}) < 3",
+            what="half the width again",
+        )
+        assert page.errors == []

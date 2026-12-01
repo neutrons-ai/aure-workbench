@@ -142,3 +142,19 @@ def test_the_guide_quotes_the_real_scaffold_size(
     assert int(skills.group(1)) == len(SEED_SKILLS), (
         f"the guide says {skills.group(1)} skills; init seeds {len(SEED_SKILLS)}"
     )
+
+
+def test_what_names_the_evidence_doc_names_one_that_exists() -> None:
+    """The web page's "?" note and `nrw assess --help` send a reader to
+    docs/evidence.md; it must be there, and say what "did not mix" means."""
+    doc = DOCS / "evidence.md"
+    note = (
+        Path(__file__).resolve().parent.parent
+        / "src/nr_workbench/web/templates/_evidence_help.html"
+    ).read_text(encoding="utf-8")
+    help_text = CliRunner().invoke(main, ["assess", "--help"]).output
+
+    assert doc.is_file()
+    assert "split-R-hat" in doc.read_text(encoding="utf-8")
+    assert "docs/evidence.md" in note
+    assert "docs/evidence.md" in help_text

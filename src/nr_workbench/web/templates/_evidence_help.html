@@ -1,0 +1,37 @@
+{# What −BIC/2 and ln Z are, behind the "?" beside them. Included by fit.html and
+   sample.html, so the two pages explain the numbers in the same words; a "?"
+   with data-toggles="evidence-help" opens it (static/help.js). #}
+<div id="evidence-help" class="evidence-help small" hidden>
+  <p class="mb-2">
+    <strong>−BIC/2 and ln Z</strong> are two estimates of one quantity, the
+    log-evidence: how probable the data are under the model, with its free
+    parameters integrated over their ranges. Both are in nats (natural logs),
+    and higher is better.
+  </p>
+  <ul class="mb-0 ps-3">
+    <li>Both start from the best fit's ln L = −χ²/2 and subtract a penalty for
+      the parameter space the model needed. −BIC/2 charges a flat ½ ln n per
+      free parameter (BIC = χ²<sub>total</sub> + k ln n). ln Z measures the
+      penalty from the fit's DREAM posterior and its parameters' ranges, so it
+      knows which parameters the data constrain and how wide each range was.</li>
+    <li>Each drops a constant that depends only on the data, so a value on its
+      own means nothing: compare fits <em>of the same data</em>, by their
+      difference. A difference under 1 nat decides nothing; 1–3 is positive,
+      3–5 strong, above 5 very strong.</li>
+    <li>For one fit, ln Z − (−BIC/2) is BIC's error: how far its flat penalty is
+      off for that model. When two fits' errors differ, their −BIC/2
+      difference is wrong by as much, and ln Z is the one to believe.</li>
+    <li>ln Z is AuRE's bridge-sampling estimate from the fit's chain. The
+      Laplace estimate beside it assumes a Gaussian posterior; if the two
+      differ by more than 1 nat, the posterior is not Gaussian and
+      <code>nrw assess</code> warns.</li>
+    <li><em>Provisional</em> means AuRE will not let the number decide yet: the
+      chains did not mix (run DREAM longer), or the bridge error is above
+      0.5 nats. ln Z appears once <code>nrw assess</code> has run on a DREAM
+      fit.</li>
+  </ul>
+  <p class="mt-2 mb-0">
+    Every check, what it means and what to do about it:
+    <code>docs/evidence.md</code> in the nr-workbench repository.
+  </p>
+</div>

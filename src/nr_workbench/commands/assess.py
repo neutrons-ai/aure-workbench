@@ -18,7 +18,13 @@ from typing import Any
 
 import click
 
-from nr_workbench.fitting.assess import VERDICT_LISTS, Assessment, as_markdown, check
+from nr_workbench.fitting.assess import (
+    VERDICT_LISTS,
+    Assessment,
+    as_markdown,
+    check,
+    describe_evidence,
+)
 from nr_workbench.notes import NOTES_FILENAME
 from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
 from nr_workbench.provenance.index import FitIndex
@@ -256,6 +262,10 @@ def _print(assessment: Assessment) -> None:
             f"  chisq     {assessment.chisq:.4g}"
             + (f"   BIC {assessment.bic:.1f}" if assessment.bic is not None else "")
         )
+    if assessment.evidence:
+        estimate, trust = describe_evidence(assessment.evidence)
+        click.echo(f"  evidence  {estimate}")
+        click.echo(f"            {trust}")
     click.echo(f"  free      {assessment.n_free}   points {assessment.n_points}")
     click.echo()
 

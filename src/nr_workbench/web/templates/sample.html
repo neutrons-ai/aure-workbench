@@ -122,7 +122,10 @@
       <table class="table table-sm table-hover mb-0">
         <thead><tr>
           <th>fit_id</th><th>model</th><th class="text-end">χ²</th>
-          <th class="text-end">free</th><th>method</th><th>when</th><th></th>
+          <th class="text-end">free</th>
+          <th class="text-end text-nowrap" title="BIC's estimate of the log-evidence, BIC = χ²_total + k ln n; higher is better">−BIC/2 <button type="button" class="btn btn-link p-0 help-toggle" data-toggles="evidence-help" title="what these numbers are" aria-label="what these numbers are">?</button></th>
+          <th class="text-end text-nowrap" title="log-evidence from the DREAM chain, recorded by nrw assess; higher is better">ln Z <button type="button" class="btn btn-link p-0 help-toggle" data-toggles="evidence-help" title="what these numbers are" aria-label="what these numbers are">?</button></th>
+          <th>method</th><th>when</th><th></th>
         </tr></thead>
         <tbody>
         {# A discarded fit is set aside: on the Fits page, behind its toggle. #}
@@ -135,19 +138,36 @@
             <td class="small">{{ row.model }}</td>
             <td class="text-end mono">{{ '%.4g'|format(row.chisq) if row.chisq is not none else '—' }}</td>
             <td class="text-end mono">{{ row.n_free or '—' }}</td>
+            {% set cmp = row.comparison %}
+            <td class="text-end mono">{{ '%.1f'|format(-cmp.bic / 2) if cmp.bic is not none else '—' }}</td>
+            {% set ev = cmp.evidence %}
+            <td class="text-end mono{% if ev and not ev.trusted %} text-secondary{% endif %}"
+                {% if ev %}title="{{ ev.method }}, {{ ev.trust }}"{% endif %}>
+              {%- if ev %}{{ '%.2f'|format(ev.log_evidence) }}{% if ev.error is not none %} ± {{ '%.2f'|format(ev.error) }}{% endif %}{% else %}—{% endif -%}
+            </td>
             <td class="small">{{ row.method or (row.settings or {}).get('method') or '—' }}</td>
             <td class="small text-secondary">{{ row.started_at }}</td>
             <td class="small">{% if row.status != 'ok' %}<span class="badge text-bg-danger">{{ row.status }}</span>{% endif %}</td>
           </tr>
-          {% with span = 7 %}{% include "_fit_story.html" %}{% endwith %}
+          {% with span = 9 %}{% include "_fit_story.html" %}{% endwith %}
         {% endfor %}
         </tbody>
       </table>
+      <div class="px-3 py-2">
+        <p class="small text-secondary mb-0">
+          −BIC/2 and ln Z compare fits of the same data only. ln Z is filled in
+          by <code>nrw assess</code> for a DREAM fit; grey means AuRE calls it
+          provisional, so it should not decide a comparison.
+        </p>
+        {% include "_evidence_help.html" %}
+      </div>
     </div>
     {% endif %}
   </div>
 
   <!-- Right rail: the human record, kept beside the data it describes -->
+  <div class="rail-handle" data-rail="sample" role="separator" aria-orientation="vertical"
+       title="drag to resize; double-click for the default width"></div>
   <aside class="rail">
     <div class="panel">
       <div class="panel-head">

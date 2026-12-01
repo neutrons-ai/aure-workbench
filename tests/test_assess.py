@@ -250,8 +250,23 @@ def test_an_uneven_co_refinement_is_reported(tmp_path: Path) -> None:
 
 
 def test_bic_matches_aures_formula() -> None:
-    """Comparable across the two tools only if the form is the same."""
-    assert bic(2.0, 100, 5) == pytest.approx(100 * math.log(2.0) + 5 * math.log(100))
+    """Comparable across the two tools only if the form is the same: AuRE's
+    ``BIC_FORMULA`` is ``chi2_total+k_ln_n``."""
+    assert bic(190.0, 100, 5) == pytest.approx(190.0 + 5 * math.log(100))
+
+
+def test_bic_uses_the_total_chi_squared_not_the_reduced_one(tmp_path: Path) -> None:
+    """Fed the reduced chi-squared, BIC flattens the misfit by n - k and
+    favours the model with fewer parameters almost regardless of the data."""
+    write_fit(tmp_path, par={}, bounds={})
+    payload = {
+        "info": {"chisq": 1.5, "n_free": 10, "models": [{"n_points": 510}]},
+        "provenance": {"fit_id": "f"},
+    }
+
+    result = check(tmp_path, payload)
+
+    assert result.bic == pytest.approx(1.5 * 500 + 10 * math.log(510))
 
 
 def test_n_points_sums_the_models_rather_than_using_dof(tmp_path: Path) -> None:
@@ -272,7 +287,7 @@ def test_n_points_sums_the_models_rather_than_using_dof(tmp_path: Path) -> None:
     result = check(tmp_path, payload)
 
     assert result.n_points == 3915
-    assert result.bic == pytest.approx(bic(2.0, 3915, 8))
+    assert result.bic == pytest.approx(bic(2.0 * (3915 - 8), 3915, 8))
 
 
 # --------------------------------------------------------------------------
@@ -360,6 +375,37 @@ def test_assess_writes_into_the_fits_note(
     notes = (root / "samples" / "S1" / "results" / fit_id / "NOTES.md").read_text()
     assert "## Assessment" in notes
     assert "chi-squared" in notes
+
+
+def test_assess_prints_the_evidence_under_chi_squared_and_bic(
+    fitted: tuple[Path, str], monkeypatch
+) -> None:
+    """A DREAM fit's ln Z, and in the same place whether it may decide."""
+    _, fit_id = fitted
+    monkeypatch.setattr(
+        "nr_workbench.fitting.assess.read_evidence",
+        lambda _: {
+            "method": "bridge",
+            "log_evidence": -951.46,
+            "error": 0.05,
+            "laplace": -952.32,
+            "trusted": False,
+            "converged": False,
+            "rhat_max": 1.31,
+        },
+    )
+
+    result = CliRunner().invoke(main, ["assess", fit_id, "--no-llm", "--no-write"])
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("  evidence"))
+    assert lines[at - 1].startswith("  chisq") and "BIC" in lines[at - 1]
+    assert lines[at] == "  evidence  ln Z -951.46 +- 0.05 (bridge), Laplace -952.32"
+    assert (
+        lines[at + 1].strip()
+        == "provisional: the chains did not mix (split-R-hat 1.31)"
+    )
 
 
 def test_assess_without_an_endpoint_says_what_was_not_checked(

@@ -507,8 +507,34 @@ class ProjectData:
             entry["present"] = directory is not None
             entry["stack"] = self._stack_for(row, directory)
             entry["why"] = self._why_for(row, directory)
+            entry["comparison"] = self._comparison_for(directory)
             rows.append(entry)
         return rows
+
+    def _comparison_for(self, directory: Path | None) -> dict[str, Any]:
+        """What compares this fit with others of the same data: BIC and ln Z.
+
+        BIC comes from the manifest, so every fit has one whether or not it was
+        assessed. The evidence takes seconds to compute from the chain, more
+        than a page load can spend, so it is the one ``nrw assess`` recorded in
+        ``assessment.json``, and ``None`` until the fit is assessed.
+
+        Returns:
+            ``bic``, and ``evidence`` with ``trust`` (the phrase ``nrw assess``
+            prints) added; either may be ``None``.
+        """
+        from nr_workbench.fitting.assess import describe_evidence, points_and_bic
+
+        if directory is None:
+            return {"bic": None, "evidence": None}
+        manifest = self._read_json(directory / "manifest.json")
+        _, bic = points_and_bic(manifest.get("info") or {})
+        evidence = self._read_json(directory / "assessment.json").get("evidence")
+        if isinstance(evidence, dict) and evidence.get("log_evidence") is not None:
+            evidence = {**evidence, "trust": describe_evidence(evidence)[1]}
+        else:
+            evidence = None
+        return {"bic": bic, "evidence": evidence}
 
     def _stack_for(self, row: dict[str, Any], directory: Path | None) -> str:
         """The structure this fit was of, as ``THF|Cu|Ti|Si``.
@@ -601,6 +627,7 @@ class ProjectData:
             "record": record,
             "manifest": manifest,
             "labels": self._labels_for(resolved),
+            "comparison": self._comparison_for(directory),
             "curves": curves,
             "profiles": profiles,
             "parameters": self._parameters(directory / "fit"),

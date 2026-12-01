@@ -1590,3 +1590,200 @@ def test_sample_page_offers_a_plot_checkbox_per_steady_run(client) -> None:
     )
     assert runs == ["100001", "100002"]
     assert html.count('measurement-toggle" type="checkbox" checked') == 2
+
+
+def _assess_with_evidence(root: Path, fit_id: str) -> None:
+    """Write the assessment.json `nrw assess` leaves for a DREAM fit.
+
+    Its ``bic`` is deliberately not the manifest's: the pages compute BIC from
+    the manifest, so an assessment's recorded figure must not be what they show.
+    """
+    (root / "samples" / "Sample1" / "results" / fit_id / "assessment.json").write_text(
+        json.dumps(
+            {
+                "schema": "nrw-fit-assessment/1",
+                "fit_id": fit_id,
+                "bic": 1.0,
+                "evidence": {
+                    "method": "bridge",
+                    "log_evidence": -482.9,
+                    "error": 0.18,
+                    "laplace": -476.16,
+                    "trusted": False,
+                    "converged": False,
+                    "rhat_max": 1.3,
+                    "concerns": ["The chains did not mix: split-R-hat reaches 1.30."],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_fit_rows_carry_bic_from_the_manifest_and_the_assessed_evidence(
+    two_fits: Path,
+) -> None:
+    """Every fit has a BIC; only an assessed DREAM fit has an ln Z."""
+    from nr_workbench.fitting.assess import points_and_bic
+
+    data = ProjectData(two_fits)
+    assessed, other = (row["fit_id"] for row in data.fits("Sample1"))
+    _assess_with_evidence(two_fits, assessed)
+
+    rows = {row["fit_id"]: row["comparison"] for row in data.fits("Sample1")}
+
+    for fit_id in (assessed, other):
+        manifest = json.loads(
+            (
+                two_fits / "samples" / "Sample1" / "results" / fit_id / "manifest.json"
+            ).read_text()
+        )
+        assert rows[fit_id]["bic"] == pytest.approx(points_and_bic(manifest["info"])[1])
+    assert rows[assessed]["evidence"]["log_evidence"] == -482.9
+    assert rows[assessed]["evidence"]["trust"] == (
+        "provisional: the chains did not mix (split-R-hat 1.30)"
+    )
+    assert rows[other]["evidence"] is None
+
+
+def test_the_sample_page_lists_minus_bic_over_2_and_ln_z_beside_each_fit(
+    two_fits: Path,
+) -> None:
+    """-BIC/2 is BIC's estimate of ln Z: same units, higher is better, so the
+    two columns read the same way."""
+    from nr_workbench.fitting.assess import points_and_bic
+    from nr_workbench.web.app import create_app
+
+    assessed = ProjectData(two_fits).fits("Sample1")[0]["fit_id"]
+    _assess_with_evidence(two_fits, assessed)
+    info = json.loads(
+        (
+            two_fits / "samples" / "Sample1" / "results" / assessed / "manifest.json"
+        ).read_text()
+    )["info"]
+
+    page = create_app(two_fits).test_client().get("/s/Sample1").get_data(as_text=True)
+
+    head = page[
+        page.index("<th>fit_id</th>") : page.index(
+            "</tr>", page.index("<th>fit_id</th>")
+        )
+    ]
+    assert "−BIC/2" in head and "ln Z" in head and ">BIC<" not in head
+    assert f">{-points_and_bic(info)[1] / 2:.1f}</td>" in page
+    assert "-482.90 ± 0.18" in page
+    assert (
+        'title="bridge, provisional: the chains did not mix (split-R-hat 1.30)"' in page
+    )
+    assert "compare fits of the same data only" in page
+
+
+def test_the_fit_page_shows_the_evidence_and_why_it_is_provisional(
+    two_fits: Path,
+) -> None:
+    from nr_workbench.web.app import create_app
+
+    assessed, other = (row["fit_id"] for row in ProjectData(two_fits).fits("Sample1"))
+    _assess_with_evidence(two_fits, assessed)
+    client = create_app(two_fits).test_client()
+
+    page = client.get(f"/f/{assessed}").get_data(as_text=True)
+
+    assert "ln Z = -482.90 ± 0.18" in page
+    assert "Laplace -476.16" in page
+    assert ">provisional</span>" in page
+    assert "the chains did not mix (split-R-hat 1.30)" in page
+    assert "split-R-hat reaches 1.30." in page, "AuRE's concerns are listed"
+    assert "−BIC/2 = " in page and "(BIC " in page
+
+    unassessed = client.get(f"/f/{other}").get_data(as_text=True)
+    assert "−BIC/2 = " in unassessed, "every fit has a BIC"
+    assert "ln Z = " not in unassessed
+
+
+@pytest.mark.parametrize("url", ["/s/Sample1", "/f/{fit}"])
+def test_the_evidence_numbers_have_a_question_mark_that_opens_their_explanation(
+    two_fits: Path, url: str
+) -> None:
+    """The explanation is on the page, hidden until a "?" naming it is clicked."""
+    from nr_workbench.web.app import create_app
+
+    fit_id = ProjectData(two_fits).fits("Sample1")[0]["fit_id"]
+    _assess_with_evidence(two_fits, fit_id)
+
+    page = (
+        create_app(two_fits)
+        .test_client()
+        .get(url.format(fit=fit_id))
+        .get_data(as_text=True)
+    )
+
+    assert '<div id="evidence-help" class="evidence-help small" hidden>' in page
+    assert page.count('data-toggles="evidence-help"') >= 1
+    assert "ln Z − (−BIC/2) is BIC's error" in page
+    assert "<code>docs/evidence.md</code>" in page, "it names the full explanation"
+    assert "static/help.js" in page
+
+
+def test_the_fit_rail_puts_what_was_written_above_where_it_came_from(
+    two_fits: Path,
+) -> None:
+    """The notes and reports are what a reader opens the page for; the hashes
+    and the reproduce command are for checking, so they come last."""
+    from nr_workbench.web.app import create_app
+
+    fit_id = ProjectData(two_fits).fits("Sample1")[0]["fit_id"]
+    page = create_app(two_fits).test_client().get(f"/f/{fit_id}").get_data(as_text=True)
+    rail = page[page.index('<aside class="rail">') : page.index("</aside>")]
+
+    headings = [
+        heading
+        for heading in (
+            "<span>Notes</span>",
+            "<span>spec.yaml</span>",
+            "<span>Provenance</span>",
+            "<span>Reproduce</span>",
+        )
+        if heading in rail
+    ]
+    assert headings == sorted(headings, key=rail.index)
+    assert headings[-2:] == ["<span>Provenance</span>", "<span>Reproduce</span>"]
+    assert len(headings) == 4
+
+
+@pytest.mark.parametrize(
+    ("url", "kind"), [("/s/Sample1", "sample"), ("/f/{fit}", "fit")]
+)
+def test_both_pages_with_a_rail_carry_its_resize_handle(
+    two_fits: Path, url: str, kind: str
+) -> None:
+    """The handle sits between the plots and the rail, and rail.js is loaded."""
+    from nr_workbench.web.app import create_app
+
+    fit_id = ProjectData(two_fits).fits("Sample1")[0]["fit_id"]
+    page = (
+        create_app(two_fits)
+        .test_client()
+        .get(url.format(fit=fit_id))
+        .get_data(as_text=True)
+    )
+
+    handle = page.index(f'class="rail-handle" data-rail="{kind}"')
+    assert handle < page.index('<aside class="rail">')
+    assert "static/rail.js" in page
+
+
+def test_the_fit_page_rail_opens_at_half_the_width_and_the_sample_page_does_not(
+    two_fits: Path,
+) -> None:
+    """A fit's notes and the reports citing it are read in its rail."""
+    from nr_workbench.web.app import create_app
+
+    client = create_app(two_fits).test_client()
+    fit_id = ProjectData(two_fits).fits("Sample1")[0]["fit_id"]
+
+    assert '<div class="landscape rail-half">' in client.get(f"/f/{fit_id}").get_data(
+        as_text=True
+    )
+    sample = client.get("/s/Sample1").get_data(as_text=True)
+    assert '<div class="landscape">' in sample and "rail-half" not in sample

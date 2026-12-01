@@ -254,8 +254,11 @@ scale the intervals and say you did.
 
 ### 6. Justify any added complexity with BIC
 
-`BIC = n·ln(χ²) + k·ln(n)`, lower is better. Each layer costs three parameters
-(thickness, SLD, roughness), so adding one must buy a substantial χ²
+`BIC = χ²_total + k·ln(n)`, lower is better, with `χ²_total` the
+un-normalised sum: bumps prints χ² per degree of freedom, so multiply it by
+`n − k`. With the reduced χ² in its place the misfit all but vanishes and the
+model with fewer parameters wins whatever the data say. Each layer costs three
+parameters (thickness, SLD, roughness), so adding one must buy a substantial χ²
 improvement.
 
 Do not split a layer into sublayers (CuO + Cu₂O) unless χ² > 10 **and** the

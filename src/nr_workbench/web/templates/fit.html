@@ -29,6 +29,35 @@
   </span>
 </div>
 
+{# The fit's two estimates of its log-evidence: -BIC/2 from the manifest, and
+   AuRE's ln Z from the DREAM chain as `nrw assess` recorded it. Either means
+   something only beside another fit of the same data. #}
+{% set cmp = fit.comparison %}
+{% set ev = cmp.evidence %}
+{% if cmp.bic is not none or ev %}
+<div id="fit-evidence" class="small mb-2">
+  {% if cmp.bic is not none %}
+  <span class="mono">−BIC/2 = {{ '%.1f'|format(-cmp.bic / 2) }}</span>
+  <span class="text-secondary">(BIC {{ '%.1f'|format(cmp.bic) }})</span>
+  {% endif %}
+  {% if ev %}
+  {% if cmp.bic is not none %}<span class="text-secondary">·</span>{% endif %}
+  <span class="mono">ln Z = {{ '%.2f'|format(ev.log_evidence) }}{% if ev.error is not none %} ± {{ '%.2f'|format(ev.error) }}{% endif %}</span>
+  <span class="text-secondary">({{ ev.method }}{% if ev.method == 'bridge' and ev.laplace is not none %}; Laplace {{ '%.2f'|format(ev.laplace) }}{% endif %})</span>
+  <span class="badge {{ 'text-bg-success' if ev.trusted else 'text-bg-warning' }}">{{ 'trusted' if ev.trusted else 'provisional' }}</span>
+  {% if not ev.trusted %}<span class="text-secondary">{{ ev.trust.partition(': ')[2] }}</span>{% endif %}
+  {% endif %}
+  <button type="button" class="btn btn-link p-0 help-toggle" data-toggles="evidence-help" title="what these numbers are" aria-label="what these numbers are">?</button>
+  {% include "_evidence_help.html" %}
+  {% if ev and ev.concerns %}
+  <details class="mt-1">
+    <summary class="text-secondary">AuRE's concerns about this posterior ({{ ev.concerns|length }})</summary>
+    <ul class="mb-0 ps-3">{% for concern in ev.concerns %}<li>{{ concern }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if fit.description or fit.change %}
 <p class="small mb-3">
   {% if fit.description %}<span class="fst-italic">{{ fit.description }}</span>{% endif %}
@@ -96,7 +125,7 @@
 </div>
 {% endif %}
 
-<div class="landscape">
+<div class="landscape rail-half">
   <div>
     <div class="panel">
       <div class="panel-head">
@@ -206,8 +235,48 @@
     {% endif %}
   </div>
 
-  <!-- The provenance panel: what this result is, and how to make it again -->
+  <div class="rail-handle" data-rail="fit" role="separator" aria-orientation="vertical"
+       title="drag to resize; double-click for the default width"></div>
   <aside class="rail">
+    {# What was written about this fit comes first; where it came from and how
+       to make it again, last. #}
+    {% if fit.notes.own %}
+    <div class="panel">
+      <div class="panel-head"><span>NOTES.md</span><span class="hint">this run</span></div>
+      <div class="p-3 markdown small">{{ fit.notes.own|markdown }}</div>
+    </div>
+    {% endif %}
+
+    {% for report in fit.notes.reports %}
+    <div class="panel">
+      <div class="panel-head">
+        <span>{{ report.title }}</span>
+        <span class="hint">cites this fit</span>
+      </div>
+      <div class="p-3 markdown small">{{ report.text|markdown }}</div>
+      <div class="px-3 pb-2 small text-secondary mono">{{ report.path }}</div>
+    </div>
+    {% endfor %}
+
+    {% if not fit.notes.own and not fit.notes.reports %}
+    <div class="panel">
+      <div class="panel-head"><span>Notes</span></div>
+      <div class="p-3 small text-secondary">
+        Nothing written down about this fit. The numbers are recorded; the
+        reasoning is not.
+        <div class="mono mt-2">nrw note {{ fit.fit_id.rpartition('-')[2] }} -m "..."</div>
+        <div class="mono">nrw assess {{ fit.fit_id.rpartition('-')[2] }}</div>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if fit.spec %}
+    <div class="panel">
+      <div class="panel-head"><span>spec.yaml</span><span class="hint">frozen</span></div>
+      <div class="p-3"><pre class="small mb-0" style="max-height: 24rem; overflow: auto">{{ fit.spec }}</pre></div>
+    </div>
+    {% endif %}
+
     <div class="panel">
       <div class="panel-head"><span>Provenance</span></div>
       <div class="p-3">
@@ -273,43 +342,6 @@
         <div class="small text-secondary mt-2 mono">{{ fit.directory }}</div>
       </div>
     </div>
-
-    {% if fit.notes.own %}
-    <div class="panel">
-      <div class="panel-head"><span>NOTES.md</span><span class="hint">this run</span></div>
-      <div class="p-3 markdown small">{{ fit.notes.own|markdown }}</div>
-    </div>
-    {% endif %}
-
-    {% for report in fit.notes.reports %}
-    <div class="panel">
-      <div class="panel-head">
-        <span>{{ report.title }}</span>
-        <span class="hint">cites this fit</span>
-      </div>
-      <div class="p-3 markdown small">{{ report.text|markdown }}</div>
-      <div class="px-3 pb-2 small text-secondary mono">{{ report.path }}</div>
-    </div>
-    {% endfor %}
-
-    {% if not fit.notes.own and not fit.notes.reports %}
-    <div class="panel">
-      <div class="panel-head"><span>Notes</span></div>
-      <div class="p-3 small text-secondary">
-        Nothing written down about this fit. The numbers are recorded; the
-        reasoning is not.
-        <div class="mono mt-2">nrw note {{ fit.fit_id.rpartition('-')[2] }} -m "..."</div>
-        <div class="mono">nrw assess {{ fit.fit_id.rpartition('-')[2] }}</div>
-      </div>
-    </div>
-    {% endif %}
-
-    {% if fit.spec %}
-    <div class="panel">
-      <div class="panel-head"><span>spec.yaml</span><span class="hint">frozen</span></div>
-      <div class="p-3"><pre class="small mb-0" style="max-height: 24rem; overflow: auto">{{ fit.spec }}</pre></div>
-    </div>
-    {% endif %}
   </aside>
 </div>
 {% endblock %}

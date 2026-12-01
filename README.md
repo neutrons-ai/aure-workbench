@@ -110,6 +110,7 @@ nr-workbench replaces that with:
 | [Linking an existing project to Tiled](docs/tiled-existing-project.md) | A project started before its data was on Tiled, joined to the experiment's node |
 | [Your first fit](docs/first-fit.md) | A first model from AuRE, when you have data and no layer stack yet |
 | [Fitting options](docs/fitting.md) | Choosing a fitter and its settings, for nrw's fits and for AuRE's |
+| [Comparing models](docs/evidence.md) | BIC and the evidence ln Z: what each number is, and when ln Z can be trusted |
 | [Settings](docs/settings.md) | Which file holds which setting, and what is sent to a language model |
 | [Provenance](docs/provenance.md) | What each fit records, tracing a figure to its fit, and packing a fit for a collaborator |
 | [Running unattended](docs/getting-started-with-agent.md) | Letting an assistant analyse measurements as they arrive |
