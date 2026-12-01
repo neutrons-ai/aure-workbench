@@ -501,7 +501,12 @@ def run_push(
         records_of,
     )
     from nr_workbench.tiled.data import reduced_by_run
-    from nr_workbench.tiled.server import TiledSyncError, connect, experiment_node
+    from nr_workbench.tiled.server import (
+        TiledSyncError,
+        connect,
+        experiment_node,
+        identity,
+    )
 
     project = _project(root)
     ipts = _ipts(project)
@@ -519,7 +524,8 @@ def run_push(
         return
     with _asking(project) as (chosen, _):
         path = chosen.experiment_path(ipts)
-        experiment = experiment_node(connect(project), path)
+        client = connect(project)
+        experiment = experiment_node(client, path)
         if experiment is None:
             raise TiledSyncError(
                 f"{path} is not on {chosen.url}, or "
@@ -540,7 +546,12 @@ def run_push(
         if with_fits:
             remote_fits = read_remote(experiment, ANALYSIS_TREE)
             fits, left = fit_records(
-                project, remote_fits, ipts=ipts, node=path, reduced=reduced
+                project,
+                remote_fits,
+                ipts=ipts,
+                node=path,
+                reduced=reduced,
+                pushed_as=identity(client),
             )
             planned_fits = plan_push(fits, remote_fits, ANALYSIS_TREE)
             if planned_fits or left:
@@ -591,6 +602,101 @@ def run_push(
                 tree=ANALYSIS_TREE,
             )
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
+
+
+def run_history(*, fit: str, diff: str | None = None, root: str | None = None) -> None:
+    """Say each version of a fit's record on Tiled: who pushed it, when, when
+    Tiled replaced it, and what changed from the version before.
+
+    Args:
+        fit: A fit id, or its end (the hash) or its start.
+        diff: A carried file whose text differences to print as well.
+        root: Project root.
+    """
+    from nr_workbench.tiled.analysis import ANALYSIS, FILES
+    from nr_workbench.tiled.history import (
+        changed_parts,
+        file_diff,
+        pairs,
+        signature,
+        versions,
+    )
+    from nr_workbench.tiled.server import TiledSyncError, connect, experiment_node
+
+    if diff is not None and diff not in FILES:
+        raise click.ClickException(
+            f"--diff takes a file a record carries: {', '.join(FILES)}."
+        )
+    project = _project(root)
+    ipts = _ipts(project)
+    with _asking(project) as (chosen, _):
+        path = chosen.experiment_path(ipts)
+        experiment = experiment_node(connect(project), path)
+        if experiment is None:
+            raise TiledSyncError(
+                f"{path} is not on {chosen.url}, or not shared with this login."
+            )
+        where = f"{chosen.address(ipts)}/{ANALYSIS}"
+        sample, fit_id, node = _fit_on_tiled(experiment, fit, where)
+        found = versions(node)
+
+    click.echo(f"{where}/{sample}/{fit_id}: {len(found)} version(s), newest first")
+    for version, before in pairs(found):
+        click.echo()
+        click.echo(
+            f"  version {version.number}" + (" (now)" if version.current else "")
+        )
+        click.echo(f"    {signature(version.record)}")
+        if version.replaced_at:
+            click.echo(f"    replaced {version.replaced_at}")
+        if before is None:
+            click.echo("    the first version on Tiled")
+        else:
+            parts = changed_parts(before.record, version.record)
+            click.echo(
+                "    changed: "
+                + (", ".join(parts) if parts else "nothing but who pushed it and when")
+            )
+    if diff is None:
+        return
+    shown = False
+    for version, before in pairs(found):
+        lines = file_diff(before, version, diff) if before is not None else []
+        if lines:
+            click.echo()
+            click.echo("".join(lines).rstrip("\n"))
+            shown = True
+    if not shown:
+        click.echo()
+        click.echo(f"{diff} is the same in every version.")
+
+
+def _fit_on_tiled(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]:
+    """The sample, fit id and node of the one fit on Tiled *fit* names.
+
+    Raises:
+        click.ClickException: No fit there matches, or several do.
+    """
+    from nr_workbench.tiled.analysis import ANALYSIS_TREE
+    from nr_workbench.tiled.context import read_remote
+
+    remote = read_remote(experiment, ANALYSIS_TREE)
+    found = list(remote.records)
+    exact = [(sample, key) for sample, key in found if key == fit]
+    matches = exact or [
+        (sample, key)
+        for sample, key in found
+        if key.endswith(f"-{fit}") or key.startswith(fit)
+    ]
+    if not matches:
+        raise click.ClickException(
+            f"No fit {fit} in {where}: it has not been pushed from this experiment."
+        )
+    if len(matches) > 1:
+        named = ", ".join(f"{sample}/{key}" for sample, key in matches)
+        raise click.ClickException(f"{fit} names several fits in {where}: {named}.")
+    sample, key = matches[0]
+    return sample, key, remote.containers[sample][key]
 
 
 def _changes(planned: list[Any]) -> list[Any]:

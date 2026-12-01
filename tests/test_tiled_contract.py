@@ -422,3 +422,29 @@ def test_a_fit_pushed_is_pulled_into_a_colleagues_project_as_it_was_recorded(
     assert {k: e.content() for k, e in theirs.runs.items()} == {
         k: e.content() for k, e in ours.runs.items()
     }
+
+
+def test_a_fits_history_is_read_from_the_versions_the_server_kept(
+    project: Path, on_local_tiled
+) -> None:
+    """Tiled keeps the record each push replaces; the history reads them as
+    this server gives them, and the notes' change is the one named."""
+    from .test_tiled_analysis import A, fitted, starred
+
+    directory = fitted(project)
+    starred(project)
+    first = nrw(project, "push", "--yes")
+    (directory / "NOTES.md").write_text("# Notes\n\nThe oxide is gone.\n")
+    second = nrw(project, "push", "--yes")
+
+    shown = nrw(project, "history", A, "--diff", "NOTES.md")
+
+    assert first.exit_code == 0 and second.exit_code == 0, second.output
+    assert shown.exit_code == 0, shown.output
+    lines = [line.strip() for line in shown.output.splitlines()]
+    assert lines[0].endswith(f"/analysis/S1/{A}: 2 version(s), newest first")
+    newest = lines.index("version 2 (now)")
+    assert lines[newest + 2] == "changed: NOTES.md"
+    replaced = lines[lines.index("version 1") + 2]
+    assert replaced.startswith("replaced ") and replaced.endswith("Z")
+    assert "+The oxide is gone." in lines

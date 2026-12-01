@@ -395,12 +395,26 @@ def whoami(client: Any) -> str:
         # A server with only a key, as a test's is, names no one.
         return "no one named: the server takes keys alone"
     principal = context.whoami() or {}
+    return identity_of(principal) or str(principal.get("type") or "no one named")
+
+
+def identity(client: Any) -> str | None:
+    """The identity the server takes the login to be, as ``id (provider)``,
+    or ``None`` when it names none: a server that takes keys alone."""
+    context = client.context
+    if not context.server_info.authentication.links:
+        return None
+    return identity_of(context.whoami() or {})
+
+
+def identity_of(principal: dict[str, Any]) -> str | None:
+    """A principal's identities, as ``id (provider)``, or ``None``."""
     identities = [
-        f"{identity.get('id')} ({identity.get('provider')})"
-        for identity in principal.get("identities") or ()
-        if isinstance(identity, dict)
+        f"{each.get('id')} ({each.get('provider')})"
+        for each in principal.get("identities") or ()
+        if isinstance(each, dict)
     ]
-    return ", ".join(identities) or str(principal.get("type") or "no one named")
+    return ", ".join(identities) or None
 
 
 def experiment_node(client: Any, path: str) -> Any | None:

@@ -9,6 +9,7 @@ loads it (`library`), so nothing here needs it installed, or sends anything.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple
@@ -69,6 +70,7 @@ class FakeNode:
         self.keeps_tags = keeps_tags
         self.metadata = dict(metadata or {})
         self.specs = list(specs)
+        self.revisions: list[dict[str, Any]] = []
         self.log = log if log is not None else []
         self.key = ""
         self.status = 200
@@ -122,16 +124,52 @@ class FakeNode:
 
     def replace_metadata(self, metadata=None, specs=None, access_tags=None) -> None:
         assert access_tags is None, "a replace leaves the tags"
+        # As Tiled does: what a replace replaces is kept, numbered, with when.
+        self.revisions.append(
+            {
+                "revision_number": len(self.revisions) + 1,
+                "attributes": {
+                    "metadata": dict(self.metadata),
+                    "specs": list(self.specs),
+                    "time_updated": REPLACED + timedelta(minutes=len(self.revisions)),
+                },
+            }
+        )
         self.metadata = dict(metadata or {})
         if specs is not None:
             self.specs = list(specs)
         self.log.append(("replace", self.key))
+
+    @property
+    def metadata_revisions(self) -> FakeRevisions:
+        """What the client's ``metadata_revisions`` gives: the versions
+        replaced, by position, oldest first."""
+        return FakeRevisions(self.revisions)
 
     def __getitem__(self, key: str) -> FakeNode:
         node = self
         for part in key.strip("/").split("/"):
             node = node.children[part]
         return node
+
+
+class FakeRevisions:
+    """The client's ``MetadataRevisions``: a length, and one revision by its
+    position."""
+
+    def __init__(self, revisions: list[dict[str, Any]]) -> None:
+        self.revisions = revisions
+
+    def __len__(self) -> int:
+        return len(self.revisions)
+
+    def __getitem__(self, position: int) -> dict[str, Any]:
+        assert isinstance(position, int), "nrw reads revisions one by one"
+        return self.revisions[position]
+
+
+#: When the fake's first revision was replaced; each later one a minute on.
+REPLACED = datetime(2026, 12, 1, 19, 16, 50, tzinfo=UTC)
 
 
 class FakeHttp:

@@ -1019,6 +1019,28 @@ def tiled_status_command(**kwargs: object) -> None:
     run_status(**kwargs)  # type: ignore[arg-type]
 
 
+@tiled_group.command("history")
+@click.argument("fit")
+@click.option(
+    "--diff",
+    metavar="FILE",
+    help=(
+        "Also print FILE's text differences between versions: NOTES.md, "
+        "model.py, spec.yaml or model.md."
+    ),
+)
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+def tiled_history_command(**kwargs: object) -> None:
+    """Each version of FIT's record on Tiled: who pushed it, when, and what changed.
+
+    Tiled keeps the version each push replaces. FIT is a fit id, or its end.
+    Reads only: nothing is written here or on Tiled.
+    """
+    from nr_workbench.commands.tiled_cmd import run_history
+
+    run_history(**kwargs)  # type: ignore[arg-type]
+
+
 @tiled_group.command("push")
 @click.option("--root", type=click.Path(file_okay=False), help="Project root.")
 @click.option(

@@ -16,7 +16,8 @@ fit is one container whose metadata is its record, the fit as analysed data:
 * the provenance: the reduced files as the fit read them, with their
   headers; the fit's index line, ``inputs.json``, ``manifest.json`` (without
   the keys of its ``ndip-tool-result/1`` envelope) and ``env/versions.json``; the curation, each promotion's reason included; and
-  who pushed it, when;
+  who pushed it, when: the computer login (``pushed_by``) and the identity
+  the push authenticated to Tiled as (``pushed_as``);
 * the links: its sample's record and its runs' records in ``context/``, and
   for each reduced file the ``autoreduction/`` node of that name, beside
   the sha256 of what the fit read; with ``sample_id``, ``runs``, ``labels``
@@ -26,8 +27,9 @@ The chains stay here: :mod:`nr_workbench.tiled.pull` rebuilds the fit from
 its record, and ``nrw fit run --from`` runs it again for the posterior.
 
 A fit pushed before, then unstarred, discarded or deleted here, keeps its
-record on Tiled: the next push writes its curation over Tiled's copy, and
-nothing else. Nothing is removed there.
+record on Tiled: the next push writes its curation over Tiled's copy, with
+who pushed it and when, and nothing else. Nothing is removed there. Tiled
+keeps each version a push replaces (:mod:`nr_workbench.tiled.history`).
 """
 
 from __future__ import annotations
@@ -66,7 +68,7 @@ ANALYSIS_TREE = Tree(
     ANALYSIS_SPEC,
     part_spec=ANALYSIS_SAMPLE_SPEC,
     part_key="sample_id",
-    ignore=("pushed_at", "pushed_by", "nr_workbench"),
+    ignore=("pushed_at", "pushed_by", "pushed_as", "nr_workbench"),
 )
 
 #: A fit's files a record carries as text, by their names in its directory.
@@ -139,6 +141,7 @@ def fit_records(
     ipts: str,
     node: str,
     reduced: Mapping[int, Sequence[str]],
+    pushed_as: str | None = None,
 ) -> tuple[list[Record], list[Left]]:
     """The project's fits as a push writes them over *remote*.
 
@@ -153,6 +156,8 @@ def fit_records(
         node: Its own node's path, which every link is under.
         reduced: The reduced files in ``autoreduction/``, by run
             (:func:`~nr_workbench.tiled.data.reduced_by_run`).
+        pushed_as: The identity the push authenticated as, or ``None`` when
+            the server names none.
 
     Returns:
         The records, and the fits left out, each with why.
@@ -188,14 +193,23 @@ def fit_records(
                 root=layout.root,
                 pushed_at=stamp,
                 pushed_by=who,
+                pushed_as=pushed_as,
                 ipts=ipts,
                 node=node,
                 reduced=reduced,
             )
             records.append(Record(sample, fit_id, fields, FIT_SPEC))
         elif on_tiled:
-            # Its curation alone, and the two search keys that follow it.
-            fields = {"curation": kept, **_search_keys(kept)}
+            # Its curation alone, the two search keys that follow it, and who
+            # pushed it: Tiled keeps the version this replaces, and each
+            # version names its own pusher.
+            fields = {
+                "curation": kept,
+                **_search_keys(kept),
+                "pushed_by": who,
+                "pushed_at": stamp,
+                "pushed_as": pushed_as,
+            }
             records.append(Record(sample, fit_id, fields, FIT_SPEC))
         elif wanted:
             why = "it has no sample" if not sample else "its files are not here"
@@ -235,6 +249,7 @@ def record_of(
     ipts: str,
     node: str,
     reduced: Mapping[int, Sequence[str]],
+    pushed_as: str | None = None,
 ) -> dict[str, Any]:
     """One fit's record, as Tiled holds it.
 
@@ -244,10 +259,11 @@ def record_of(
         directory: Its result directory.
         root: Project root, where its data files are.
         pushed_at: When the push runs, ISO-8601 UTC.
-        pushed_by: Who runs it.
+        pushed_by: Who runs it: the computer login.
         ipts: The experiment.
         node: Its own node's path, which every link is under.
         reduced: The reduced files in ``autoreduction/``, by run.
+        pushed_as: The identity the push authenticated to Tiled as.
 
     Returns:
         The record described in the module's docstring.
@@ -292,6 +308,7 @@ def record_of(
     record["nr_workbench"] = __version__
     record["written_by"] = "nr-workbench"
     record["pushed_by"] = pushed_by
+    record["pushed_as"] = pushed_as
     record["pushed_at"] = pushed_at
     return jsonable(record)
 
