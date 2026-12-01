@@ -198,7 +198,7 @@ own command line, to an agent.
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |
 | `nrw tiled pull --data` | copies the experiment's reduced files into the data folder, then applies the catalog to `samples/` |
-| `nrw tiled pull --fits` | rebuilds each fit here as it was recorded, with the reduced files it read, and writes its spec and script into its sample's `models/` |
+| `nrw tiled pull --fits` | rebuilds each fit here as it was recorded, with the reduced files it read and its log of changes, and writes its spec and script into its sample's `models/`; a fit here already is left, and the pull says which of its files Tiled holds differently, who pushed them and when, keeping Tiled's `NOTES.md` and `model.md` in the fit's `history/` beside yours |
 | `nrw tiled pull --ipts IPTS-37740` | outside a project, makes the experiment's project in `IPTS-37740/` once it is found on Tiled, and pulls into it |
 
 `nrw tiled pull` with none of `--context`, `--data` and `--fits` pulls all
@@ -260,8 +260,9 @@ data, in four parts, each file as text with its sha256:
   `ndip-tool-result/1` envelope) and `env/versions.json`;
   the fitter, its settings and the seed; the curation, with each promotion's
   reason, who and when; and who pushed it, when: the computer login
-  (`pushed_by`) and the identity Tiled took the login to be (`pushed_as`). A
-  reduced file changed since
+  (`pushed_by`) and the identity Tiled took the login to be (`pushed_as`); and
+  each change to its files since it ran, as this project logged it
+  ([provenance.md](provenance.md)). A reduced file changed since
   the fit read it is named, with why, and not carried.
 
 A record is about 250 kB for a fit of three segments. The chains and the

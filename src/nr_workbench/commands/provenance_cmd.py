@@ -13,6 +13,12 @@ from typing import Any
 import click
 
 from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
+from nr_workbench.provenance.changes import (
+    COPY_TILED,
+    HOW_FIRST_SEEN,
+    HOW_OUTSIDE,
+    events_of,
+)
 from nr_workbench.provenance.hashing import MODEL_ROLES
 from nr_workbench.provenance.index import FitIndex
 from nr_workbench.provenance.lookup import (
@@ -75,9 +81,11 @@ def run_whence(*, path: str, as_json: bool = False) -> None:
             )
 
     result = whence(target, layout.root, index)
+    changes = events_of(index, result.fit_id) if result.fit_id else []
 
     if as_json:
-        click.echo(json.dumps(_whence_payload(result), indent=2, default=str))
+        payload = {**_whence_payload(result), "changes": changes}
+        click.echo(json.dumps(payload, indent=2, default=str))
         raise SystemExit(0 if result.found else 1)
 
     if not result.found:
@@ -88,6 +96,34 @@ def run_whence(*, path: str, as_json: bool = False) -> None:
         raise SystemExit(1)
 
     _print_whence(result)
+    _print_changes(changes)
+
+
+def _print_changes(changes: list[dict[str, Any]]) -> None:
+    """Each change to the fit's files since it ran, oldest first: when, how,
+    who, which files, and where each version kept is."""
+    if not changes:
+        return
+    click.echo()
+    for position, event in enumerate(changes):
+        head = "  changes    " if position == 0 else "             "
+        files = event.get("files") or {}
+        if event.get("copy") == COPY_TILED:
+            as_ = event.get("pushed_as")
+            what = (
+                f"{event.get('how')} by {event.get('who')}: Tiled's copy differs, "
+                f"pushed {event.get('pushed_at')} by {event.get('pushed_by')}"
+                + (f" as {as_}" if as_ else "")
+            )
+        elif event.get("how") == HOW_OUTSIDE:
+            what = f"{HOW_OUTSIDE}, found by {event.get('found_by')}"
+        else:
+            what = f"{event.get('how')} by {event.get('who')}"
+        click.echo(f"{head}{event.get('at')}  {what}: {', '.join(sorted(files))}")
+        for name in sorted(files):
+            kept = (files[name] or {}).get("snapshot")
+            if kept:
+                click.echo(f"                 {name} kept as {kept}")
 
 
 def _whence_payload(result: Any) -> dict[str, Any]:
@@ -656,12 +692,27 @@ def run_check(*, as_json: bool = False) -> None:
     """
     layout = _layout()
     index = FitIndex(layout.index_file)
+    changed = notice_changes(layout, index)
     checked, problems = collect_problems(layout, index)
 
     if as_json:
-        click.echo(json.dumps({"checked": checked, "problems": problems}, indent=2))
+        click.echo(
+            json.dumps(
+                {"checked": checked, "problems": problems, "changes": changed},
+                indent=2,
+            )
+        )
     else:
         click.echo(f"Checked {checked} fit(s).")
+        for event in changed:
+            if event["how"] == HOW_OUTSIDE:
+                click.echo(
+                    f"  edited outside nrw  {event['fit_id']}  "
+                    f"{', '.join(sorted(event['files']))}: logged"
+                )
+        seen = sum(event["how"] == HOW_FIRST_SEEN for event in changed)
+        if seen:
+            click.echo(f"  {seen} fit(s) seen by the change log for the first time")
         if not problems:
             click.echo("  no problems found")
         else:
@@ -672,6 +723,21 @@ def run_check(*, as_json: bool = False) -> None:
 
     if problems:
         raise SystemExit(1)
+
+
+def notice_changes(layout: ProjectLayout, index: FitIndex) -> list[dict[str, Any]]:
+    """Log each fit's files that changed since the change log last said
+    (:func:`nr_workbench.provenance.changes.notice`); the events appended."""
+    from nr_workbench.provenance.changes import notice
+
+    appended = []
+    for entry in index.fits():
+        directory = find_fit_dir(layout, entry)
+        if directory is not None:
+            event = notice(layout, index, entry, directory)
+            if event is not None:
+                appended.append(event)
+    return appended
 
 
 def _freshness_of(layout: ProjectLayout, index: FitIndex, fit_id: str) -> Freshness:

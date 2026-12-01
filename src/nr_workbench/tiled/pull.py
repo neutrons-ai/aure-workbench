@@ -219,6 +219,10 @@ class PulledFit:
             keeps, with that fit's id.
         command: The command that runs it again.
         why_not: Why it is not pulled, when it is not.
+        differs: For a fit here already, each carried file Tiled's version
+            holds differently: its ``name``, the ``snapshot`` Tiled's copy is
+            kept as, and who pushed it and when
+            (:func:`nr_workbench.provenance.changes.tiled_differs`).
     """
 
     fit_id: str
@@ -233,6 +237,7 @@ class PulledFit:
     kept: tuple[tuple[str, str], ...] = ()
     command: str = ""
     why_not: str = ""
+    differs: tuple[dict[str, Any], ...] = ()
 
 
 def fits_of(remote: Remote) -> list[tuple[str, str, Mapping[str, Any]]]:
@@ -289,8 +294,11 @@ def pull_fits(
         Each fit, as it is left here.
     """
     from nr_workbench.fsutil import atomic_write_bytes
+    from nr_workbench.provenance.changes import HOW_PULL, log_written, tiled_differs
+    from nr_workbench.provenance.changes import adopt as adopt_changes
     from nr_workbench.provenance.curation import adopt, label_holders
     from nr_workbench.provenance.index import FitIndex
+    from nr_workbench.provenance.lookup import fit_dir
     from nr_workbench.tiled.analysis import INDEX_FIELDS, label_of
 
     layout = ProjectLayout(root=Path(root))
@@ -320,8 +328,20 @@ def pull_fits(
             pulled.append(PulledFit(**common, why_not=why))
             continue
         if fit_id in known:
+            ours = index.find(fit_id) or {}
+            place = fit_dir(layout, ours) if ours else None
+            differs = (
+                tiled_differs(layout, ours, place, there, write=write)
+                if place is not None
+                else []
+            )
             pulled.append(
-                PulledFit(**common, here=True, command=_command(fit_id, there, None))
+                PulledFit(
+                    **common,
+                    here=True,
+                    command=_command(fit_id, there, None),
+                    differs=tuple(differs),
+                )
             )
             continue
         directory = layout.sample(sample) / "results" / fit_id
@@ -343,6 +363,9 @@ def pull_fits(
         entry.update(fit_id=fit_id, sample=sample)
         if write:
             index.append(entry)
+            # Its history as the pusher logged it, then this pull.
+            adopt_changes(index, entry, there.get("changes"))
+            log_written(layout, entry, directory, HOW_PULL)
         curation = there.get("curation") or {}
         kept = adopt(
             index,

@@ -17,7 +17,8 @@ fit is one container whose metadata is its record, the fit as analysed data:
   headers; the fit's index line, ``inputs.json``, ``manifest.json`` (without
   the keys of its ``ndip-tool-result/1`` envelope) and ``env/versions.json``; the curation, each promotion's reason included; and
   who pushed it, when: the computer login (``pushed_by``) and the identity
-  the push authenticated to Tiled as (``pushed_as``);
+  the push authenticated to Tiled as (``pushed_as``); and each change to its
+  files since it ran (``changes``, :mod:`nr_workbench.provenance.changes`);
 * the links: its sample's record and its runs' records in ``context/``, and
   for each reduced file the ``autoreduction/`` node of that name, beside
   the sha256 of what the fit read; with ``sample_id``, ``runs``, ``labels``
@@ -269,6 +270,9 @@ def record_of(
         The record described in the module's docstring.
     """
     from nr_workbench import __version__
+    from nr_workbench.project.layout import ProjectLayout
+    from nr_workbench.provenance.changes import carried
+    from nr_workbench.provenance.index import FitIndex
 
     record: dict[str, Any] = {name: entry.get(name) for name in INDEX_FIELDS}
     record["index"] = {key: value for key, value in entry.items() if key != "event"}
@@ -305,6 +309,9 @@ def record_of(
         "sample": path_in(node, CONTEXT, SAMPLES, sample),
         "runs": [path_in(node, CONTEXT, RUNS, run_key(RunKey(run))) for run in runs],
     }
+    record["changes"] = carried(
+        FitIndex(ProjectLayout(root=root).index_file), str(entry.get("fit_id"))
+    )
     record["nr_workbench"] = __version__
     record["written_by"] = "nr-workbench"
     record["pushed_by"] = pushed_by

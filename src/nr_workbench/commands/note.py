@@ -98,8 +98,10 @@ def _fit_note(
     edit: bool,
     sections: dict[str, str | None] | None = None,
 ) -> None:
-    """Append to, fill in, or show one fit's NOTES.md."""
+    """Append to, fill in, or show one fit's NOTES.md; each change is logged
+    (:mod:`nr_workbench.provenance.changes`)."""
     from nr_workbench.notes import SECTIONS, write_section
+    from nr_workbench.provenance.changes import HOW_NOTE, changing
 
     index = FitIndex(layout.index_file)
     try:
@@ -114,26 +116,28 @@ def _fit_note(
     if message is None and not filled:
         _show(layout, fit_id, entry.get("sample"), directory)
         if edit:
-            click.edit(filename=str(path))
+            with changing(layout, entry, directory, HOW_NOTE):
+                click.edit(filename=str(path))
         return
 
-    if not path.is_file():
-        from nr_workbench.provenance.record import FitDirectory
+    with changing(layout, entry, directory, HOW_NOTE):
+        if not path.is_file():
+            from nr_workbench.provenance.record import FitDirectory
 
-        FitDirectory(directory).write_notes_stub(fit_id=fit_id)
+            FitDirectory(directory).write_notes_stub(fit_id=fit_id)
 
-    # Sections first, so a call giving both still leaves a free-text message
-    # exactly where a bare `-m` would have put it.
-    if filled:
-        text = path.read_text(encoding="utf-8")
-        for key, heading in SECTIONS.items():  # template order, not argument order
-            if key in filled:
-                text = write_section(text, heading, filled[key])
-        path.write_text(text, encoding="utf-8")
+        # Sections first, so a call giving both still leaves a free-text
+        # message exactly where a bare `-m` would have put it.
+        if filled:
+            text = path.read_text(encoding="utf-8")
+            for key, heading in SECTIONS.items():  # template order, not argument's
+                if key in filled:
+                    text = write_section(text, heading, filled[key])
+            path.write_text(text, encoding="utf-8")
 
-    if message:
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(f"\n{message.strip()}\n")
+        if message:
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(f"\n{message.strip()}\n")
 
     click.echo(f"  {path.relative_to(layout.root)}")
     for key, heading in SECTIONS.items():

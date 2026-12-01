@@ -22,6 +22,7 @@ import click
 from nr_workbench.project.config import ProjectConfigError, load_config
 from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
 from nr_workbench.provenance import stack
+from nr_workbench.provenance.changes import HOW_FIT_RUN, log_written
 from nr_workbench.provenance.env import capture as capture_env
 from nr_workbench.provenance.hashing import (
     MODEL_ROLES,
@@ -496,6 +497,7 @@ def run_fit_command(
         record.finished_at = format_timestamp(utc_now())
         directory.write_manifest(record)
         index.append(record.index_entry())
+        log_written(layout, record.index_entry(), fit_dir, HOW_FIT_RUN)
         raise click.ClickException(f"{exc}\nRecorded the failure as {fit_id}.") from exc
 
     record.status = "ok"
@@ -513,6 +515,7 @@ def run_fit_command(
 
     directory.write_manifest(record)
     index.append(record.index_entry())
+    log_written(layout, record.index_entry(), fit_dir, HOW_FIT_RUN)
 
     # After the index entry: the summary resolves the fit by id, and the id is
     # only findable once it is recorded.

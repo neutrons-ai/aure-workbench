@@ -76,17 +76,21 @@ def run_assess(
     _print(assessment)
 
     if write:
-        path = directory / NOTES_FILENAME
-        if not path.is_file():
-            FitDirectory(directory).write_notes_stub(fit_id=assessment.fit_id)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write("\n" + as_markdown(assessment))
+        from nr_workbench.provenance.changes import HOW_ASSESS, changing
 
-        # Also as data, beside the prose. The markdown block is for a person;
-        # `nrw report` needs the findings as records so it can work out which
-        # concepts the analysis actually ran into and explain those, rather
-        # than shipping a fixed syllabus nobody asked for.
-        _write_assessment_json(directory, assessment)
+        with changing(layout, entry, directory, HOW_ASSESS):
+            path = directory / NOTES_FILENAME
+            if not path.is_file():
+                FitDirectory(directory).write_notes_stub(fit_id=assessment.fit_id)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write("\n" + as_markdown(assessment))
+
+            # Also as data, beside the prose. The markdown block is for a
+            # person; `nrw report` needs the findings as records so it can
+            # work out which concepts the analysis actually ran into and
+            # explain those, rather than shipping a fixed syllabus nobody
+            # asked for.
+            _write_assessment_json(directory, assessment)
 
         click.echo()
         click.echo(f"  written to {path.relative_to(layout.root)}")

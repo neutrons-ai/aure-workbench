@@ -23,6 +23,10 @@ from nr_workbench.tiled.analysis import ANALYSIS_TREE, FILES
 #: Record fields that say who pushed a version, not what it holds.
 SIGNATURE = ANALYSIS_TREE.ignore
 
+#: Record fields that are not parts of the fit: who pushed it, and the log of
+#: changes to its files, which changes whenever a file does.
+NOT_PARTS = (*SIGNATURE, "changes")
+
 
 @dataclass(frozen=True)
 class Version:
@@ -71,7 +75,8 @@ def changed_parts(older: Mapping[str, Any], newer: Mapping[str, Any]) -> list[st
     """The parts of a record that differ between two versions.
 
     Each carried file is named by its file name (``NOTES.md``); every other
-    part by its field. Who pushed a version and when are not parts.
+    part by its field. Who pushed a version and when, and its log of changes
+    (:data:`NOT_PARTS`), are not parts.
 
     Args:
         older: The earlier version's record.
@@ -90,7 +95,7 @@ def changed_parts(older: Mapping[str, Any], newer: Mapping[str, Any]) -> list[st
     fields = sorted(
         key
         for key in set(older) | set(newer)
-        if key not in SIGNATURE and key != "files" and older.get(key) != newer.get(key)
+        if key not in NOT_PARTS and key != "files" and older.get(key) != newer.get(key)
     )
     return files + fields
 

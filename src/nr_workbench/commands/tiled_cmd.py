@@ -544,6 +544,15 @@ def run_push(
             context_plan = plan_experiment(catalog, remote)
             _echo_context_push(f"{place}/{CONTEXT}", planned, context_plan)
         if with_fits:
+            if not dry_run:
+                # What changed since the log last said, logged first, so each
+                # record carries a complete history.
+                from nr_workbench.commands.provenance_cmd import notice_changes
+
+                notice_changes(
+                    ProjectLayout(root=project),
+                    FitIndex(ProjectLayout(root=project).index_file),
+                )
             remote_fits = read_remote(experiment, ANALYSIS_TREE)
             fits, left = fit_records(
                 project,
@@ -984,6 +993,16 @@ def _pull_fits(
             continue
         if fit.here:
             click.echo(f"  = {path}  {said}: here already")
+            for differing in fit.differs:
+                by = differing.get("pushed_by") or "someone not recorded"
+                as_ = differing.get("pushed_as")
+                kept = differing.get("snapshot")
+                click.echo(
+                    f"      Tiled's {differing['name']} differs from yours: pushed "
+                    f"{differing.get('pushed_at') or 'at a time not recorded'} by "
+                    f"{by}{f' as {as_}' if as_ else ''}; "
+                    + (f"its copy is {kept}" if kept else "yours is left as it is")
+                )
         else:
             click.echo(f"  + {path}  {said}: {', '.join(fit.written)}")
         for held in fit.held:

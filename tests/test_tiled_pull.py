@@ -589,7 +589,11 @@ def test_a_pulled_fit_line_is_a_plain_fit_line_for_that_fit(
     shown = pulled(colleague, "--fits")
 
     assert shown.exit_code == 0, shown.output
-    lines = [e for e in index_of(colleague).entries() if e["fit_id"] in (A, B)]
+    lines = [
+        e
+        for e in index_of(colleague).entries()
+        if e["fit_id"] in (A, B) and e["event"] != "change"
+    ]
     assert [(e["event"], e["fit_id"]) for e in lines] == [
         ("fit", B),
         ("fit", A),

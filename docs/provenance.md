@@ -18,6 +18,18 @@ the tree was dirty), and the bumps output. `nrw whence` traces a figure back to
 that record even after it has been copied out of the project, because the
 figures a fit writes are stamped with its id when it finishes.
 
+**Its notes are the exception, and each change to them is logged.**
+`nrw note` and `nrw assess` write a fit's `NOTES.md` and `assessment.json`
+after it runs, and you edit `NOTES.md` by hand. Each change to the files a
+fit's Tiled record carries is appended to `.nrw/index.jsonl`, with who, when
+and how, and each file's sha256 before and after. A change nrw did not make is
+found by its digest the next time `nrw check`, `nrw note`, `nrw assess` or
+`nrw tiled push` looks, and logged as "edited outside nrw", with who found it
+and when the file was written. Every version of `NOTES.md` and `model.md` is
+kept beside the fit's results, in `samples/<sample>/history/<fit_id>/`, so any
+two can be compared. `nrw whence <fit_id>` lists each change and where each
+version is kept.
+
 Re-running an identical fit is recorded as a replicate of the first, and a
 result whose data has changed underneath it is reported as `STALE` everywhere
 it appears.
