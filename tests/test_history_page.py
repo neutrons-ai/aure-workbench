@@ -231,6 +231,15 @@ def test_a_project_with_no_log_says_nothing_is_recorded(project: Path) -> None:
     assert 'id="tiled-history-load"' not in html
 
 
+def test_the_page_has_no_plots_and_so_no_warning_that_plotly_did_not_load(
+    project: Path,
+) -> None:
+    html = rendered(project)
+
+    assert "cdn.plot.ly" not in html
+    assert "typeof Plotly" not in html, "the check that shows the warning"
+
+
 # --------------------------------------------------------------------------
 # Tiled's versions, on request
 # --------------------------------------------------------------------------
@@ -405,4 +414,7 @@ def test_in_a_browser_each_of_tileds_versions_shows_what_it_changed(
             "document.querySelectorAll('#tiled-history li')[1].textContent"
         )
         assert "title: Cu/Pt" in oldest and "→" not in oldest
+        assert page.js(
+            "document.getElementById('offline-warning').classList.contains('d-none')"
+        ), "no plots, so no warning that Plotly did not load"
         assert page.errors == []

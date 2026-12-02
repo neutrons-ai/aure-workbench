@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}History{% if history.record %} of {{ history.record }}{% endif %} — nr-workbench{% endblock %}
+{# No plots here: neither Plotly nor the warning that it did not load. #}
 {% block plotly %}{% endblock %}
+{% block plotly_check %}{% endblock %}
 
 {% block content %}
 <div class="d-flex align-items-baseline gap-3 mb-2 flex-wrap">
