@@ -504,6 +504,11 @@ const NRW = (function () {
     return colourFor(item.index !== undefined ? item.index - 1 : i);
   }
 
+  /* The width of a model's lines: its curve drawn over the data, thick
+   * enough to read through the points and their error bars, and its SLD
+   * profile. */
+  const MODEL_LINE = 2.2;
+
   /* Data and model for each fitted curve -- one per angle file or series
    * slice -- with a normalised-residual strip below. The residual is what
    * shows a systematic misfit that a log-R plot hides. */
@@ -537,7 +542,7 @@ const NRW = (function () {
           name: name + " fit",
           legendgroup: curve.label,
           showlegend: false,
-          line: { color: colour, width: 1.4 },
+          line: { color: colour, width: MODEL_LINE },
           hoverinfo: "skip",
         });
         residualTraces.push({
@@ -628,7 +633,7 @@ const NRW = (function () {
         mode: "lines",
         type: "scattergl",
         name: name,
-        line: { color: modelColour(profile, i), width: 1.4 },
+        line: { color: modelColour(profile, i), width: MODEL_LINE },
         hovertemplate: name + "<br>z=%{x:.1f} Å<br>ρ=%{y:.4g}<extra></extra>",
       };
     });

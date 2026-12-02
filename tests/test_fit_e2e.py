@@ -202,16 +202,17 @@ def test_fit_run_freezes_the_script_as_executed(
 
 
 @pytest.mark.fit
-def test_fit_run_appends_one_index_entry(
+def test_fit_run_appends_one_fit_entry_and_logs_its_files(
     fitted_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert do_fit(fitted_project, monkeypatch).exit_code == 0
 
     lines = (fitted_project / ".nrw" / "index.jsonl").read_text().strip().splitlines()
+    fit, change = (json.loads(line) for line in lines)
 
-    assert len(lines) == 1
-    assert json.loads(lines[0])["event"] == "fit"
-    assert json.loads(lines[0])["status"] == "ok"
+    assert (fit["event"], fit["status"]) == ("fit", "ok")
+    assert (change["event"], change["how"]) == ("change", "nrw fit run")
+    assert change["fit_id"] == fit["fit_id"]
 
 
 @pytest.mark.fit

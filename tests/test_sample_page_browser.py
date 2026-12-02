@@ -204,6 +204,14 @@ def test_a_fits_legends_name_each_angle_and_draw_the_states_profile_once(
         "document.getElementById(id).layout.legend.title.text)"
     )
     assert titles == ["state · angle", "state"]
+    widths = page.js(
+        "document.getElementById('plot-fit').data"
+        ".filter(t => t.mode === 'lines').map(t => t.line.width)"
+    )
+    assert widths == [2.2, 2.2, 2.2], "each model curve, drawn over its data"
+    assert page.js(
+        "document.getElementById('plot-sld').data.map(t => t.line.width)"
+    ) == [2.2]
 
 
 def test_a_profile_keeps_its_curves_colour_when_another_curve_is_unreadable(
