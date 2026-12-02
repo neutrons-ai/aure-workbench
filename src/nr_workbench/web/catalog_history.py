@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from nr_workbench.experiment.changelog import (
-    CHANGES_FILE,
     EXPERIMENT_RECORD,
     HOW_PULL,
     HOW_PUSH,
 )
+from nr_workbench.experiment.changelog import read as changelog_read
 from nr_workbench.web.history import unified
 
 #: A value longer than this, or on more than one line, is shown as a diff.
@@ -30,32 +30,9 @@ INLINE = 80
 
 
 def read_log(directory: Path) -> tuple[list[dict[str, Any]], int]:
-    """The log's lines in the order they were written, and how many could
-    not be read: a line a git merge left marked, or one cut short.
-
-    Args:
-        directory: The catalog's directory, ``experiment/``.
-    """
-    path = Path(directory) / CHANGES_FILE
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except FileNotFoundError:
-        return [], 0
-    lines: list[dict[str, Any]] = []
-    unreadable = 0
-    for raw in text.split("\n"):
-        if not raw.strip():
-            continue
-        try:
-            line = json.loads(raw)
-        except ValueError:
-            unreadable += 1
-            continue
-        if isinstance(line, dict) and isinstance(line.get("record"), str):
-            lines.append(line)
-        else:
-            unreadable += 1
-    return lines, unreadable
+    """The log's lines, and how many could not be read
+    (:func:`nr_workbench.experiment.changelog.read`)."""
+    return changelog_read(directory)
 
 
 def catalog_history(

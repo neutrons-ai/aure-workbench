@@ -42,7 +42,8 @@ import os
 import secrets
 import shutil
 import threading
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -822,6 +823,76 @@ def apply(
         ApplyRefused: The plan has a problem that stops everything.
         PlanChanged: The plan is not the one that was reviewed.
     """
+    with _applying(root, wait):
+        plan = plan_apply(
+            root,
+            catalog,
+            runs,
+            statuses,
+            source,
+            context,
+            samples=samples,
+        )
+        if plan.problems:
+            raise ApplyRefused("; ".join(p.message for p in plan.problems))
+        if plan.plan_id != expected_plan_id:
+            raise PlanChanged(
+                "What apply would do has changed since it was reviewed -- a "
+                "file arrived, or the catalog was edited. Review it again."
+            )
+        return _carry_out(Path(root), plan, source)
+
+
+def apply_current(
+    root: Path,
+    load_catalog: Callable[[], Catalog],
+    runs: Mapping[RunKey, SourceRun],
+    statuses: Mapping[RunKey, RunStatus],
+    source: Any,
+    context: RenderContext,
+    *,
+    samples: Collection[str],
+    wait: float = 0.0,
+) -> tuple[Catalog, ApplyPlan, ApplyReport]:
+    """Apply *samples* as the catalog is when this apply's turn comes.
+
+    For the applies a save sets off, and a run settling: nobody reviewed a
+    plan, so none is checked. The catalog is read once the locks are held,
+    so of two applies the later always writes the newer catalog, whichever
+    asked first. A sample the catalog no longer manages is left out.
+
+    Args:
+        root: Project root.
+        load_catalog: Reads the catalog as it is now.
+        runs: What the source lists, by key.
+        statuses: Each listed run's arrival state.
+        source: The data source.
+        context: The project's render context.
+        samples: The samples to apply.
+        wait: Seconds to wait for another apply in this process to finish.
+
+    Returns:
+        The catalog applied, the plan carried out, and what was done.
+
+    Raises:
+        ApplyBusy: Another apply is running in this process, and did not
+            finish within *wait*.
+        ApplyRefused: The plan has a problem that stops everything.
+    """
+    with _applying(root, wait):
+        catalog = load_catalog()
+        chosen = sorted(s for s in samples if catalog.manages(s))
+        plan = plan_apply(
+            root, catalog, runs, statuses, source, context, samples=chosen
+        )
+        if plan.problems:
+            raise ApplyRefused("; ".join(p.message for p in plan.problems))
+        return catalog, plan, _carry_out(Path(root), plan, source)
+
+
+@contextmanager
+def _applying(root: Path, wait: float) -> Iterator[None]:
+    """Hold this process's apply lock, and the project's, for one apply."""
     acquired = (
         _APPLY_LOCK.acquire(timeout=wait)
         if wait > 0
@@ -835,30 +906,18 @@ def apply(
         with advisory_lock(
             ProjectLayout(root=Path(root)).experiment_cache_dir / "apply"
         ):
-            plan = plan_apply(
-                root,
-                catalog,
-                runs,
-                statuses,
-                source,
-                context,
-                samples=samples,
-            )
-            if plan.problems:
-                raise ApplyRefused("; ".join(p.message for p in plan.problems))
-            if plan.plan_id != expected_plan_id:
-                raise PlanChanged(
-                    "What apply would do has changed since it was reviewed -- a "
-                    "file arrived, or the catalog was edited. Review it again."
-                )
-            report = ApplyReport()
-            for sample in plan.samples:
-                if sample.problems:
-                    continue
-                _apply_sample(Path(root), sample, source, report)
-            return report
+            yield
     finally:
         _APPLY_LOCK.release()
+
+
+def _carry_out(root: Path, plan: ApplyPlan, source: Any) -> ApplyReport:
+    report = ApplyReport()
+    for sample in plan.samples:
+        if sample.problems:
+            continue
+        _apply_sample(root, sample, source, report)
+    return report
 
 
 def _apply_sample(

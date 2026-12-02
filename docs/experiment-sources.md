@@ -180,13 +180,37 @@ carry a nullable `sample_id`, and samples are their own table. Columns a store
 does not know must survive a save. A newer schema version must be refused, not
 read partially.
 
-## Tiled: pushed and pulled, by a person
+## Tiled: kept in step by `nrw serve`, and by `nrw tiled`
 
-Tiled is reached only by `nrw tiled` commands a person runs, through the
-official client, which is installed with nrw. Nothing `nrw serve`, the poller
-or an agent runs
-talks to Tiled, and the guard refuses every `nrw tiled` command, and Tiled's
-own command line, to an agent.
+Tiled is reached through the official client, which is installed with nrw,
+with the person's own login: by the `nrw tiled` commands a person runs, and by
+`nrw serve` on a server bound to this machine, which keeps the catalog in step
+(below). Nothing the poller or an agent runs talks to Tiled, and the guard
+refuses every `nrw tiled` command, and Tiled's own command line, to an agent.
+
+**`nrw serve` keeps the catalog in step.** With a Tiled server and an IPTS
+set, and the server bound to this machine, `nrw serve` checks the
+experiment's `context/` every minute while a page is open, soon after each
+save, and when a page comes back into view. An experiment whose catalog
+Tiled does not hold yet is shared only when asked: **Share on Tiled**, on the
+Experiment page, makes every record readable by everyone on the experiment.
+After that, what was changed here only is pushed at once, signed and logged,
+as `nrw tiled push` would, unless the record changed on Tiled in the moment
+since it was read: the next check then shows it as a conflict. What was
+changed on Tiled is offered, not taken: the nav bar says how many updates or
+conflicts there are, the Experiment page's **Tiled** panel lists them, and
+marks each such sample and run. **Pull updates** takes every update; a record
+changed on both sides in different fields is written with both changes, here
+and on Tiled. A conflict -- one field changed on both sides -- waits for
+**Resolve…**, which shows the two values, and the one both last had, field by
+field; the value chosen is written here and pushed, for that record alone, and
+only if Tiled's value is still the one shown. A record that went back here,
+by `git` or a restore, is a conflict too: nothing older is pushed over Tiled
+unasked. What a pull changes in a
+sample is written into `samples/` as a save writes it. When Tiled cannot be
+reached, or the login has lapsed (`nrw tiled login`), the nav bar says so,
+and what is saved here is pushed once it can be. Fits are pushed by
+`nrw tiled push` alone.
 
 | Command | What it does |
 |---|---|

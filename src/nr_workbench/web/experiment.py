@@ -201,6 +201,8 @@ class ExperimentData:
         self._settle_lock = threading.Lock()
         self._complete: set[RunKey] | None = None
         self._pending: set[str] = set()
+        #: Called after each save of the catalog: the sync with Tiled checks.
+        self.after_save: Callable[[], None] | None = None
 
     # ------------------------------------------------------------------
     # Wiring, lazily: `nrw serve` must not touch the data mount at start-up
@@ -558,7 +560,7 @@ class ExperimentData:
         )
         return {
             **plan.as_dict(),
-            "left": left_for_you(plan),
+            "left": left_for_you(plan, catalog),
             "to_write": still_to_write(plan),
         }
 
@@ -626,6 +628,7 @@ class ExperimentData:
             # base_rev is checked where the catalog changes, not here as well.
             run_changes.append(RunChange(key, item.get("base_rev", 0), fields))
         catalog = w.workspace.store.update(runs=run_changes, how=HOW_PAGE)
+        self._saved()
         # The sample each run was in, and the one it is in now.
         applied = self._applied(
             w,
@@ -684,6 +687,7 @@ class ExperimentData:
             else [],
             how=HOW_PAGE,
         )
+        self._saved()
         applied = self._applied(w, [] if delete else [sample_id])
         held = self._held()
         return {
@@ -740,6 +744,7 @@ class ExperimentData:
             experiment=ExperimentChange(payload.get("base_rev", 0), fields),
             how=HOW_PAGE,
         )
+        self._saved()
         return {
             "experiment": experiment_card(catalog.experiment),
             "catalog_version": self._catalog_version(w),
@@ -800,6 +805,7 @@ class ExperimentData:
             rewrite=rewrite,
             expected_plan_id=plan_id,
         )
+        self._saved()
         return {
             "catalog_changes": report.catalog_changes,
             "rewritten": report.rewritten,
@@ -812,18 +818,19 @@ class ExperimentData:
     # ------------------------------------------------------------------
 
     def _applied(self, w: _Wiring, samples: Iterable[str | None]) -> dict[str, Any]:
-        """Apply *samples* as a save has just left the catalog, after a fresh
-        look at the source, and say what was written and what is left.
+        """Apply *samples* after a save, as the catalog is when this apply's
+        turn comes, after a fresh look at the source, and say what was written
+        and what is left.
 
         The save is made whatever happens here, so nothing is raised: a
-        failure is said in ``error``, and the poller tries again.
+        failure is said in ``error``; when the source did not answer, or
+        another apply held the samples, the poller tries again.
 
         Returns:
             ``samples`` applied, the report's ``done``, ``failed`` and
             ``sample_md``, ``left`` (:func:`left_for_you`), and ``error``.
         """
-        from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply
-        from nr_workbench.experiment.apply import plan_apply as plan_of
+        from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply_current
         from nr_workbench.experiment.render import SampleRenderError
         from nr_workbench.experiment.store import CatalogError
         from nr_workbench.project.scaffold import LockProblemError
@@ -847,17 +854,13 @@ class ExperimentData:
             snapshot = w.reads.run(w.live.scan_fresh, w.reads.timeout / 2)
             runs, statuses = self._observed(snapshot)
             context = w.workspace.render_context()
-            plan = plan_of(
-                self.root, catalog, runs, statuses, w.source, context, samples=chosen
-            )
-            report = apply(
+            applied, plan, report = apply_current(
                 self.root,
-                catalog,
+                w.workspace.store.load,
                 runs,
                 statuses,
                 w.source,
                 context,
-                expected_plan_id=plan.plan_id,
                 samples=chosen,
                 wait=w.reads.timeout,
             )
@@ -880,9 +883,28 @@ class ExperimentData:
             _LOG.exception("Applying %s after a save", ", ".join(chosen))
             answer["error"] = f"{type(exc).__name__}: {exc}"
             return answer
+        with self._settle_lock:
+            self._pending.difference_update(chosen)
         answer.update(report.as_dict())
-        answer["left"] = left_for_you(plan)
+        answer["left"] = left_for_you(plan, applied)
         return answer
+
+    def apply_samples(self, samples: Iterable[str | None]) -> dict[str, Any]:
+        """Apply *samples* as a save does (:meth:`_applied`): after the
+        catalog changed some other way, such as a pull from Tiled."""
+        self._require_writable()
+        return self._applied(self._wired(), samples)
+
+    def queue_apply(self, samples: Iterable[str]) -> None:
+        """Have the poller apply *samples*: the catalog changed for them
+        some other way, and nothing else may write their samples/."""
+        if self.writable:
+            with self._settle_lock:
+                self._pending.update(s for s in samples if s)
+
+    def _saved(self) -> None:
+        if self.after_save is not None:
+            self.after_save()
 
     def _apply_settled(self, snapshot: Any) -> None:
         """After a background poll: apply each sample one of whose runs has
@@ -894,8 +916,7 @@ class ExperimentData:
         the source does not answer or another apply is running; one apply
         refuses is left, and the page lists why.
         """
-        from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply
-        from nr_workbench.experiment.apply import plan_apply as plan_of
+        from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply_current
 
         w = self._wired()
         catalog, _, readable = self._catalog(w)
@@ -911,18 +932,13 @@ class ExperimentData:
             return
         runs, statuses = self._observed(snapshot)
         try:
-            context = w.workspace.render_context()
-            plan = plan_of(
-                self.root, catalog, runs, statuses, w.source, context, samples=chosen
-            )
-            apply(
+            apply_current(
                 self.root,
-                catalog,
+                w.workspace.store.load,
                 runs,
                 statuses,
                 w.source,
-                context,
-                expected_plan_id=plan.plan_id,
+                w.workspace.render_context(),
                 samples=chosen,
             )
         except (ApplyBusy, Busy, TimedOut):
@@ -1029,15 +1045,28 @@ def _sample_list(samples: Any) -> list[str] | None:
     return [validate_sample_id(s) for s in samples]
 
 
-def left_for_you(plan: Any) -> list[dict[str, str]]:
+def left_for_you(plan: Any, catalog: Catalog) -> list[dict[str, str]]:
     """What apply leaves for a person to decide, sample by sample: a problem
-    that stops a sample, a file it will not touch (re-reduced at the source,
-    edited here, a conflicting name, gone from the source), and a
-    ``sample.md`` edited by hand, or never written by nrw.
+    that stops a sample; a file it will not touch (re-reduced at the source,
+    edited here, a conflicting name, gone from the source); a file of a run
+    excluded here that nrw did not copy, which stays where fits read it; and
+    a ``sample.md`` edited by hand, or never written by nrw.
 
     Each is ``{sample, name, action, detail}``.
+
+    Args:
+        plan: What apply would do, or did.
+        catalog: The catalog it was worked out from.
     """
-    from nr_workbench.experiment.apply import ATTENTION_ACTIONS, UNREACHABLE_SAMPLE_MD
+    from nr_workbench.experiment.apply import (
+        ATTENTION_ACTIONS,
+        UNREACHABLE_SAMPLE_MD,
+        Action,
+    )
+
+    def excluded_here(sample_id: str, run: int) -> bool:
+        entry = catalog.runs.get(RunKey(run))
+        return entry is not None and entry.sample_id == sample_id
 
     left = [
         {"sample": "", "name": "", "action": "problem", "detail": p.message}
@@ -1062,6 +1091,10 @@ def left_for_you(plan: Any) -> list[dict[str, str]]:
             }
             for f in sample.files
             if f.action in ATTENTION_ACTIONS
+            or (
+                f.action == Action.NOT_MANAGED
+                and excluded_here(sample.sample_id, f.run)
+            )
         )
         if sample.sample_md in UNREACHABLE_SAMPLE_MD:
             left.append(

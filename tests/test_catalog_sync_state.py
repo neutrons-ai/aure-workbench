@@ -262,10 +262,10 @@ def test_a_record_removed_on_tiled_since_both_held_it_is_gone_not_yours() -> Non
 
 def test_the_experiment_never_written_here_compares_as_empty() -> None:
     empty = Remote(
-        node=SimpleNamespace(metadata={"experiment": {"summary": "", "notes": ""}})
+        node=SimpleNamespace(), metadata={"experiment": {"summary": "", "notes": ""}}
     )
     said = Remote(
-        node=SimpleNamespace(metadata={"experiment": {"summary": "X", "notes": ""}})
+        node=SimpleNamespace(), metadata={"experiment": {"summary": "X", "notes": ""}}
     )
     agreed_empty = {"experiment": {"summary": "", "notes": ""}}
 
@@ -343,7 +343,7 @@ def test_a_dry_run_keeps_no_base(
 def test_a_base_that_cannot_be_kept_is_said_and_the_push_still_succeeds(
     project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
 ) -> None:
-    def refuse(self, agreed, held=None):
+    def refuse(self, agreed, held=None, revs=None):
         raise PermissionError("read-only")
 
     catalogued(project)

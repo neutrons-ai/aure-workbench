@@ -50,6 +50,7 @@
     filter: "all",
     search: "",
     selected: new Set(),
+    sync: null,
     editing: null,
     // The open sample's id, rev and the values the editor was filled with.
     editorBase: null,
@@ -272,6 +273,7 @@
         el("td", { className: "small", text: row.measurement }),
         el("td", { className: "small", text: row.condition }),
         el("td", { className: "small text-nowrap" }, [
+          syncMark("runs/" + row.run + "-" + row.kind),
           row.include ? null : el("span", {
             className: "badge text-bg-secondary me-1", text: "excluded",
           }),
@@ -547,6 +549,7 @@
         el("div", { className: "d-flex gap-2" }, [
           el("span", { className: "mono", text: card.id }),
           el("span", { className: "text-truncate", text: card.title || "" }),
+          syncMark("samples/" + card.id),
         ]),
         el("div", { className: "small opacity-75", text: detail }),
       ]);
@@ -907,6 +910,184 @@
   }
 
   /* ---------------------------------------------------------------- */
+  /* Tiled: what changed there, taken when the person asks              */
+  /* ---------------------------------------------------------------- */
+
+  /* A record changed on Tiled, or on both sides, marked where it is listed. */
+  function syncMark(name) {
+    const seen = state.sync && state.sync.records ? state.sync.records[name] : null;
+    if (seen === "theirs" || seen === "both") {
+      return el("span", {
+        className: "badge text-bg-info me-1", text: "↓ Tiled",
+        title: "changed on Tiled: see the Tiled panel",
+      });
+    }
+    if (seen === "conflict") {
+      return el("span", {
+        className: "badge text-bg-warning me-1", text: "conflict",
+        title: "changed here and on Tiled: see the Tiled panel",
+      });
+    }
+    return null;
+  }
+
+  function shown(value) {
+    if (value === null || value === undefined) return "—";
+    if (value === "") return "(empty)";
+    return String(value);
+  }
+
+  function renderSync(status) {
+    state.sync = status;
+    const panel = $("expt-sync");
+    const known = ["in-sync", "updates", "conflicts", "offline", "login", "unshared"];
+    panel.classList.toggle("d-none", known.indexOf(status.state) === -1);
+    $("expt-sync-state").textContent = status.message;
+    const pull = $("expt-sync-pull");
+    pull.classList.toggle("d-none", !(state.writable && status.updates.length));
+    const box = $("expt-sync-body");
+    box.replaceChildren();
+    if (status.updates.length) {
+      box.append(el("p", { className: "mb-1", text: "Changed on Tiled:" }));
+      const list = el("ul", { className: "list-unstyled mb-2" });
+      status.updates.forEach(function (update) {
+        list.append(el("li", {}, [
+          el("span", { className: "mono", text: update.name }),
+          el("span", {
+            text: " — " + update.fields.map(function (f) {
+              return f.name + ": " + shown(f.here) + " → " + shown(f.tiled);
+            }).join("; "),
+          }),
+        ]));
+      });
+      box.append(list);
+    }
+    if (status.conflicts.length) {
+      box.append(el("p", { className: "mb-1", text: "Changed here and on Tiled:" }));
+      const list = el("ul", { className: "list-unstyled mb-0" });
+      status.conflicts.forEach(function (conflict) {
+        const resolve = el("button", {
+          type: "button", className: "btn btn-sm btn-outline-warning py-0 ms-2",
+          text: "Resolve…",
+        });
+        resolve.addEventListener("click", function () {
+          openConflict(conflict);
+        });
+        list.append(el("li", { className: "text-warning-emphasis" }, [
+          el("span", { className: "mono", text: conflict.name }),
+          el("span", {
+            text: " — " + conflict.fields.map(function (f) {
+              return f.name;
+            }).join(", "),
+          }),
+          state.writable ? resolve : null,
+        ]));
+      });
+      box.append(list);
+    }
+    if (!status.updates.length && !status.conflicts.length) {
+      box.append(el("p", { className: "text-secondary mb-0", text: status.message }));
+    }
+    if (status.state === "unshared" && state.writable) {
+      const share = el("button", {
+        type: "button", className: "btn btn-sm btn-outline-primary mt-2",
+        id: "expt-sync-share", text: "Share on Tiled",
+      });
+      share.addEventListener("click", async function () {
+        try {
+          await window.NRWSync.share();
+          message("Shared the catalog on Tiled.", "success");
+        } catch (error) {
+          message("Sharing on Tiled: " + error.message, "danger");
+        }
+      });
+      box.append(share);
+    }
+    renderRuns();
+    renderSamples();
+  }
+
+  async function pullUpdates(request) {
+    const result = await api("POST", "/api/sync/pull", request || { choices: {} });
+    const parts = [];
+    if (result.pulled.length) parts.push("took " + result.pulled.length + " record(s) from Tiled");
+    if (result.pushed.length) parts.push("pushed " + result.pushed.length + " merged");
+    const text = (parts.length ? parts.join("; ") : "Nothing to take") + "." +
+      (result.left.length ? " " + result.left.length + " conflict(s) left to resolve." : "") +
+      (result.push_error ? " What was to go back to Tiled was not pushed: " + result.push_error : "");
+    said(text.charAt(0).toUpperCase() + text.slice(1), result.applied);
+    await reload();
+    window.NRWSync.show(result.status);
+    return result;
+  }
+
+  const conflictDialog = { name: null, fields: [] };
+
+  function openConflict(conflict) {
+    conflictDialog.name = conflict.name;
+    conflictDialog.fields = conflict.fields;
+    $("expt-conflict-title").textContent = conflict.name + ": changed here and on Tiled";
+    const box = $("expt-conflict-fields");
+    box.replaceChildren();
+    conflict.fields.forEach(function (f, i) {
+      const option = function (side, label, value) {
+        const id = "expt-conflict-" + i + "-" + side;
+        return el("div", { className: "form-check" }, [
+          el("input", {
+            className: "form-check-input", type: "radio", name: "conflict-" + i,
+            id: id, value: side,
+          }),
+          el("label", { className: "form-check-label", for: id }, [
+            el("span", { className: "text-secondary", text: label + ": " }),
+            el("span", { className: "expt-conflict-value", text: shown(value) }),
+          ]),
+        ]);
+      };
+      box.append(el("fieldset", { className: "mb-2" }, [
+        el("legend", { className: "form-label mb-1 mono fs-6", text: f.name }),
+        option("here", "here", f.here),
+        option("tiled", "on Tiled", f.tiled),
+        el("div", { className: "form-text mt-0", text: "as both last had it: " + shown(f.base) }),
+      ]));
+    });
+    $("expt-conflict-status").textContent = "";
+    $("expt-conflict-dialog").showModal();
+  }
+
+  async function useChoices(event) {
+    event.preventDefault();
+    const picked = {};
+    const seen = {};
+    let missing = false;
+    conflictDialog.fields.forEach(function (f, i) {
+      const chosen = document.querySelector('input[name="conflict-' + i + '"]:checked');
+      if (chosen) picked[f.name] = chosen.value;
+      else missing = true;
+      seen[f.name] = f.tiled;
+    });
+    if (missing) {
+      $("expt-conflict-status").textContent = "Choose a value for every field.";
+      return;
+    }
+    try {
+      // This record alone, and Tiled's value only as it was shown.
+      const result = await pullUpdates({
+        choices: { [conflictDialog.name]: picked },
+        seen: { [conflictDialog.name]: seen },
+        only: [conflictDialog.name],
+      });
+      if (result.left.length) {
+        $("expt-conflict-status").textContent =
+          "Tiled's copy changed since this opened: look again, then choose.";
+        return;
+      }
+      $("expt-conflict-dialog").close();
+    } catch (error) {
+      $("expt-conflict-status").textContent = error.message;
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
   /* One run, edited from its row                                       */
   /* ---------------------------------------------------------------- */
 
@@ -1201,6 +1382,17 @@
   $("expt-context-form").addEventListener("submit", saveContext);
   $("expt-adopt").addEventListener("click", showAdoptPlan);
   $("expt-run-form").addEventListener("submit", saveRunDialog);
+  $("expt-sync-pull").addEventListener("click", async function () {
+    try {
+      await pullUpdates({ choices: {} });
+    } catch (error) {
+      message("Pulling from Tiled: " + error.message, "danger");
+    }
+  });
+  $("expt-conflict-form").addEventListener("submit", useChoices);
+  $("expt-conflict-cancel").addEventListener("click", function () {
+    $("expt-conflict-dialog").close();
+  });
   $("expt-run-cancel").addEventListener("click", function () {
     $("expt-run-dialog").close();
   });
@@ -1214,6 +1406,7 @@
 
   load(initial);
   refreshLeft();
+  if (window.NRWSync) window.NRWSync.onChange(renderSync);
   firstLook(initial.scan);
   setInterval(poll, POLL_MS);
 })();

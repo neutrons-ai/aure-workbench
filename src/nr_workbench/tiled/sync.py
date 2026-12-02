@@ -23,8 +23,13 @@ keep one, or whose base was cleared -- a record held on one side only is that
 side's, and one the two hold differently is a conflict: nothing says which
 side changed.
 
+A record whose revision here is lower than the one both last agreed went
+back, by ``git`` or a restore, not forward by an edit: it is a conflict too,
+never pushed unasked.
+
 The base is this checkout's, kept in ``.nrw/cache/tiled-base.json`` for one
-experiment's address on one server; a base kept for another is not used.
+experiment's address on one server, with each record's revision here; a base
+kept for another is not used.
 """
 
 from __future__ import annotations
@@ -116,31 +121,52 @@ def here_fields(catalog: Catalog) -> dict[str, dict[str, Any]]:
     return found
 
 
+def here_revs(catalog: Catalog) -> dict[str, int]:
+    """Each record the catalog holds, by name, with its revision here."""
+    found = {sample_record(s): e.rev for s, e in catalog.samples.items()}
+    found.update({run_record(k): e.rev for k, e in catalog.runs.items()})
+    if catalog.experiment.rev:
+        found[EXPERIMENT_RECORD] = catalog.experiment.rev
+    return found
+
+
+def tiled_records(remote: Remote) -> dict[str, Mapping[str, Any]]:
+    """Each record ``context/`` holds, by name, with all its metadata."""
+    found: dict[str, Mapping[str, Any]] = {}
+    there = remote.metadata.get(EXPERIMENT)
+    if isinstance(there, Mapping):
+        found[EXPERIMENT_RECORD] = there
+    for (container, key), fields in remote.records.items():
+        if container == SAMPLES:
+            found[sample_record(str(fields.get("sample_id") or key))] = fields
+        elif container == RUNS and isinstance(fields.get("run"), int):
+            try:
+                run = RunKey(fields["run"], fields.get("kind") or STEADY)
+            except CatalogValidationError:
+                continue  # not a run this nrw can name; a pull refuses it
+            found[run_record(run)] = fields
+    return found
+
+
 def tiled_fields(remote: Remote) -> dict[str, dict[str, Any]]:
     """Each record ``context/`` holds, by name, with the compared fields it
     has: a field Tiled's copy lacks is not compared, as a pull leaves it."""
-    found: dict[str, dict[str, Any]] = {}
-    there = dict(remote.node.metadata).get(EXPERIMENT) if remote.node else None
-    if isinstance(there, Mapping):
-        found[EXPERIMENT_RECORD] = _held(there, EXPERIMENT_COMPARED)
-    for (container, key), fields in remote.records.items():
-        if container == SAMPLES:
-            found[sample_record(str(fields.get("sample_id") or key))] = _held(
-                fields, SAMPLE_COMPARED
-            )
-        elif container == RUNS and isinstance(fields.get("run"), int):
-            try:
-                key = RunKey(fields["run"], fields.get("kind") or STEADY)
-            except CatalogValidationError:
-                continue  # not a run this nrw can name; a pull refuses it
-            found[run_record(key)] = _held(fields, RUN_COMPARED)
-    return found
+    compared = {
+        EXPERIMENT_RECORD: EXPERIMENT_COMPARED,
+        "samples": SAMPLE_COMPARED,
+        "runs": RUN_COMPARED,
+    }
+    return {
+        name: _held(fields, compared.get(name) or compared[name.partition("/")[0]])
+        for name, fields in tiled_records(remote).items()
+    }
 
 
 def states(
     catalog: Catalog,
     remote: Remote,
     base: Mapping[str, Mapping[str, Any]],
+    revs: Mapping[str, int] | None = None,
 ) -> list[RecordState]:
     """Every record held here or on Tiled, and where it stands.
 
@@ -148,6 +174,8 @@ def states(
         catalog: The catalog here.
         remote: ``context/`` as it was read.
         base: What both last agreed, by record name (:meth:`SyncBase.load`).
+        revs: Each record's revision here when both agreed
+            (:meth:`SyncBase.revs`): one lower here now went back.
 
     Returns:
         One state per record: the experiment's context, then samples, then
@@ -167,8 +195,16 @@ def states(
             name: getattr(catalog.experiment, name) for name in EXPERIMENT_COMPARED
         }
     names = sorted(set(here) | set(tiled), key=_order)
+    now, then = here_revs(catalog), revs or {}
     return [
-        _state(name, here.get(name), tiled.get(name), base.get(name)) for name in names
+        _state(
+            name,
+            here.get(name),
+            tiled.get(name),
+            base.get(name),
+            back=name in then and name in now and now[name] < then[name],
+        )
+        for name in names
     ]
 
 
@@ -192,6 +228,8 @@ def _state(
     here: Mapping[str, Any] | None,
     tiled: Mapping[str, Any] | None,
     base: Mapping[str, Any] | None,
+    *,
+    back: bool = False,
 ) -> RecordState:
     if here is None:
         # A base is kept only for what both held: gone here since.
@@ -206,8 +244,8 @@ def _state(
     if mine == dict(tiled):
         return RecordState(name, SAME, mine, tiled, base)
     differ = tuple(sorted(f for f in tiled if mine.get(f) != tiled.get(f)))
-    if base is None:
-        return RecordState(name, CONFLICT, mine, tiled, None, conflicts=differ)
+    if base is None or back:
+        return RecordState(name, CONFLICT, mine, tiled, base, conflicts=differ)
     ours = tuple(sorted(f for f in tiled if mine.get(f) != base.get(f)))
     theirs = tuple(sorted(f for f in tiled if tiled.get(f) != base.get(f)))
     if not theirs:
@@ -236,6 +274,21 @@ class SyncBase:
         self.scratch = layout.cache_dir
         self.where = where
 
+    def revs(self) -> dict[str, int]:
+        """Each kept record's revision here when it was agreed."""
+        try:
+            kept = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(kept, dict) or kept.get("where") != self.where:
+            return {}
+        revs = kept.get("revs")
+        if not isinstance(revs, dict):
+            return {}
+        return {
+            n: r for n, r in revs.items() if isinstance(n, str) and isinstance(r, int)
+        }
+
     def load(self) -> dict[str, dict[str, Any]]:
         """The base, by record name; empty when none is kept for this address.
 
@@ -261,6 +314,7 @@ class SyncBase:
         self,
         agreed: Mapping[str, Mapping[str, Any]],
         held: Iterable[str] | None = None,
+        revs: Mapping[str, int] | None = None,
     ) -> None:
         """Keep *agreed* as what both sides now hold, over what was kept for
         those records; the rest stay as they were, but for those neither side
@@ -270,6 +324,8 @@ class SyncBase:
             agreed: The records both sides now hold alike, by name.
             held: Every record either side holds; a kept record not among
                 them is forgotten. ``None`` forgets nothing.
+            revs: The revision here of each record in *agreed*
+                (:func:`here_revs`).
         """
         holding = set(held) if held is not None else None
         if not agreed and holding is None:
@@ -282,13 +338,105 @@ class SyncBase:
                 if holding is None or name in holding
             }
             records.update({n: dict(f) for n, f in agreed.items()})
+            kept_revs = {n: r for n, r in self.revs().items() if n in records}
+            kept_revs.update({n: r for n, r in (revs or {}).items() if n in agreed})
             data = json.dumps(
-                {"where": self.where, "records": records},
+                {"where": self.where, "records": records, "revs": kept_revs},
                 indent=1,
                 sort_keys=True,
                 ensure_ascii=False,
             ).encode("utf-8")
             atomic_write_bytes(self.path, data, scratch=self.scratch)
+
+
+def push_catalog(
+    root: Path,
+    experiment: Any,
+    remote: Remote,
+    planned: list[Any],
+    context_plan: Any,
+    catalog: Catalog,
+    *,
+    ipts: str,
+    path: str,
+    url: str,
+    pushed_as: str | None,
+    where: str,
+    unless_moved: bool = False,
+) -> tuple[list[Any], dict[str, dict[str, Any]]]:
+    """Write *planned* to ``context/``, and the experiment's context when
+    *context_plan* writes it, each signed with who pushed it and when, and
+    log each record written in the catalog's log.
+
+    Args:
+        root: The project.
+        experiment: The experiment's own node.
+        remote: ``context/`` as it was read for *planned*.
+        planned: From :func:`~nr_workbench.tiled.context.plan_push`.
+        context_plan: From :func:`~nr_workbench.tiled.context.plan_experiment`,
+            or ``None`` to leave the experiment's context.
+        catalog: The catalog *planned* was made from.
+        ipts: The experiment's IPTS.
+        path: Its own node's path.
+        url: The server.
+        pushed_as: The identity the push authenticated as.
+        where: ``context/``'s address, for the log.
+        unless_moved: Leave each record, and the experiment's context, whose
+            copy on Tiled changed since *remote* was read: the next look sees
+            the change.
+
+    Returns:
+        What was written; and, by name, each planned record's fields, which
+        Tiled now holds as they are here: what to keep as their base.
+
+    Raises:
+        TiledSyncError: A write failed (:func:`~nr_workbench.tiled.context.push`).
+    """
+    from datetime import UTC, datetime
+
+    from nr_workbench.experiment.changelog import pushed_lines
+    from nr_workbench.experiment.store import ParquetCatalogStore
+    from nr_workbench.provenance import curation
+    from nr_workbench.tiled.context import CONTEXT, push
+
+    if unless_moved and context_plan is not None and remote.node is not None:
+        now = dict(experiment[CONTEXT].metadata).get(EXPERIMENT)
+        if now != remote.metadata.get(EXPERIMENT):
+            context_plan = None
+    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    who = curation.current_user()
+    written = push(
+        experiment,
+        remote,
+        planned,
+        ipts=ipts,
+        path=path,
+        url=url,
+        context_plan=context_plan,
+        signed={"pushed_by": who, "pushed_at": at, "pushed_as": pushed_as},
+        unless_moved=unless_moved,
+    )
+    records = [(item.record.path, int(item.record.fields["rev"])) for item in written]
+    with_context = context_plan is not None and context_plan.writes
+    if with_context:
+        records.append((EXPERIMENT_RECORD, catalog.experiment.rev))
+    ParquetCatalogStore.for_project(root).note(
+        pushed_lines(records, at=at, who=who, pushed_as=pushed_as, where=where)
+    )
+    here = here_fields(catalog)
+    wrote = {item.record.path for item in written}
+    alike = {
+        item.record.path: here[item.record.path]
+        for item in planned
+        if item.record.path in here
+        and (item.action == "same" or item.record.path in wrote)
+    }
+    if context_plan is not None and context_plan.action != "none":
+        alike[EXPERIMENT_RECORD] = here.get(
+            EXPERIMENT_RECORD,
+            {name: getattr(catalog.experiment, name) for name in EXPERIMENT_COMPARED},
+        )
+    return written, alike
 
 
 def _held(fields: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:

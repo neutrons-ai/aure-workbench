@@ -76,6 +76,16 @@ def create_app(
         autostart=autostart,
     )
     app.config["NRW_EXPERIMENT"] = experiment
+    from nr_workbench.web.sync import CatalogSync
+
+    sync = CatalogSync(
+        root,
+        enabled=app.config["NRW_WRITABLE"],
+        autostart=autostart,
+        on_pulled=experiment.queue_apply,
+    )
+    experiment.after_save = sync.notify
+    app.config["NRW_SYNC"] = sync
     app.config["NRW_MODELS"] = ModelsData(
         root,
         writable=app.config["NRW_WRITABLE"],

@@ -720,22 +720,30 @@ def run_history(
 def _agreed(project: Path, where: str, catalog: Any, remote: Any) -> None:
     """Keep as the base each record the two sides hold alike
     (:mod:`nr_workbench.tiled.sync`)."""
-    from nr_workbench.tiled.sync import agreed, held, states
+    from nr_workbench.tiled.sync import agreed, held, here_revs, states
 
     _keep_base(
-        project, where, agreed(states(catalog, remote, {})), held(catalog, remote)
+        project,
+        where,
+        agreed(states(catalog, remote, {})),
+        held(catalog, remote),
+        here_revs(catalog),
     )
 
 
 def _keep_base(
-    project: Path, where: str, agreed: Mapping[str, Any], held: set[str]
+    project: Path,
+    where: str,
+    agreed: Mapping[str, Any],
+    held: set[str],
+    revs: Mapping[str, int],
 ) -> None:
     """Keep the base, saying so when it cannot be kept: what was pushed or
     pulled is done, and the next push or pull keeps it."""
     from nr_workbench.tiled.sync import SyncBase
 
     try:
-        SyncBase(project, where).record(agreed, held)
+        SyncBase(project, where).record(agreed, held, revs)
     except OSError as exc:
         click.echo(
             f"What this project and Tiled now hold alike could not be noted ({exc}); "
@@ -758,36 +766,24 @@ def _push_context(
     where: str,
 ) -> None:
     """Write the catalog's records that differ to ``context/``, each signed
-    with who pushed it, and log each one written in the catalog's log."""
-    from datetime import UTC, datetime
+    with who pushed it, log each one written in the catalog's log, and keep
+    each as what both sides now hold."""
+    from nr_workbench.tiled.sync import held, here_revs, push_catalog
 
-    from nr_workbench.experiment.changelog import EXPERIMENT_RECORD, pushed_lines
-    from nr_workbench.experiment.store import ParquetCatalogStore
-    from nr_workbench.provenance.curation import current_user
-    from nr_workbench.tiled.context import push
-
-    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    who = current_user()
-    written = push(
+    written, alike = push_catalog(
+        project,
         experiment,
         remote,
         planned,
+        context_plan,
+        catalog,
         ipts=ipts,
         path=path,
         url=url,
-        context_plan=context_plan,
-        signed={"pushed_by": who, "pushed_at": at, "pushed_as": pushed_as},
+        pushed_as=pushed_as,
+        where=where,
     )
-    records = [(item.record.path, int(item.record.fields["rev"])) for item in written]
-    if context_plan.writes:
-        records.append((EXPERIMENT_RECORD, catalog.experiment.rev))
-    ParquetCatalogStore.for_project(project).note(
-        pushed_lines(records, at=at, who=who, pushed_as=pushed_as, where=where)
-    )
-    # Every record here is now on Tiled as it is here.
-    from nr_workbench.tiled.sync import held, here_fields
-
-    _keep_base(project, where, here_fields(catalog), held(catalog, remote))
+    _keep_base(project, where, alike, held(catalog, remote), here_revs(catalog))
     also = " and the experiment's context" if context_plan.writes else ""
     click.echo(f"Pushed {len(written)} record(s){also}.")
 
