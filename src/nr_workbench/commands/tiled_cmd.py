@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -207,7 +207,6 @@ def status(project: Path) -> dict[str, Any]:
             only inside :func:`_asking`).
     """
     from nr_workbench.tiled.context import (
-        CONTEXT,
         plan_experiment,
         plan_push,
         read_remote,
@@ -238,7 +237,7 @@ def status(project: Path) -> dict[str, Any]:
     context_plan = plan_experiment(catalog, remote) if remote is not None else None
     records, only_on_tiled = _compared(planned, remote)
     found = (
-        _sync_states(project, f"{chosen.address(ipts)}/{CONTEXT}", catalog, remote)
+        _sync_states(project, chosen.address(ipts), catalog, remote, node)
         if remote is not None and remote.node is not None
         else []
     )
@@ -289,13 +288,20 @@ def status(project: Path) -> dict[str, Any]:
 
 
 def _sync_states(
-    project: Path, where: str, catalog: Any, remote: Any
+    project: Path, address: str, catalog: Any, remote: Any, experiment: Any
 ) -> list[dict[str, Any]]:
-    """Each record not the same here and on Tiled: its state against what
-    both last agreed, and the fields each side changed."""
+    """Each record, and each fit, not the same here and on Tiled: its state
+    against what both last agreed, and the fields each side changed."""
+    from nr_workbench.tiled.analysis import ANALYSIS_TREE
+    from nr_workbench.tiled.context import CONTEXT, read_remote
+    from nr_workbench.tiled.fit_sync import base_of, fit_states, held_back
     from nr_workbench.tiled.sync import SAME, SyncBase, states
 
-    base = SyncBase(project, where)
+    base = SyncBase(project, f"{address}/{CONTEXT}")
+    fits_base = base_of(project, address)
+    fits = fit_states(project, read_remote(experiment, ANALYSIS_TREE), fits_base.load())
+    held = set(held_back(fits, fits_base))
+    found = states(catalog, remote, base.load(), base.revs()) + fits
     return [
         {
             "name": state.name,
@@ -306,8 +312,12 @@ def _sync_states(
             # Whether both sides had agreed on it before: without, a
             # difference says nothing of which side made it.
             "agreed": state.base is not None,
+            # A fit only Tiled holds, which a sync leaves for a pull.
+            "alone": _alone(state),
+            # A fit starred before this checkout began to sync: kept back.
+            "held": state.name in held,
         }
-        for state in states(catalog, remote, base.load(), base.revs())
+        for state in found
         if state.state != SAME
     ]
 
@@ -433,6 +443,15 @@ def _echo_context(found: dict[str, Any]) -> None:
     if context and context["state"] in shown:
         click.echo(f"            the experiment's context {shown[context['state']]}")
     for state in found["sync"]:
+        if state["alone"]:
+            click.echo(
+                f"  + {state['name']}  (on Tiled alone: `nrw tiled pull --fits` "
+                "rebuilds it)"
+            )
+            continue
+        if state["held"]:
+            click.echo(_HELD.format(name=state["name"]))
+            continue
         _echo_state(
             state["name"],
             state["state"],
@@ -666,6 +685,7 @@ def run_push(
                 f"{place}/{ANALYSIS}",
             )
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
+            _keep_fits_agreed(project, place, experiment)
 
 
 def run_history(
@@ -770,6 +790,22 @@ def _agreed(project: Path, where: str, catalog: Any, remote: Any) -> None:
     )
 
 
+def _keep_fits_agreed(project: Path, place: str, experiment: Any) -> None:
+    """Keep as the fits' base each fit the two sides hold alike, saying so
+    when it cannot be kept."""
+    from nr_workbench.tiled.analysis import ANALYSIS_TREE
+    from nr_workbench.tiled.context import read_remote
+    from nr_workbench.tiled.fit_sync import keep_agreed
+
+    try:
+        keep_agreed(project, place, read_remote(experiment, ANALYSIS_TREE))
+    except OSError as exc:
+        click.echo(
+            f"What this project's fits and Tiled's hold alike could not be noted "
+            f"({exc}); the next push or pull notes it."
+        )
+
+
 def _keep_base(
     project: Path,
     where: str,
@@ -872,9 +908,11 @@ def run_sync(
             )
             return
         click.echo(look.where)
-        _echo_states(look.found)
-        yours = [s.name for s in look.found if s.state == YOURS]
-        taken = [s for s in look.found if s.state in (THEIRS, BOTH)]
+        _echo_states(look.found, held=look.held)
+        yours = [
+            s.name for s in look.found if s.state == YOURS and s.name not in look.held
+        ]
+        taken = [s for s in look.found if s.state in (THEIRS, BOTH) and not _alone(s)]
         conflicts = [s for s in look.found if s.state == CONFLICT]
         if not yours and not taken:
             click.echo(
@@ -941,16 +979,38 @@ _MARKS = {
     "gone": ("-", "gone from Tiled; kept here"),
 }
 
+#: A fit starred before this checkout began to sync, not on Tiled yet.
+_HELD = (
+    "  ↑ {name}  (starred before this project synced, kept back: "
+    "`nrw tiled push --only fits`, or Share fits on the page, shares it)"
+)
+
 #: A conflict that is not two changes: no base says which side changed, or
 #: the record here went back (git, a restore) past what both last agreed.
 _UNKNOWN = "differs; nothing says which side changed it"
 _WENT_BACK = "went back here since both last agreed"
 
 
-def _echo_states(found: list[Any]) -> None:
-    """Each record not the same on both sides, with what changed where."""
+def _alone(state: Any) -> bool:
+    """A fit only Tiled holds: rebuilt by ``nrw tiled pull --fits``, never by
+    a sync."""
+    from nr_workbench.tiled.fit_sync import PREFIX
+
+    return state.here is None and state.name.startswith(PREFIX)
+
+
+def _echo_states(found: list[Any], *, held: Collection[str] = ()) -> None:
+    """Each record not the same on both sides, with what changed where; a
+    fit in *held* said as kept back."""
     for state in found:
-        if state.state in _MARKS:
+        if _alone(state):
+            click.echo(
+                f"  + {state.name}  (on Tiled alone: `nrw tiled pull --fits` "
+                "rebuilds it)"
+            )
+        elif state.name in held:
+            click.echo(_HELD.format(name=state.name))
+        elif state.state in _MARKS:
             _echo_state(
                 state.name,
                 state.state,
@@ -1324,6 +1384,8 @@ def _pull_fits(
             click.echo(f"      {label}: {holder} holds it here, and keeps it")
         if fit.command:
             click.echo(f"      {fit.command}")
+    if not dry_run:
+        _keep_fits_agreed(project, place, experiment)
     for sample in sorted({fit.sample for fit in pulled if fit.script and not fit.here}):
         if not applying and not data_applied(project, sample):
             click.echo(

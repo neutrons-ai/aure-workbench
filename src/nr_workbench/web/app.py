@@ -118,6 +118,7 @@ def create_app(
     )
     app.register_blueprint(api)
     app.register_blueprint(experiment_api)
+    _guard_scripts(app)
 
     app.jinja_env.filters["markdown"] = _render_markdown
 
@@ -131,6 +132,44 @@ def create_app(
 
     _register_views(app)
     return app
+
+
+#: The pages' Content-Security-Policy. A script runs only from this server,
+#: from Plotly's CDN, or inline with the request's nonce: none that a note's
+#: HTML puts in a page, as a tag, an event handler or a ``javascript:`` link.
+#: ``'unsafe-eval'`` is for Plotly's WebGL traces, which compile their
+#: shaders' code at run time; it runs nothing a page did not load.
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'nonce-{nonce}' 'unsafe-eval' https://cdn.plot.ly; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data:; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+def _guard_scripts(app: Flask) -> None:
+    """Give each page a nonce for its own inline scripts, and the policy
+    that runs no other."""
+    import secrets
+
+    from flask import g
+
+    @app.before_request
+    def _nonce() -> None:
+        g.csp_nonce = secrets.token_urlsafe(16)
+
+    @app.context_processor
+    def _nonce_for_templates() -> dict[str, str]:
+        return {"csp_nonce": g.get("csp_nonce", "")}
+
+    @app.after_request
+    def _policy(response: Any) -> Any:
+        if response.mimetype == "text/html":
+            response.headers["Content-Security-Policy"] = CSP.format(
+                nonce=g.get("csp_nonce", "")
+            )
+        return response
 
 
 def is_loopback(address: str | None) -> bool:

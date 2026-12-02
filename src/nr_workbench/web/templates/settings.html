@@ -176,7 +176,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
   window.NRW_SETTINGS = {{ payload|tojson }};
 </script>
 <script src="{{ url_for('static', filename='nrwpage.js') }}"></script>

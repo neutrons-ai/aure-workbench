@@ -7,7 +7,8 @@ file's own output. Those comments are stripped here for the same reason
 example lists run numbers and conditions that were never measured, and showing
 them beside the real data would be actively misleading.
 
-HTML written into it is rendered as HTML.
+HTML written into it is shown as the text it is, never rendered: a note or a
+report may come from Tiled, written by a colleague or another program.
 """
 
 from __future__ import annotations
@@ -57,6 +58,6 @@ def render(text: str | None) -> str:
 
     # "commonmark" plus tables: the measurement register in sample.md is a
     # pipe table, and rendering it as a wall of pipes would defeat the point.
-    parser = MarkdownIt("commonmark", {"html": True, "linkify": False})
+    parser = MarkdownIt("commonmark", {"html": False, "linkify": False})
     parser.enable("table")
     return str(parser.render(source))

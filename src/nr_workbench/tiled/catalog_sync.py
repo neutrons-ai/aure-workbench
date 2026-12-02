@@ -25,7 +25,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -134,19 +134,25 @@ class CatalogSync:
             TiledSyncError: Tiled could not be read.
         """
         from nr_workbench.experiment.store import ParquetCatalogStore
+        from nr_workbench.tiled.analysis import ANALYSIS_TREE
         from nr_workbench.tiled.context import read_remote
+        from nr_workbench.tiled.fit_sync import base_of, fit_states, held_back
         from nr_workbench.tiled.server import library, talking
         from nr_workbench.tiled.sync import SyncBase, states
 
         tiled = self._connect()
         with talking(tiled.url, library()):
             remote = read_remote(tiled.experiment)
+            remote_fits = read_remote(tiled.experiment, ANALYSIS_TREE)
         catalog = ParquetCatalogStore.for_project(self.root).load()
         base = SyncBase(self.root, tiled.where)
+        fits_base = base_of(self.root, tiled.address)
+        fits = fit_states(self.root, remote_fits, fits_base.load())
         return Look(
             where=tiled.where,
             shared=remote.node is not None,
-            found=states(catalog, remote, base.load(), base.revs()),
+            found=states(catalog, remote, base.load(), base.revs()) + fits,
+            held=held_back(fits, fits_base),
         )
 
     def check(self, *, force: bool = False) -> dict[str, Any]:
@@ -221,7 +227,63 @@ class CatalogSync:
                 remote = read_remote(tiled.experiment)
             found = states(catalog, remote, base.load(), base.revs())
             base.record(agreed(found), held(catalog, remote), here_revs(catalog))
-            return _summary(states(catalog, remote, base.load(), base.revs()))
+            return _summary(
+                states(catalog, remote, base.load(), base.revs())
+                + self._check_fits(tiled)
+            )
+
+    def _check_fits(self, tiled: _Tiled, *, share: bool = False) -> list[Any]:
+        """Push each fit changed here only, keep the base of what is alike,
+        and say where each fit stands. A fit starred before this checkout
+        began to sync, and not on Tiled, is pushed only with *share*."""
+        from nr_workbench.tiled.analysis import ANALYSIS_TREE
+        from nr_workbench.tiled.context import ANALYSIS, read_remote
+        from nr_workbench.tiled.fit_sync import (
+            base_of,
+            fit_states,
+            held_back,
+            keep_agreed,
+            push_fits,
+        )
+        from nr_workbench.tiled.sync import YOURS
+
+        base = base_of(self.root, tiled.address)
+        remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+        found = fit_states(self.root, remote, base.load())
+        kept = set() if share else set(held_back(found, base))
+        yours = {s.name for s in found if s.state == YOURS} - kept
+        if yours:
+            base.record(
+                push_fits(
+                    self.root,
+                    tiled.experiment,
+                    remote,
+                    yours,
+                    ipts=tiled.ipts,
+                    path=tiled.path,
+                    url=tiled.url,
+                    pushed_as=tiled.pushed_as,
+                    where=f"{tiled.address}/{ANALYSIS}",
+                )
+            )
+            remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+        if share:
+            base.record({}, held_back=[])
+        return keep_agreed(self.root, tiled.address, remote)
+
+    def share_fits(self) -> dict[str, Any]:
+        """Push the fits starred before this checkout began to sync, which
+        a check holds back until the person shares them."""
+        if not self.enabled:
+            raise SyncRefused(self._status["message"])
+        from nr_workbench.tiled.server import library, talking
+
+        with self._lock:
+            tiled = self._connect()
+            with talking(tiled.url, library()):
+                self._check_fits(tiled, share=True)
+            self._checked = None
+        return self.check(force=True)
 
     # ------------------------------------------------------------------
     # Taking Tiled's changes
@@ -303,9 +365,15 @@ class CatalogSync:
             if pulled and self.on_pulled is not None:
                 self.on_pulled(changes["touched"])
             to_push = {n for n, t in targets.items() if t["writes_tiled"]}
+            fits_to_push: set[str] = set()
             push_error = None
             try:
                 with talking(tiled.url, library()):
+                    taken, fits_left, fits_to_push, remote_fits = self._take_fits(
+                        tiled, choices, only, seen or {}
+                    )
+                    pulled = sorted([*pulled, *taken])
+                    left = [*left, *fits_left]
                     if to_push:
                         _push(self.root, tiled, remote, stored, to_push)
                         remote = read_remote(tiled.experiment)
@@ -314,11 +382,12 @@ class CatalogSync:
                         held(stored, remote),
                         here_revs(stored),
                     )
+                    fits = self._pushed_fits(tiled, fits_to_push, remote_fits)
                     self._status = _summary(
-                        states(stored, remote, base.load(), base.revs())
+                        states(stored, remote, base.load(), base.revs()) + fits
                     )
             except Exception as exc:  # noqa: BLE001 - taken already: the rest is said
-                _LOG.exception("Pushing what a pull merged")
+                _LOG.exception("Taking fits, or pushing what a pull merged")
                 push_error = f"{exc}"
                 self._status = _status(
                     OFFLINE,
@@ -327,11 +396,112 @@ class CatalogSync:
             self._checked = self.clock()
         return {
             "pulled": pulled,
-            "pushed": sorted(to_push) if push_error is None else [],
+            "pushed": sorted([*to_push, *fits_to_push]) if push_error is None else [],
             "left": left,
             "samples": changes["touched"],
             "push_error": push_error,
             "status": dict(self._status),
+        }
+
+    def _take_fits(
+        self,
+        tiled: _Tiled,
+        choices: Mapping[str, Mapping[str, str]],
+        only: Collection[str] | None,
+        seen: Mapping[str, Mapping[str, Any]],
+    ) -> tuple[list[str], list[str], set[str], Any]:
+        """Take each fit's parts changed on Tiled, merged, or as resolved:
+        the fits taken, those left, those whose merge is to be pushed, and
+        ``analysis/`` as it was read, which the push of the merges checks
+        against. A fit only on Tiled is not taken here: :meth:`rebuild` does
+        that."""
+        from nr_workbench.provenance.curation import CurationRefused
+        from nr_workbench.tiled.analysis import ANALYSIS_TREE
+        from nr_workbench.tiled.context import read_remote
+        from nr_workbench.tiled.fit_sync import base_of, fit_states, take, tiled_fits
+
+        remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+        found = [
+            s
+            for s in fit_states(
+                self.root, remote, base_of(self.root, tiled.address).load()
+            )
+            if s.here is not None and (only is None or s.name in set(only))
+        ]
+        targets, left = _targets(found, choices, seen)
+        promotions = tiled_fits(remote).promotions
+        taken = []
+        for name, target in targets.items():
+            if not target["writes_here"]:
+                continue
+            try:
+                if take(self.root, name, target["fields"], promotions.get(name, {})):
+                    left.append(name)
+            except CurationRefused as exc:
+                _LOG.warning("Taking %s from Tiled: %s", name, exc)
+                left.append(name)
+                continue
+            taken.append(name)
+        to_push = {
+            name
+            for name, target in targets.items()
+            if target["writes_tiled"] and name not in left
+        }
+        return taken, left, to_push, remote
+
+    def _pushed_fits(self, tiled: _Tiled, names: set[str], remote: Any) -> list[Any]:
+        """Push the fits *names* names against ``analysis/`` as the pull read
+        it (*remote*), keep the base, and say where each fit stands."""
+        from nr_workbench.tiled.analysis import ANALYSIS_TREE
+        from nr_workbench.tiled.context import ANALYSIS, read_remote
+        from nr_workbench.tiled.fit_sync import base_of, keep_agreed, push_fits
+
+        base = base_of(self.root, tiled.address)
+        if names:
+            base.record(
+                push_fits(
+                    self.root,
+                    tiled.experiment,
+                    remote,
+                    names,
+                    ipts=tiled.ipts,
+                    path=tiled.path,
+                    url=tiled.url,
+                    pushed_as=tiled.pushed_as,
+                    where=f"{tiled.address}/{ANALYSIS}",
+                )
+            )
+            remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+        return keep_agreed(self.root, tiled.address, remote)
+
+    def rebuild(self, fit_id: str) -> dict[str, Any]:
+        """Rebuild here one fit only Tiled holds, as ``nrw tiled pull
+        --fits`` does, when the person asks.
+
+        Raises:
+            SyncRefused: The server does not sync, or Tiled holds no such fit.
+            TiledSyncError: Tiled could not be read.
+        """
+        if not self.enabled:
+            raise SyncRefused(self._status["message"])
+        from nr_workbench.tiled.analysis import ANALYSIS_TREE
+        from nr_workbench.tiled.context import read_remote
+        from nr_workbench.tiled.fit_sync import rebuild
+        from nr_workbench.tiled.server import library, talking
+
+        with self._lock:
+            tiled = self._connect()
+            with talking(tiled.url, library()):
+                remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+                try:
+                    built = rebuild(self.root, remote, fit_id)
+                except LookupError as exc:
+                    raise SyncRefused(str(exc)) from None
+        status = self.check(force=True)
+        return {
+            "rebuilt": [fit.fit_id for fit in built if not fit.here],
+            "written": [path for fit in built for path in fit.written],
+            "status": status,
         }
 
     # ------------------------------------------------------------------
@@ -388,6 +558,7 @@ class CatalogSync:
             ipts=ipts,
             path=path,
             url=chosen.url,
+            address=chosen.address(ipts),
             where=f"{chosen.address(ipts)}/{CONTEXT}",
             pushed_as=pushed_as,
         )
@@ -400,12 +571,16 @@ class Look:
     Attributes:
         where: ``context/``'s address.
         shared: Whether Tiled holds a catalog of this experiment at all.
-        found: Each record's state (:func:`nr_workbench.tiled.sync.states`).
+        found: Each record's state (:func:`nr_workbench.tiled.sync.states`),
+            then each fit's (:func:`nr_workbench.tiled.fit_sync.fit_states`).
+        held: The fits starred before this checkout began to sync, not on
+            Tiled: kept back until shared.
     """
 
     where: str
     shared: bool
     found: list[Any]
+    held: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -416,6 +591,7 @@ class _Tiled:
     ipts: str
     path: str
     url: str
+    address: str
     where: str
     pushed_as: str | None
 
@@ -468,6 +644,8 @@ def _status(state: str, message: str, **more: Any) -> dict[str, Any]:
         "updates": [],
         "conflicts": [],
         "records": {},
+        "rebuild": [],
+        "share_fits": [],
         **more,
     }
 
@@ -476,8 +654,22 @@ def _summary(found: list[Any]) -> dict[str, Any]:
     """The status a check ends with: each record's state, what Tiled's
     updates change, and each conflict's fields, here, on Tiled, and as both
     last agreed."""
-    from nr_workbench.tiled.sync import BOTH, CONFLICT, THEIRS
+    from nr_workbench.tiled.fit_sync import PREFIX
+    from nr_workbench.tiled.sync import BOTH, CONFLICT, THEIRS, YOURS
 
+    # A fit here alone that a check left unpushed: starred before this
+    # checkout began to sync, kept back until shared.
+    share_fits = [
+        s.name.removeprefix(PREFIX)
+        for s in found
+        if s.state == YOURS and s.tiled is None and s.name.startswith(PREFIX)
+    ]
+    only_on_tiled = [
+        s.name.removeprefix(PREFIX)
+        for s in found
+        if s.state == THEIRS and s.here is None and s.name.startswith(PREFIX)
+    ]
+    found = [s for s in found if s.name.removeprefix(PREFIX) not in only_on_tiled]
     updates = [
         {
             "name": s.name,
@@ -525,6 +717,8 @@ def _summary(found: list[Any]) -> dict[str, Any]:
         updates=updates,
         conflicts=conflicts,
         records={s.name: s.state for s in found},
+        rebuild=only_on_tiled,
+        share_fits=share_fits,
     )
 
 

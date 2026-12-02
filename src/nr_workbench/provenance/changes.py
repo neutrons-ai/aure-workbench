@@ -60,7 +60,7 @@ COPY_HERE = "here"
 COPY_TILED = "tiled"
 
 #: The files kept as snapshots: those meant to be edited after the fit.
-SNAPSHOTS = ("NOTES.md", "model.md")
+SNAPSHOTS = ("NOTES.md", "model.md", "assessment.json")
 
 #: The folder beside ``results/`` that holds the snapshots.
 HISTORY = "history"

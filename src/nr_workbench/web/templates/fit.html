@@ -390,7 +390,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
   window.NRW_CURATION = {{ said|tojson }};
   window.NRW_WRITER = {{ writer|tojson }};
 </script>
@@ -398,7 +398,7 @@
 <script src="{{ url_for('static', filename='curation.js') }}"></script>
 <script src="{{ url_for('static', filename='isaac.js') }}"></script>
 <script src="{{ url_for('static', filename='history.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   NRW.fitPanel("plot-fit", "plot-residual", {{ fit.curves|tojson }});
 

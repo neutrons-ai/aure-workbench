@@ -40,7 +40,7 @@
 </main>
 
 {% block plotly_check %}
-<script>
+<script nonce="{{ csp_nonce }}">
   if (typeof Plotly === "undefined") {
     document.getElementById("offline-warning").classList.remove("d-none");
   }

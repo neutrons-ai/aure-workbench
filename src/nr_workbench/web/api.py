@@ -212,6 +212,47 @@ def sync_pull() -> Any:
     return jsonify(result)
 
 
+@api.post("/sync/share-fits")
+def sync_share_fits() -> Any:
+    """Share on Tiled the fits starred before this checkout began to sync,
+    which a check keeps back until the person asks."""
+    from nr_workbench.tiled.catalog_sync import SyncRefused
+
+    refused = _read_only() or _not_json()
+    if refused is not None:
+        return refused
+    try:
+        return _syncing(current_app.config["NRW_SYNC"].share_fits)
+    except SyncRefused as exc:
+        return jsonify({"error": str(exc)}), 409
+
+
+@api.post("/sync/rebuild")
+def sync_rebuild() -> Any:
+    """Rebuild here a fit only Tiled holds: ``{"fit": <fit_id>}``, as
+    ``nrw tiled pull --fits`` would. 409 when refused or Tiled holds no such
+    fit; 502 when Tiled refuses; 503/504 when it does not answer."""
+    from nr_workbench.tiled.catalog_sync import SyncRefused
+    from nr_workbench.tiled.server import NoServer, TiledSyncError
+
+    refused = _read_only() or _not_json()
+    if refused is not None:
+        return refused
+    fit = request.get_json().get("fit")
+    if not isinstance(fit, str) or not fit:
+        return jsonify({"error": 'Name the fit: {"fit": <fit_id>}.'}), 400
+    try:
+        return jsonify(SYNC_CALLS.run(current_app.config["NRW_SYNC"].rebuild, fit))
+    except (SyncRefused, NoServer) as exc:
+        return jsonify({"error": str(exc)}), 409
+    except TiledSyncError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Busy as exc:
+        return jsonify({"error": str(exc)}), 503
+    except TimedOut as exc:
+        return jsonify({"error": str(exc)}), 504
+
+
 def _syncing(call: Any) -> Any:
     try:
         return jsonify(SYNC_CALLS.run(call))

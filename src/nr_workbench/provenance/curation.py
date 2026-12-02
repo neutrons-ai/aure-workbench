@@ -433,9 +433,60 @@ def promote(
             discarded, or its files are gone.
         InputsChanged: Its inputs changed, and ``force`` was not given.
     """
+    reason = _reason(reason, what="A reason is required: it is the part worth keeping.")
+    return _promoted(
+        layout,
+        fit_id,
+        label=label,
+        said={"reason": reason, "who": current_user(), "at": None},
+        force=force,
+    )
+
+
+def take_promotion(
+    layout: ProjectLayout,
+    fit_id: str,
+    *,
+    label: str,
+    said: dict[str, Any],
+) -> dict[str, Any]:
+    """Record a promotion another copy of the project made, as it was made:
+    its reason, who made it and when, and whether it was forced. The fit of
+    the same sample that held the label here is superseded, as by
+    :func:`promote`.
+
+    Raises:
+        CurationRefused: As :func:`promote`.
+        InputsChanged: Its inputs have changed here since it ran: a person
+            decides whether it is still the answer.
+    """
+    return _promoted(
+        layout,
+        fit_id,
+        label=label,
+        said={
+            "reason": str(said.get("reason") or ""),
+            "who": said.get("who"),
+            "at": said.get("at"),
+        },
+        force=False,
+        forced=bool(said.get("forced")),
+    )
+
+
+def _promoted(
+    layout: ProjectLayout,
+    fit_id: str,
+    *,
+    label: str,
+    said: dict[str, Any],
+    force: bool,
+    forced: bool = False,
+) -> dict[str, Any]:
+    """Promote *fit_id* to *label* with what *said* says of it: ``reason``,
+    ``who`` and ``at`` (now, when ``None``)."""
     from nr_workbench.provenance.whence import Freshness, check_inputs
 
-    reason = _reason(reason, what="A reason is required: it is the part worth keeping.")
     index, entry, state = _look_up(layout, fit_id)
     resolved = str(entry["fit_id"])
     if entry.get("status") != "ok":
@@ -483,10 +534,10 @@ def promote(
         "sample": entry.get("sample"),
         "model": entry.get("model"),
         "label": label,
-        "reason": reason,
-        "who": current_user(),
-        "at": now,
-        "forced": bool(force) and changed,
+        "reason": said["reason"],
+        "who": said["who"],
+        "at": said["at"] or now,
+        "forced": forced or (bool(force) and changed),
         "supersedes": supersedes,
     }
     index.append(promotion, event=EVENT_PROMOTE)

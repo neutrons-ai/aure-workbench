@@ -58,7 +58,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
   window.NRW_WRITER = {{ writer|tojson }};
 </script>
 <script src="{{ url_for('static', filename='nrwpage.js') }}"></script>

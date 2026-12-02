@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -223,6 +224,17 @@ def agreed(found: Iterable[RecordState]) -> dict[str, dict[str, Any]]:
     }
 
 
+def state_of(
+    name: str,
+    here: Mapping[str, Any] | None,
+    tiled: Mapping[str, Any] | None,
+    base: Mapping[str, Any] | None,
+) -> RecordState:
+    """One record's state, from its fields here, on Tiled, and as both last
+    agreed: the same rules for a catalog record and for a fit's parts."""
+    return _state(name, here, tiled, base)
+
+
 def _state(
     name: str,
     here: Mapping[str, Any] | None,
@@ -264,15 +276,40 @@ class SyncBase:
 
     Args:
         root: The project.
-        where: The address of the experiment's ``context/`` on its server. A
-            base kept for another address is not this one's.
+        where: The address of the tree on its server, ``context/`` or
+            ``analysis/``. A base kept for another address is not this one's.
+        file: The base's file in the project's cache: one per tree.
     """
 
-    def __init__(self, root: Path, where: str) -> None:
+    def __init__(self, root: Path, where: str, file: str = BASE_FILE) -> None:
         layout = ProjectLayout(root=Path(root))
-        self.path = layout.cache_dir / BASE_FILE
+        self.path = layout.cache_dir / file
         self.scratch = layout.cache_dir
         self.where = where
+
+    def held(self) -> list[str]:
+        """The records kept back until the person shares them: what was
+        here alone when this checkout began to keep a base."""
+        try:
+            kept = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(kept, dict) or kept.get("where") != self.where:
+            return []
+        held = kept.get("held")
+        return [n for n in held if isinstance(n, str)] if isinstance(held, list) else []
+
+    def since(self) -> str | None:
+        """When this checkout first kept a base for this address, ISO-8601
+        UTC; ``None`` before it has."""
+        try:
+            kept = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(kept, dict) or kept.get("where") != self.where:
+            return None
+        since = kept.get("since")
+        return since if isinstance(since, str) else None
 
     def revs(self) -> dict[str, int]:
         """Each kept record's revision here when it was agreed."""
@@ -315,6 +352,7 @@ class SyncBase:
         agreed: Mapping[str, Mapping[str, Any]],
         held: Iterable[str] | None = None,
         revs: Mapping[str, int] | None = None,
+        held_back: Iterable[str] | None = None,
     ) -> None:
         """Keep *agreed* as what both sides now hold, over what was kept for
         those records; the rest stay as they were, but for those neither side
@@ -326,9 +364,11 @@ class SyncBase:
                 them is forgotten. ``None`` forgets nothing.
             revs: The revision here of each record in *agreed*
                 (:func:`here_revs`).
+            held_back: The records kept back until the person shares them
+                (:meth:`held`); ``None`` keeps those kept.
         """
         holding = set(held) if held is not None else None
-        if not agreed and holding is None:
+        if not agreed and holding is None and held_back is None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with advisory_lock(self.path):
@@ -340,8 +380,15 @@ class SyncBase:
             records.update({n: dict(f) for n, f in agreed.items()})
             kept_revs = {n: r for n, r in self.revs().items() if n in records}
             kept_revs.update({n: r for n, r in (revs or {}).items() if n in agreed})
+            since = self.since() or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             data = json.dumps(
-                {"where": self.where, "records": records, "revs": kept_revs},
+                {
+                    "where": self.where,
+                    "since": since,
+                    "held": self.held() if held_back is None else sorted(held_back),
+                    "records": records,
+                    "revs": kept_revs,
+                },
                 indent=1,
                 sort_keys=True,
                 ensure_ascii=False,

@@ -934,7 +934,14 @@
   function shown(value) {
     if (value === null || value === undefined) return "—";
     if (value === "") return "(empty)";
+    if (typeof value === "object") return JSON.stringify(value, null, 1);
     return String(value);
+  }
+
+  /* A value short enough to read in a line; a fit's notes are not. */
+  function brief(value) {
+    const text = shown(value);
+    return text.length > 60 || text.indexOf("\n") !== -1 ? null : text;
   }
 
   function renderSync(status) {
@@ -955,7 +962,11 @@
           el("span", { className: "mono", text: update.name }),
           el("span", {
             text: " — " + update.fields.map(function (f) {
-              return f.name + ": " + shown(f.here) + " → " + shown(f.tiled);
+              const was = brief(f.here);
+              const now = brief(f.tiled);
+              return was === null || now === null
+                ? f.name + " changed"
+                : f.name + ": " + was + " → " + now;
             }).join("; "),
           }),
         ]));
@@ -987,6 +998,59 @@
     }
     if (!status.updates.length && !status.conflicts.length) {
       box.append(el("p", { className: "text-secondary mb-0", text: status.message }));
+    }
+    if ((status.share_fits || []).length) {
+      box.append(el("p", {
+        className: "mb-1 mt-2",
+        text: "Starred before this project synced, not on Tiled yet: " +
+          status.share_fits.join(", "),
+      }));
+      if (state.writable) {
+        const share = el("button", {
+          type: "button", className: "btn btn-sm btn-outline-primary",
+          id: "expt-sync-share-fits", text: "Share fits",
+        });
+        share.addEventListener("click", async function () {
+          share.disabled = true;
+          try {
+            window.NRWSync.show(await api("POST", "/api/sync/share-fits", {}));
+            message("Shared the fits on Tiled.", "success");
+          } catch (error) {
+            share.disabled = false;
+            message("Sharing fits: " + error.message, "danger");
+          }
+        });
+        box.append(share);
+      }
+    }
+    if ((status.rebuild || []).length) {
+      box.append(el("p", { className: "mb-1 mt-2", text: "Fits on Tiled only:" }));
+      const list = el("ul", { className: "list-unstyled mb-0" });
+      status.rebuild.forEach(function (fitId) {
+        const rebuild = el("button", {
+          type: "button", className: "btn btn-sm btn-outline-secondary py-0 ms-2",
+          text: "Rebuild here",
+          title: "copy it into samples/, as nrw tiled pull --fits does",
+        });
+        rebuild.addEventListener("click", async function () {
+          rebuild.disabled = true;
+          try {
+            const result = await api("POST", "/api/sync/rebuild", { fit: fitId });
+            message("Rebuilt " + fitId + ": " + result.written.length + " file(s) written.",
+              "success");
+            await reload();
+            window.NRWSync.show(result.status);
+          } catch (error) {
+            rebuild.disabled = false;
+            message("Rebuilding " + fitId + ": " + error.message, "danger");
+          }
+        });
+        list.append(el("li", {}, [
+          el("span", { className: "mono", text: fitId }),
+          state.writable ? rebuild : null,
+        ]));
+      });
+      box.append(list);
     }
     if (status.state === "unshared" && state.writable) {
       const share = el("button", {
@@ -1039,7 +1103,7 @@
           }),
           el("label", { className: "form-check-label", for: id }, [
             el("span", { className: "text-secondary", text: label + ": " }),
-            el("span", { className: "expt-conflict-value", text: shown(value) }),
+            el("span", { className: "expt-conflict-value mono", text: shown(value) }),
           ]),
         ]);
       };
