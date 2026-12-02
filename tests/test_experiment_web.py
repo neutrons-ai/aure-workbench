@@ -55,6 +55,16 @@ def writer(app):
     return app.test_client()
 
 
+def recorded(root: Path, run: int = 234277, sample: str = "Sample6") -> None:
+    """A run assigned in the catalog, as a command records it: unapplied."""
+    from nr_workbench.experiment.model import RunChange, RunKey
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    ParquetCatalogStore.for_project(root).update(
+        runs=[RunChange(RunKey(run), 0, {"sample_id": sample})], how="test"
+    )
+
+
 def assign(client, app, run: int = 234277, base_rev: int = 0):
     return client.put(
         "/api/experiment/runs",
@@ -339,7 +349,7 @@ def test_a_server_bound_beyond_loopback_never_writes(expt: Path) -> None:
 
 def test_reads_change_nothing_in_the_project(app, writer, expt: Path) -> None:
     """A GET can be triggered by an <img> tag; it must never write."""
-    assert assign(writer, app).status_code == 200
+    recorded(expt)
     before = {
         p: p.stat().st_mtime_ns
         for p in expt.rglob("*")
@@ -371,7 +381,7 @@ def test_reads_change_nothing_in_the_project(app, writer, expt: Path) -> None:
 def test_apply_through_the_api_copies_the_reviewed_plan(
     app, writer, expt: Path
 ) -> None:
-    assert assign(writer, app).status_code == 200
+    recorded(expt)
     plan = writer.get("/api/experiment/apply").get_json()
     assert plan["writes"]
 
@@ -388,7 +398,7 @@ def test_apply_through_the_api_copies_the_reviewed_plan(
 def test_apply_through_the_api_copies_a_run_with_segments_still_to_come(
     app, writer, expt: Path
 ) -> None:
-    assert assign(writer, app, run=234283).status_code == 200
+    recorded(expt, run=234283)
     plan = writer.get("/api/experiment/apply").get_json()
     assert [f["action"] for f in plan["samples"][0]["files"]] == ["copy"]
 
@@ -409,8 +419,8 @@ def test_apply_with_a_stale_plan_is_a_409(app, writer) -> None:
     assert response.status_code == 409
 
 
-def test_the_preview_shows_what_sample_md_would_become(app, writer) -> None:
-    assert assign(writer, app).status_code == 200
+def test_the_preview_shows_what_sample_md_would_become(app, writer, expt: Path) -> None:
+    recorded(expt)
 
     preview = writer.get("/api/experiment/samples/Sample6/preview").get_json()
 
@@ -563,7 +573,7 @@ def test_a_sample_with_runs_cannot_be_removed(app, writer) -> None:
 
 def test_a_sample_already_on_disk_cannot_be_removed(app, writer, expt: Path) -> None:
     assert put_sample(writer, app, base_rev=0, fields={"title": "A"}).status_code == 200
-    (expt / "samples" / "Sample6").mkdir(parents=True)
+    assert (expt / "samples" / "Sample6").is_dir(), "the save applied it"
 
     response = put_sample(writer, app, base_rev=1, delete=True)
 
@@ -707,9 +717,9 @@ def test_a_quick_look_on_a_dead_mount_is_a_504(app, dead_mount) -> None:
     assert time.monotonic() - started < 5
 
 
-def test_an_apply_on_a_dead_mount_is_a_504(app, writer, dead_mount) -> None:
-    dead_mount.set()  # let the assignment's own snapshot read proceed
-    assert assign(writer, app).status_code == 200
+def test_an_apply_on_a_dead_mount_is_a_504(app, writer, dead_mount, expt: Path) -> None:
+    recorded(expt)
+    dead_mount.set()  # let the plan's own snapshot read proceed
     plan = writer.get("/api/experiment/apply").get_json()
     dead_mount.clear()
     started = time.monotonic()

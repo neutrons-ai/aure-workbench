@@ -797,18 +797,37 @@ def apply(
     *,
     expected_plan_id: str,
     samples: Collection[str] | None = None,
+    wait: float = 0.0,
 ) -> ApplyReport:
     """Carry out a reviewed plan.
 
     The plan is worked out again first, from what is on disk now, and applied
     only if its digest matches the one reviewed.
 
+    Args:
+        root: Project root.
+        catalog: The catalog.
+        runs: What the source lists, by key.
+        statuses: Each listed run's arrival state.
+        source: The data source.
+        context: The project's render context.
+        expected_plan_id: The digest of the plan reviewed.
+        samples: Restrict to these samples; all the catalog manages if omitted.
+        wait: Seconds to wait for another apply in this process to finish;
+            none by default.
+
     Raises:
-        ApplyBusy: Another apply is running in this process.
+        ApplyBusy: Another apply is running in this process, and did not
+            finish within *wait*.
         ApplyRefused: The plan has a problem that stops everything.
         PlanChanged: The plan is not the one that was reviewed.
     """
-    if not _APPLY_LOCK.acquire(blocking=False):
+    acquired = (
+        _APPLY_LOCK.acquire(timeout=wait)
+        if wait > 0
+        else _APPLY_LOCK.acquire(blocking=False)
+    )
+    if not acquired:
         raise ApplyBusy(
             "Another apply is already running. Wait for it, then review again."
         )

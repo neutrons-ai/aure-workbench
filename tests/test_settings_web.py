@@ -280,7 +280,7 @@ def test_an_apply_reviewed_before_the_data_folder_changed_is_refused(
     """
     import os
 
-    from .test_experiment_web import assign
+    from .test_experiment_web import recorded
 
     facility = Path(load_config(expt).raw["experiment"]["source"]["location"])
     elsewhere = tmp_path / "elsewhere"
@@ -288,7 +288,7 @@ def test_an_apply_reviewed_before_the_data_folder_changed_is_refused(
     for path in facility.glob("REFL_*"):
         os.link(path, elsewhere / path.name)
     app.config["NRW_EXPERIMENT"].live.scan_once()  # linking touched each inode
-    assert assign(writer, app).status_code == 200
+    recorded(expt)
     plan = writer.get("/api/experiment/apply").get_json()
     assert plan["writes"]
     moved = put(

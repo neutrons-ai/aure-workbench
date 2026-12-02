@@ -1,4 +1,5 @@
-/* The Experiment page: every run, organized into samples, and apply.
+/* The Experiment page: every run, organized into samples, and what saving
+ * them wrote into samples/.
  *
  * Everything shown comes from /api/experiment and nothing here decides
  * anything: the catalog validates edits, apply decides what may be copied.
@@ -26,11 +27,12 @@
     "not listed": "text-bg-light",
     "in sample": "text-bg-primary",
   };
-  /* sample.md is written by Apply, never by saving a sample: say when. */
+  /* sample.md is written as its sample is saved, and as its runs settle:
+   * say when it is not yet. */
   const MD_STATE = {
-    create: ["created when you apply", "text-bg-info"],
+    create: ["not written yet", "text-bg-info"],
     unchanged: ["in step", "text-bg-success"],
-    upgrade: ["updated when you apply", "text-bg-info"],
+    upgrade: ["not updated yet", "text-bg-info"],
     drifted: ["edited by hand", "text-bg-warning"],
     untracked: ["not written by nrw", "text-bg-warning"],
   };
@@ -103,6 +105,7 @@
 
   async function reload() {
     load(await api("GET", "/api/experiment"));
+    refreshLeft();
     // Keep what is being typed. The page reloads after a conflict, and when
     // the catalog was saved elsewhere -- another tab, the command line, a
     // `git pull` -- and refilling the editor then wiped an unsaved edit, or
@@ -352,7 +355,7 @@
       renderRuns();
       renderBulk();
       renderSamples();
-      message(what + " " + changes.length + " run(s).", "success");
+      said(what + " " + changes.length + " run(s).", result.applied);
     } catch (error) {
       await failed(error, what);
     }
@@ -692,6 +695,7 @@
       return;
     }
     try {
+      let applied = null;
       if (recording) {
         // The sample's record: it takes the runs its folder holds with it.
         const result = await api(
@@ -699,6 +703,7 @@
           { base_rev: 0, fields: fields }
         );
         state.samples = result.samples;
+        applied = result.applied;
         await reload();
         fields = {};
       }
@@ -708,10 +713,12 @@
           { base_rev: current.rev || 0, fields: fields }
         );
         state.samples = result.samples;
+        applied = result.applied;
       }
       // Refilled from what the server now holds, which is what was typed.
       await openSample(id);
-      $("expt-form-status").textContent = "Saved. Apply writes it into sample.md.";
+      $("expt-form-status").textContent = "Saved." + appliedText(applied);
+      refreshLeft();
     } catch (error) {
       if (error.status === 400) $("expt-form-status").textContent = error.message;
       else await failed(error, "Saving");
@@ -760,10 +767,11 @@
     });
     async function run(rewriteFile) {
       try {
-        await api("POST", "/api/experiment/samples/" + encodeURIComponent(id) + "/adopt",
+        const result = await api(
+          "POST", "/api/experiment/samples/" + encodeURIComponent(id) + "/adopt",
           { rewrite: rewriteFile, plan_id: plan.plan_id });
-        message("Taken into the catalog" + (rewriteFile ? "; sample.md rewritten." : "."),
-          "success");
+        said("Taken into the catalog" + (rewriteFile ? "; sample.md rewritten." : "."),
+          result.applied);
         await reload();
       } catch (error) {
         await failed(error, "Adopting");
@@ -794,102 +802,106 @@
   }
 
   /* ---------------------------------------------------------------- */
-  /* Apply                                                              */
+  /* samples/: written as the catalog is saved                          */
   /* ---------------------------------------------------------------- */
 
-  async function review() {
+  /* What a save wrote into samples/, and what it left, after its message. */
+  function appliedText(applied) {
+    if (!applied || !applied.samples.length) return "";
+    if (applied.error) return " samples/ is not updated yet: " + applied.error;
+    const parts = [];
+    if (applied.done.length) parts.push(applied.done.length + " file(s) copied or moved");
+    const written = Object.keys(applied.sample_md).filter(function (sample) {
+      return ["create", "upgrade"].indexOf(applied.sample_md[sample]) !== -1;
+    });
+    if (written.length) parts.push("sample.md written for " + written.join(", "));
+    let text = parts.length ? " " + parts.join("; ") + "." : " samples/ was already in step.";
+    if (applied.failed.length) text += " " + applied.failed.length + " file(s) failed: see samples/.";
+    if (applied.left.length) text += " " + applied.left.length + " left for you: see samples/.";
+    return text;
+  }
+
+  function said(text, applied) {
+    const trouble = applied && (applied.error || applied.failed.length || applied.left.length);
+    message(text + appliedText(applied), trouble ? "warning" : "success");
+  }
+
+  async function refreshLeft() {
     try {
       state.plan = await api("GET", "/api/experiment/apply");
-      renderPlan();
+      renderLeft();
     } catch (error) {
-      await failed(error, "Reviewing");
+      $("expt-plan").replaceChildren(el("p", { className: "text-danger mb-0", text: error.message }));
     }
   }
 
-  function renderPlan(report) {
+  /* What saving cannot do by itself, for the person to decide; and, should
+   * a save not have reached samples/ (the source did not answer), what is
+   * still to write, with a way to write it now. */
+  function renderLeft(report) {
     const plan = state.plan;
     const box = $("expt-plan");
     box.replaceChildren();
     plan.problems.forEach(function (p) {
-      box.append(el("p", { className: "text-danger", text: p.message }));
+      box.append(el("p", { className: "text-danger mb-1", text: p.message }));
     });
-    if (!plan.samples.length) {
+    if (!plan.samples.length && !plan.problems.length) {
       box.append(el("p", {
         className: "text-secondary mb-0", text: "The catalog assigns no runs to any sample yet.",
       }));
+      return;
     }
-    plan.samples.forEach(function (sample) {
-      box.append(el("h3", { className: "h6 mt-2 mb-1" }, [
-        el("span", { className: "mono", text: sample.sample }),
-        sample.creates ? el("span", { className: "badge text-bg-info ms-2", text: "new" }) : null,
-      ]));
-      sample.problems.forEach(function (p) {
-        box.append(el("p", { className: "text-danger mb-1", text: p.message }));
-      });
+    if (plan.left.length) {
+      box.append(el("p", { className: "mb-1", text: "Left for you:" }));
       const list = el("ul", { className: "list-unstyled mb-1 expt-plan-list" });
-      let unchanged = 0;
-      sample.files.forEach(function (file) {
-        if (file.action === "unchanged") {
-          unchanged += 1;
-          return;
-        }
-        const attention = !(file.action in SYMBOL);
-        list.append(el("li", { className: attention ? "text-warning-emphasis" : "" }, [
-          el("span", { className: "mono", text: (SYMBOL[file.action] || "!") + " " }),
-          el("span", { text: file.action + " " }),
-          el("span", { className: "mono", text: file.name }),
-          file.detail ? el("span", { className: "text-secondary", text: " — " + file.detail }) : null,
+      plan.left.forEach(function (item) {
+        list.append(el("li", { className: "text-warning-emphasis" }, [
+          el("span", { className: "mono", text: [item.sample, item.name].filter(Boolean).join("/") + " " }),
+          el("span", { text: item.action + (item.detail ? " — " + item.detail : "") }),
         ]));
       });
       box.append(list);
-      if (unchanged) {
-        box.append(el("p", {
-          className: "text-secondary mb-1",
-          text: unchanged + " file(s) already copied and unchanged.",
-        }));
-      }
-      if (sample.sample_md) {
-        box.append(el("p", {
-          className: ["drifted", "untracked"].indexOf(sample.sample_md) !== -1
-            ? "text-warning-emphasis mb-1" : "mb-1",
-          text: "sample.md " + sample.sample_md_detail,
-        }));
-      }
-    });
+    }
     if (report) {
-      box.append(el("p", {
-        className: "mt-2 mb-1", text: "Done: " + report.done.length + " file action(s).",
-      }));
       report.failed.forEach(function (f) {
         box.append(el("p", { className: "text-danger mb-1", text: f.name + ": " + f.detail }));
       });
     }
-    if (state.writable && plan.writes) {
-      const button = el("button", {
-        type: "button", className: "btn btn-sm btn-primary mt-2", text: "Apply",
-      });
-      button.addEventListener("click", applyPlan);
-      box.append(button);
-    } else if (!plan.writes && plan.samples.length) {
-      box.append(el("p", { className: "text-secondary mt-2 mb-0", text: "Everything is in step." }));
+    if (plan.to_write.length) {
+      box.append(el("p", {
+        className: "mb-1",
+        text: "Not written yet: " + plan.to_write.join(", ") +
+          ". It is written when one of its runs settles, or now:",
+      }));
+      if (state.writable) {
+        const button = el("button", {
+          type: "button", className: "btn btn-sm btn-outline-primary", text: "Write it now",
+        });
+        button.addEventListener("click", writeNow);
+        box.append(button);
+      }
+    } else if (!plan.left.length && !plan.problems.length) {
+      box.append(el("p", {
+        className: "text-secondary mb-0", text: "Everything here is written as the catalog says.",
+      }));
     }
   }
 
-  async function applyPlan() {
+  async function writeNow() {
     try {
       const report = await api("POST", "/api/experiment/apply", {
         plan_id: state.plan.plan_id,
       });
       await reload();
       state.plan = await api("GET", "/api/experiment/apply");
-      renderPlan(report);
-      message("Applied.", "success");
+      renderLeft(report);
+      message("Written.", report.failed.length ? "warning" : "success");
     } catch (error) {
       if (error.status === 409) {
         message(error.message, "warning");
-        await review();
+        await refreshLeft();
       } else {
-        message("Applying: " + error.message, "danger");
+        message("Writing: " + error.message, "danger");
       }
     }
   }
@@ -1047,7 +1059,8 @@
       // sample.md carries the run's notes, and leaves out an excluded run.
       if (state.editing) await refreshPreview(state.editing);
       dialog.close();
-      message("Saved run " + row.run + ". Apply writes it into sample.md.", "success");
+      said("Saved run " + row.run + ".", saved.applied);
+      refreshLeft();
     } catch (error) {
       if (error.status === 409) {
         // Saved elsewhere meanwhile: the page reloads behind the dialog. A
@@ -1187,7 +1200,6 @@
   $("expt-form").addEventListener("submit", saveSample);
   $("expt-context-form").addEventListener("submit", saveContext);
   $("expt-adopt").addEventListener("click", showAdoptPlan);
-  $("expt-review").addEventListener("click", review);
   $("expt-run-form").addEventListener("submit", saveRunDialog);
   $("expt-run-cancel").addEventListener("click", function () {
     $("expt-run-dialog").close();
@@ -1201,6 +1213,7 @@
   wireSplitter();
 
   load(initial);
+  refreshLeft();
   firstLook(initial.scan);
   setInterval(poll, POLL_MS);
 })();
