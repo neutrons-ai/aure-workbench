@@ -104,6 +104,7 @@ nr-workbench replaces that with:
 | Guide | What it covers |
 |---|---|
 | [Install](docs/install.md) | What the installer does, its options, upgrading, uninstalling, and installing by hand |
+| [Fitting with Claude, no coding](docs/with-claude.md) | For a newcomer using the Claude app: install, a first fit, curating fits, and contributing a skill, in six steps |
 | [Getting started](docs/getting-started.md) | One analysis end to end on real data, from an empty folder to a promoted fit |
 | [The Experiment page](docs/experiment.md) | Organizing a beamtime's runs into samples, then fitting and curating fits in `nrw serve` |
 | [Sharing through Tiled](docs/experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled) | `nrw tiled push`, `status`, `sync` and `pull`; the catalog kept in step by `nrw serve` |
