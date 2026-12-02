@@ -708,8 +708,11 @@ time axis**. Click or drag on either lower panel to move the time cursor and
 that slice's R(Q) overlays onto the top panel, so you can see what the sample
 looked like at the moment the change was happening.
 
-`/f/<fit_id>` is the fit: data and model per experiment with a residual strip,
-all 21 SLD profiles, the parameter table, and a provenance panel. It also
+`/f/<fit_id>` is the fit: data and model for each angle file and each series
+slice, named by state and angle (`ocv1 · 0.45°`) or by state and time
+(`tnr · 508 s`), with a residual strip; the SLD profiles, one per steady state
+whose angles share one, and one per slice; the parameter table, and a
+provenance panel. It also
 curates: **Star** a fit worth coming back to,
 **Finalize** it as the sample's answer, with the reason (what `nrw promote --as
 final` does in the next step), or **Discard** it and, later, delete its files.

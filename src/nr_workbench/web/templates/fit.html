@@ -130,7 +130,7 @@
     <div class="panel">
       <div class="panel-head">
         <span>Reflectivity and model</span>
-        <span class="hint">{{ fit.curves|length }} experiment(s)</span>
+        <span class="hint">{{ fit.curves|length }} curve(s), one per angle file or series slice; the line is the model</span>
       </div>
       <div id="plot-fit" class="plot plot-rq"></div>
       <div id="plot-residual" class="plot" style="height: 150px"></div>
@@ -140,7 +140,8 @@
       <div class="panel-head">
         <span>SLD profiles</span>
         <span class="hint">
-          z = 0 at the substrate surface
+          z = 0 at the substrate surface; a state whose angles share one
+          profile is drawn once
         </span>
         <div class="form-check form-switch ms-auto mb-0">
           <input class="form-check-input" type="checkbox" id="sld-raw">

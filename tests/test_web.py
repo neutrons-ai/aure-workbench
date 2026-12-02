@@ -174,6 +174,36 @@ def test_steady_curves_reports_an_unreadable_file_and_keeps_going(
     assert any("100001#2" in p["scope"] for p in payload["problems"])
 
 
+def test_steady_curves_segments_with_headers_carry_their_angle(project: Path) -> None:
+    """Each segment's legend can name its angle: it is read from its header."""
+    from .experiment_fixtures import copy_reference
+
+    copy_reference(project / "samples" / "Sample1" / "data" / "steady")
+
+    curves = ProjectData(project).steady_curves("Sample1")["curves"]
+
+    assert [(c["run"], c["segment"]) for c in curves] == [
+        (218386, 1),
+        (218386, 2),
+        (218386, 3),
+        (218393, 1),
+        (218393, 2),
+        (218393, 3),
+    ]
+    assert [round(c["theta"], 2) for c in curves] == [0.45, 1.2, 3.5] * 2
+
+
+def test_steady_curves_headerless_and_combined_files_carry_no_angle(
+    populated: Path,
+) -> None:
+    """A segment whose file records no angle says which segment it is; a
+    combined curve is neither."""
+    curves = ProjectData(populated).steady_curves("Sample1")["curves"]
+
+    assert [c.get("segment") for c in curves] == [1, 2, 3, None]
+    assert all("theta" not in c for c in curves)
+
+
 def test_reduced_reader_rejects_a_file_with_too_few_columns(tmp_path: Path) -> None:
     """A two-column file is not a reduced file, and saying so beats guessing."""
     path = tmp_path / "bad.txt"
@@ -416,6 +446,289 @@ def test_describe_models_tolerates_a_problem_without_models() -> None:
 
 
 # --------------------------------------------------------------------------
+# A fit's curves and profiles: what each measured, one profile per state
+# --------------------------------------------------------------------------
+
+
+def write_exports(fit_dir: Path, rhos: list[float]) -> None:
+    """bumps' per-model exports: ``m-<i>-refl.dat`` and ``m-<i>-profile.dat``,
+    the *i*-th profile a step from 2.07 up to ``rhos[i - 1]``."""
+    fit_dir.mkdir(parents=True, exist_ok=True)
+    q = np.linspace(0.01, 0.2, 10)
+    z = np.linspace(-20.0, 120.0, 30)
+    for index, rho in enumerate(rhos, start=1):
+        r = 1e-3 * (0.01 / q) ** 4
+        (fit_dir / f"m-{index}-refl.dat").write_text(
+            "\n".join(
+                f"{a:.6e} {0.02 * a:.6e} {b:.6e} {0.05 * b:.6e} {b:.6e} 1.0"
+                for a, b in zip(q, r, strict=True)
+            ),
+            encoding="utf-8",
+        )
+        profile = np.where(z < 50.0, 2.07, rho)
+        (fit_dir / f"m-{index}-profile.dat").write_text(
+            "\n".join(f"{a:.6f} {b:.6f} 0.0" for a, b in zip(z, profile, strict=True)),
+            encoding="utf-8",
+        )
+
+
+def measured(*keys: str, times: dict[str, float] | None = None) -> dict:
+    """What each model's curve carries, by key, as a fit's spec would say:
+    ``ocv1#0`` at 0.45 degrees, ``#1`` at 1.2."""
+    from nr_workbench.spec.resolve import Measurement
+    from nr_workbench.web.project import _measured
+
+    angles = (0.45, 1.2, 3.5)
+    found = {}
+    for key in keys:
+        group, _, index = key.rpartition("#")
+        found[key] = _measured(
+            Measurement(
+                group,
+                int(index),
+                f"data/{key}.txt",
+                angles[int(index) % 3] if not times else 0.6,
+                time=(times or {}).get(key),
+            )
+        )
+    return found
+
+
+def test_fit_arrays_state_with_equal_angle_profiles_gives_one_profile(
+    project: Path,
+) -> None:
+    """Co-refined angles share one profile: drawn once, named by the state."""
+    fit_dir = project / "fit"
+    write_exports(fit_dir, [4.0, 4.0, 4.0])
+    names = {1: "ocv1#0", 2: "ocv1#1", 3: "ocv1#2"}
+
+    curves, profiles, _ = ProjectData(project)._fit_arrays(
+        fit_dir, names, measured(*names.values())
+    )
+
+    assert [(c["state"], c["theta"]) for c in curves] == [
+        ("ocv1", 0.45),
+        ("ocv1", 1.2),
+        ("ocv1", 3.5),
+    ]
+    assert len(profiles) == 1
+    one = profiles[0]
+    assert (one["label"], one["state"], one["index"]) == ("ocv1", "ocv1", 1)
+    assert one["models"] == ["ocv1#0", "ocv1#1", "ocv1#2"]
+    assert "theta" not in one
+
+
+def test_fit_arrays_series_slices_that_differ_stay_separate(project: Path) -> None:
+    """A series' slices are the change through time: every one is drawn."""
+    fit_dir = project / "fit"
+    write_exports(fit_dir, [4.0, 4.2, 4.4])
+    names = {1: "tnr#0", 2: "tnr#1", 3: "tnr#2"}
+    times = {"tnr#0": 0.0, "tnr#1": 240.0, "tnr#2": 480.0}
+
+    _, profiles, _ = ProjectData(project)._fit_arrays(
+        fit_dir, names, measured(*names.values(), times=times)
+    )
+
+    assert [p["label"] for p in profiles] == ["tnr#0", "tnr#1", "tnr#2"]
+    assert [p["time"] for p in profiles] == [0.0, 240.0, 480.0]
+    assert [p["models"] for p in profiles] == [["tnr#0"], ["tnr#1"], ["tnr#2"]]
+
+
+def test_fit_arrays_state_with_one_differing_angle_keeps_every_profile(
+    project: Path,
+) -> None:
+    """A layer parameter fitted per angle makes the angles' profiles differ;
+    none of them stands for the others."""
+    fit_dir = project / "fit"
+    write_exports(fit_dir, [4.0, 4.0, 4.1])
+    names = {1: "ocv1#0", 2: "ocv1#1", 3: "ocv1#2"}
+
+    _, profiles, _ = ProjectData(project)._fit_arrays(
+        fit_dir, names, measured(*names.values())
+    )
+
+    assert [p["label"] for p in profiles] == ["ocv1#0", "ocv1#1", "ocv1#2"]
+    assert [p["theta"] for p in profiles] == [0.45, 1.2, 3.5]
+
+
+def test_fit_arrays_equal_profiles_of_two_states_stay_two(project: Path) -> None:
+    """Two states that fit to the same profile are still two states."""
+    fit_dir = project / "fit"
+    write_exports(fit_dir, [4.0, 4.0, 4.0, 4.0])
+    names = {1: "ocv1#0", 2: "ocv1#1", 3: "ocv2#0", 4: "ocv2#1"}
+
+    _, profiles, _ = ProjectData(project)._fit_arrays(
+        fit_dir, names, measured(*names.values())
+    )
+
+    assert [(p["label"], p["index"]) for p in profiles] == [("ocv1", 1), ("ocv2", 3)]
+
+
+def test_fit_arrays_unnamed_models_are_not_merged(project: Path) -> None:
+    """A hand-written script that named nothing: position is all there is."""
+    fit_dir = project / "fit"
+    write_exports(fit_dir, [4.0, 4.0])
+
+    curves, profiles, _ = ProjectData(project)._fit_arrays(fit_dir, {}, {})
+
+    assert [p["label"] for p in profiles] == ["model 1", "model 2"]
+    assert [p["models"] for p in profiles] == [["model 1"], ["model 2"]]
+    assert all("state" not in c and "theta" not in c for c in curves)
+
+
+SPEC_OF_218386 = (
+    "schema: nrw-model/1\n"
+    "name: m\n"
+    "sample: Sample1\n"
+    "materials: {D2O: {rho: 6.19}, Film: {rho: 4.0}, Si: {rho: 2.07}}\n"
+    "stack:\n"
+    "  - {name: D2O, material: D2O, thickness: 0, roughness: 5}\n"
+    "  - {name: Film, material: Film, thickness: 120, roughness: 5}\n"
+    "  - {name: Si, material: Si}\n"
+    "probe: {resolution: angular_only}\n"
+    "states:\n"
+    "  - {name: ocv1, run: 218386, segments: auto,"
+    " data_dir: samples/Sample1/data/steady}\n"
+    "parameters:\n"
+    "  - {path: Film.thickness, range: [50, 200], per: model}\n"
+)
+
+
+def fit_record_reading(
+    project: Path, segments: tuple[int, ...], fit_id: str = "20260101-000000Z-0000aaaa"
+) -> Path:
+    """A fit's result directory as `nrw fit run` leaves it, with its frozen
+    spec of run 218386 and the *segments* it read as its inputs."""
+    from .experiment_fixtures import copy_reference
+
+    steady = project / "samples" / "Sample1" / "data" / "steady"
+    for path in copy_reference(steady):
+        if not path.name.startswith("REFL_218386_"):
+            path.unlink()
+    directory = project / "samples" / "Sample1" / "results" / fit_id
+    directory.mkdir(parents=True)
+    (directory / "spec.yaml").write_text(SPEC_OF_218386, encoding="utf-8")
+    read = sorted(
+        p for p in steady.glob("REFL_*") if int(p.name.split("_")[2]) in segments
+    )
+    (directory / "inputs.json").write_text(
+        json.dumps(
+            {
+                "inputs": [
+                    {"role": "data", "path": p.relative_to(project).as_posix()}
+                    for p in read
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_measurements_of_a_fit_name_each_models_angle(project: Path) -> None:
+    directory = fit_record_reading(project, (1, 2, 3))
+    names = {1: "ocv1#0", 2: "ocv1#1", 3: "ocv1#2"}
+
+    found = ProjectData(project)._measurements(directory, names)
+
+    assert {key: round(m["theta"], 2) for key, m in found.items()} == {
+        "ocv1#0": 0.45,
+        "ocv1#1": 1.2,
+        "ocv1#2": 3.5,
+    }
+
+
+def fit_record_of_a_combined_curve(
+    project: Path, fit_id: str = "20260101-000000Z-0000cccc"
+) -> Path:
+    """A fit of run 218386's combined curve, stitched from its angles, as
+    `nrw fit run` leaves it: its frozen spec and its one input."""
+    steady = project / "samples" / "Sample1" / "data" / "steady"
+    steady.mkdir(parents=True, exist_ok=True)
+    data = steady / "REFL_218386_combined_data_auto.txt"
+    write_reduced(data)
+    directory = project / "samples" / "Sample1" / "results" / fit_id
+    directory.mkdir(parents=True)
+    (directory / "spec.yaml").write_text(
+        SPEC_OF_218386.replace("segments: auto,", "kind: combined, thetas: [0.6],"),
+        encoding="utf-8",
+    )
+    (directory / "inputs.json").write_text(
+        json.dumps({"inputs": [{"path": data.relative_to(project).as_posix()}]}),
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_measurements_of_a_combined_curve_say_so_rather_than_one_angle(
+    project: Path,
+) -> None:
+    """A combined curve is several angles stitched: the one angle the spec
+    gives it does not name it."""
+    directory = fit_record_of_a_combined_curve(project)
+
+    found = ProjectData(project)._measurements(directory, {1: "ocv1#0"})
+
+    assert found == {"ocv1#0": {"state": "ocv1", "combined": True}}
+
+
+def test_measurements_of_a_fit_whose_run_gained_a_segment_are_not_guessed(
+    project: Path,
+) -> None:
+    """The fit read segments 2 and 3; segment 1 is on disk now, so the spec
+    resolves to three files, and ``ocv1#0`` is segment 1 today but was
+    segment 2 then. No angle is better than another curve's."""
+    directory = fit_record_reading(project, (2, 3))
+
+    found = ProjectData(project)._measurements(directory, {1: "ocv1#0", 2: "ocv1#1"})
+
+    assert found == {}
+
+
+def test_measurements_of_a_fit_whose_data_is_gone_are_none(project: Path) -> None:
+    """The spec cannot be resolved without its data: the curves keep their
+    recorded names, and nothing raises."""
+    directory = fit_record_reading(project, (1, 2, 3))
+    for path in (project / "samples" / "Sample1" / "data" / "steady").glob("REFL_*"):
+        path.unlink()
+
+    found = ProjectData(project)._measurements(
+        directory, {1: "ocv1#0", 2: "ocv1#1", 3: "ocv1#2"}
+    )
+
+    assert found == {}
+
+
+def test_measurements_of_a_fit_with_a_series_give_each_slice_its_time(
+    project: Path,
+) -> None:
+    """A series' slices are named by their time on the fit page: the spec
+    resolves each to its file and its elapsed seconds."""
+    sample_with_series(project)
+    sample = project / "samples" / "Sample1"
+    directory = sample / "results" / "20260101-000000Z-0000bbbb"
+    directory.mkdir(parents=True)
+    (directory / "spec.yaml").write_text((sample / "models" / "m.yaml").read_text())
+    read = sorted((sample / "data").rglob("*.txt"))
+    (directory / "inputs.json").write_text(
+        json.dumps(
+            {"inputs": [{"path": p.relative_to(project).as_posix()} for p in read]}
+        )
+    )
+    names = dict(enumerate(["ocv1#0", "ocv2#0", "tnr#0", "tnr#1", "tnr#2"], start=1))
+
+    found = ProjectData(project)._measurements(directory, names)
+
+    slices = [found[f"tnr#{i}"] for i in range(3)]
+    assert [(m["time"], m["theta"]) for m in slices] == [
+        (0.0, 0.6),
+        (240.0, 0.6),
+        (480.0, 0.6),
+    ]
+    assert "time" not in found["ocv1#0"]
+
+
+# --------------------------------------------------------------------------
 # Prose rendering
 # --------------------------------------------------------------------------
 
@@ -640,9 +953,16 @@ def test_fit_view_labels_curves_from_a_generated_script(
 
     assert [curve["label"] for curve in detail["curves"]] == ["ocv1#0", "ocv1#1"]
     assert all(curve["named"] for curve in detail["curves"])
+    assert [(c["state"], c["theta"]) for c in detail["curves"]] == [
+        ("ocv1", 0.45),
+        ("ocv1", 1.2),
+    ]
     assert not detail["problems"]
     assert detail["curves"][0]["theory"], "the model curve must be plotted too"
-    assert detail["profiles"], "an SLD profile must be available"
+    # Both angles share the film, so bumps' two exported profiles are one.
+    assert [(p["label"], p["models"]) for p in detail["profiles"]] == [
+        ("ocv1", ["ocv1#0", "ocv1#1"])
+    ]
 
     from nr_workbench.web.app import create_app
 
@@ -712,6 +1032,8 @@ def test_fit_view_says_so_when_a_script_named_no_models(
 
     assert detail["curves"][0]["label"] == "model 1"
     assert detail["curves"][0]["named"] is False
+    assert "theta" not in detail["curves"][0]
+    assert [p["label"] for p in detail["profiles"]] == ["model 1"]
     assert any("no model names" in p["message"] for p in detail["problems"])
 
 

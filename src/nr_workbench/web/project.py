@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from nr_workbench.problems import Problem
 from nr_workbench.project.layout import ProjectLayout
@@ -38,7 +38,12 @@ from nr_workbench.web.readers import (
     read_profile_dat,
     read_reduced,
     read_refl_dat,
+    run_curve,
+    run_curve_label,
 )
+
+if TYPE_CHECKING:
+    from nr_workbench.spec.resolve import Measurement
 
 #: Cap on how many points a single curve sends to the browser. Reduced REF_L
 #: files run to a few hundred points, so this only ever trips on something
@@ -256,8 +261,12 @@ class ProjectData:
             sample_id: The sample identifier.
 
         Returns:
-            ``curves`` plus any ``problems`` encountered reading them.
+            ``curves`` plus any ``problems`` encountered reading them. Each
+            curve carries its ``run``; a segment also its ``segment`` number
+            and, when its header records one, its ``theta`` in degrees.
         """
+        from nr_workbench.instrument.header import recorded_angle
+
         scan = self._scan(sample_id)
         curves: list[dict[str, Any]] = []
         problems: list[Problem] = []
@@ -266,13 +275,15 @@ class ProjectData:
 
         for run in sorted(scan.steady):
             measurement = scan.steady[run]
-            files: list[tuple[str, str]] = []
-            for segment in sorted(measurement.partials):
-                files.append((f"{run}#{segment}", measurement.partials[segment]))
+            files: list[tuple[str, int | None]] = [
+                (measurement.partials[segment], segment)
+                for segment in sorted(measurement.partials)
+            ]
             if measurement.combined and not files:
-                files.append((f"{run} combined", measurement.combined))
+                files.append((measurement.combined, None))
 
-            for label, relative in files:
+            for relative, segment in files:
+                label = run_curve_label(run, segment)
                 try:
                     curve = read_reduced(
                         self.root / relative, label=label, root=self.root
@@ -291,9 +302,12 @@ class ProjectData:
                         )
                     )
                     curve = _truncate(curve, MAX_CURVE_POINTS)
-                payload = curve.as_dict()
-                payload["run"] = run
-                curves.append(payload)
+                theta = (
+                    recorded_angle(self.root / relative).theta
+                    if segment is not None
+                    else None
+                )
+                curves.append(run_curve(curve, run=run, segment=segment, theta=theta))
 
         return {"curves": curves, "problems": [p.as_dict() for p in problems]}
 
@@ -612,7 +626,9 @@ class ProjectData:
         info = manifest.get("info", {}) if manifest else {}
         names = _model_names(info.get("models") or [])
 
-        curves, profiles, problems = self._fit_arrays(directory / "fit", names)
+        curves, profiles, problems = self._fit_arrays(
+            directory / "fit", names, self._measurements(directory, names)
+        )
 
         # The same two lines the listing shows, so arriving at a fit from a
         # bookmark tells you as much as arriving at it from the table.
@@ -1048,10 +1064,68 @@ class ProjectData:
             if lo and hi:
                 trace.lo, trace.median, trace.hi = lo, mid, hi
 
+    def _measurements(
+        self, directory: Path, names: dict[int, str]
+    ) -> dict[str, dict[str, Any]]:
+        """What each of a fit's models measured, by the name its script gave it.
+
+        A generated script names each refl1d Experiment after its
+        measurement's key (``ocv1#0``), so resolving the spec the fit was made
+        from says each model's state, angle and, for a series slice, time. The
+        spec is resolved against the data on disk now, so the answer is used
+        only when it names exactly the fit's models, each read from a file the
+        fit recorded as an input: a segment that arrived or left since would
+        otherwise shift every index after it, and label one angle's curve with
+        another's.
+
+        Args:
+            directory: The fit's result directory.
+            names: Each export position's recorded model name.
+
+        Returns:
+            What each model's curve carries, by key (:func:`_measured`); empty
+            when the fit's models cannot be matched to measurements, and the
+            curves then keep their recorded names.
+        """
+        spec_path, _ = self._spec_for(directory)
+        if spec_path is None or not names:
+            return {}
+        from nr_workbench.spec.models import load_spec
+        from nr_workbench.spec.resolve import discover_measurements
+
+        try:
+            spec = load_spec(spec_path)
+            found = discover_measurements(spec, self.root)
+        except Exception:  # noqa: BLE001 - a spec that no longer resolves is a fact
+            return {}
+        combined = {state.name for state in spec.states if state.kind == "combined"}
+        by_key = {m.key: m for group in found.values() for m in group}
+        inputs = self._read_json(directory / "inputs.json").get("inputs")
+        read = {
+            Path(str(entry.get("path"))).as_posix()
+            for entry in (inputs if isinstance(inputs, list) else [])
+            if isinstance(entry, dict)
+        }
+        if set(by_key) != set(names.values()) or any(
+            Path(m.file).as_posix() not in read for m in by_key.values()
+        ):
+            return {}
+        return {
+            key: _measured(m, combined=m.group in combined) for key, m in by_key.items()
+        }
+
     def _fit_arrays(
-        self, fit_dir: Path, names: dict[int, str]
+        self,
+        fit_dir: Path,
+        names: dict[int, str],
+        measured: dict[str, dict[str, Any]],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[Problem]]:
-        """Read every exported curve and profile, in export order."""
+        """Read every exported curve and profile, in export order.
+
+        A model whose measurement is known carries what :func:`_measured`
+        says of it. A state's profiles that are all the same are drawn once:
+        see :func:`_one_per_state`.
+        """
         curves: list[dict[str, Any]] = []
         profiles: list[dict[str, Any]] = []
         problems: list[Problem] = []
@@ -1072,6 +1146,7 @@ class ProjectData:
             payload = curve.as_dict()
             payload["index"] = index
             payload["named"] = index in names
+            payload.update(measured.get(names.get(index, ""), {}))
             curves.append(payload)
 
         from nr_workbench.web.trajectory import read_slabs, substrate_offset
@@ -1087,6 +1162,7 @@ class ProjectData:
             payload = profile.as_dict()
             payload["index"] = index
             payload["named"] = index in names
+            payload.update(measured.get(names.get(index, ""), {}))
 
             # refl1d puts z = 0 at the top of the stack, so profiles whose
             # total thickness differs are drawn offset from one another.
@@ -1115,7 +1191,7 @@ class ProjectData:
                     ),
                 )
             )
-        return curves, profiles, problems
+        return curves, _one_per_state(profiles), problems
 
     def _parameters(self, fit_dir: Path) -> list[dict[str, Any]]:
         """Read the fitted parameter values, with uncertainties where present.
@@ -1289,6 +1365,82 @@ def _model_names(models: list[Any]) -> dict[int, str]:
         if isinstance(index, int) and isinstance(name, str) and name:
             names[index] = name
     return names
+
+
+def _measured(measurement: Measurement, *, combined: bool = False) -> dict[str, Any]:
+    """What a fitted model's curve carries for its legend: its ``state``; its
+    ``theta``, or ``combined`` when it was fitted from a combined curve,
+    stitched from several angles, which no one angle names; and ``time`` for
+    a series slice."""
+    said: dict[str, Any] = {"state": measurement.group}
+    if combined:
+        said["combined"] = True
+    else:
+        said["theta"] = float(measurement.theta)
+    if measurement.time is not None:
+        said["time"] = float(measurement.time)
+    return said
+
+
+#: What is compared to decide that two profiles are the same one.
+_PROFILE_SHAPE = ("z", "rho", "irho", "substrate_offset")
+
+#: What a model's profile says of that model alone: left off a profile drawn
+#: once for its whole state.
+_PER_MODEL = ("theta", "time", "combined")
+
+
+def _one_per_state(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Draw a state's profiles once when they are all the same.
+
+    A generated script builds one refl1d Experiment per angle file, so a state
+    measured at three angles exports three profiles; with its layer
+    parameters shared (``per: state``, the default) they are one profile. A
+    state whose profiles are equal is given one entry, at the place of its
+    first, labelled with the state's name. A series' slices that differ, and a
+    state with a layer parameter declared per angle, keep an entry each. The
+    state is the ``state`` a profile carries, else its recorded name before
+    ``#``; a profile with neither is left as it is.
+
+    Returns:
+        The profiles in export order, each with ``models``: the labels of the
+        models it stands for.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for profile in profiles:
+        state = profile.get("state")
+        if state is None and profile.get("named"):
+            state = str(profile["label"]).rpartition("#")[0] or None
+        if state is not None:
+            groups.setdefault(state, []).append(profile)
+
+    first_of = {id(members[0]): state for state, members in groups.items()}
+    merged = {
+        state
+        for state, members in groups.items()
+        if all(
+            member.get(key) == members[0].get(key)
+            for member in members[1:]
+            for key in _PROFILE_SHAPE
+        )
+    }
+    drawn_with_first = {id(m) for state in merged for m in groups[state][1:]}
+    out: list[dict[str, Any]] = []
+    for profile in profiles:
+        if id(profile) in drawn_with_first:
+            continue
+        state = first_of.get(id(profile))
+        if state in merged:
+            one = {k: v for k, v in profile.items() if k not in _PER_MODEL}
+            one.update(
+                label=state,
+                state=state,
+                models=[member["label"] for member in groups[state]],
+            )
+            out.append(one)
+        else:
+            out.append({**profile, "models": [profile["label"]]})
+    return out
 
 
 def _numbered(directory: Path, suffix: str) -> list[tuple[int, Path]]:

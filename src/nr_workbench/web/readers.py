@@ -99,6 +99,31 @@ class Curve:
         return payload
 
 
+def run_curve_label(run: int, segment: int | None) -> str:
+    """A reduced file's curve label: ``100001#2`` for a segment, ``100001
+    combined`` for a combined curve. Its identity in the JSON and in
+    problems; the legend's name for it is built from :func:`run_curve`."""
+    return f"{run}#{segment}" if segment is not None else f"{run} combined"
+
+
+def run_curve(
+    curve: Curve, *, run: int, segment: int | None, theta: float | None
+) -> dict[str, Any]:
+    """A reduced file's curve as the sample and Experiment pages send it.
+
+    Carries what the legend names it by: its ``run``; for a segment, its
+    ``segment`` number; and its ``theta`` in degrees when the angle is
+    known.
+    """
+    payload = curve.as_dict()
+    payload["run"] = run
+    if segment is not None:
+        payload["segment"] = segment
+    if theta is not None:
+        payload["theta"] = float(theta)
+    return payload
+
+
 def read_reduced(path: Path, *, label: str, root: Path | None = None) -> Curve:
     """Read a reduced REF_L ASCII file.
 
