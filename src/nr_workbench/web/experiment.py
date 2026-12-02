@@ -403,7 +403,11 @@ class ExperimentData:
             SourceTimeoutError: If the source does not answer in time.
         """
         w = self._wired()
-        from nr_workbench.web.readers import read_reduced_bytes
+        from nr_workbench.web.readers import (
+            read_reduced_bytes,
+            run_curve,
+            run_curve_label,
+        )
 
         key = RunKey.parse(run)
         view = w.live.snapshot().runs.get(key)
@@ -429,11 +433,7 @@ class ExperimentData:
             if source_file in fitting
         ]
         for source_file, theta in pairs:
-            label = (
-                f"{key.run}#{source_file.segment}"
-                if source_file.segment is not None
-                else f"{key.run} combined"
-            )
+            label = run_curve_label(key.run, source_file.segment)
             try:
                 data = source.read_bytes(source_file)
                 curve = read_reduced_bytes(data, label=label, name=source_file.name)
@@ -442,13 +442,9 @@ class ExperimentData:
             except Exception as exc:  # noqa: BLE001 - one unreadable segment is a finding
                 problems.append(Problem(f"curve:{label}", str(exc)).as_dict())
                 continue
-            payload = curve.as_dict()
-            payload["run"] = key.run
-            if source_file.segment is not None:
-                payload["segment"] = source_file.segment
-            if theta is not None:
-                payload["theta"] = theta
-            curves.append(payload)
+            curves.append(
+                run_curve(curve, run=key.run, segment=source_file.segment, theta=theta)
+            )
         return {"run": key.run, "curves": curves, "problems": problems}
 
     def _held_curves(self, held: HeldRun) -> dict[str, Any]:
@@ -457,7 +453,12 @@ class ExperimentData:
         The segments, or the combined curve when there are none: the files a
         fit of the sample reads, as for a run the source lists.
         """
-        from nr_workbench.web.readers import DataFormatError, read_reduced
+        from nr_workbench.web.readers import (
+            DataFormatError,
+            read_reduced,
+            run_curve,
+            run_curve_label,
+        )
 
         run = held.key.run
         files = list(zip(held.files, held.thetas, strict=False))
@@ -466,21 +467,14 @@ class ExperimentData:
         curves = []
         problems = []
         for index, (relative, theta) in enumerate(files):
-            label = (
-                f"{run}#{held.segments[index]}" if held.segments else f"{run} combined"
-            )
+            segment = held.segments[index] if held.segments else None
+            label = run_curve_label(run, segment)
             try:
                 curve = read_reduced(self.root / relative, label=label, root=self.root)
             except (DataFormatError, OSError) as exc:
                 problems.append(Problem(f"curve:{label}", str(exc)).as_dict())
                 continue
-            payload = curve.as_dict()
-            payload["run"] = run
-            if held.segments:
-                payload["segment"] = held.segments[index]
-            if theta is not None:
-                payload["theta"] = theta
-            curves.append(payload)
+            curves.append(run_curve(curve, run=run, segment=segment, theta=theta))
         return {"run": run, "curves": curves, "problems": problems}
 
     def sample_preview(self, sample_id: str) -> dict[str, Any]:

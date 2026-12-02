@@ -38,6 +38,8 @@ from nr_workbench.web.readers import (
     read_profile_dat,
     read_reduced,
     read_refl_dat,
+    run_curve,
+    run_curve_label,
 )
 
 if TYPE_CHECKING:
@@ -273,15 +275,15 @@ class ProjectData:
 
         for run in sorted(scan.steady):
             measurement = scan.steady[run]
-            files: list[tuple[str, str, int | None]] = []
-            for segment in sorted(measurement.partials):
-                files.append(
-                    (f"{run}#{segment}", measurement.partials[segment], segment)
-                )
+            files: list[tuple[str, int | None]] = [
+                (measurement.partials[segment], segment)
+                for segment in sorted(measurement.partials)
+            ]
             if measurement.combined and not files:
-                files.append((f"{run} combined", measurement.combined, None))
+                files.append((measurement.combined, None))
 
-            for label, relative, segment in files:
+            for relative, segment in files:
+                label = run_curve_label(run, segment)
                 try:
                     curve = read_reduced(
                         self.root / relative, label=label, root=self.root
@@ -300,13 +302,12 @@ class ProjectData:
                         )
                     )
                     curve = _truncate(curve, MAX_CURVE_POINTS)
-                if segment is not None:
-                    curve.theta = recorded_angle(self.root / relative).theta
-                payload = curve.as_dict()
-                payload["run"] = run
-                if segment is not None:
-                    payload["segment"] = segment
-                curves.append(payload)
+                theta = (
+                    recorded_angle(self.root / relative).theta
+                    if segment is not None
+                    else None
+                )
+                curves.append(run_curve(curve, run=run, segment=segment, theta=theta))
 
         return {"curves": curves, "problems": [p.as_dict() for p in problems]}
 
