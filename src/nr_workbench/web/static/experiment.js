@@ -637,6 +637,7 @@
     const editable = state.writable && Boolean(current && (current.managed || current.on_disk));
     $("expt-editor").classList.remove("d-none");
     $("expt-editor-title").textContent = "Sample " + id;
+    pointClock("expt-editor-clock", "samples/" + id);
     const typed = fillKeepingTyped(FIELDS, fresh, same ? base.values : null, !editable);
     $("expt-save").disabled = !editable;
     const moved = same && typed && current && (current.rev || 0) !== base.rev;
@@ -975,6 +976,13 @@
     $("expt-run-used-label").textContent = $("expt-run-used").checked ? "used" : "excluded";
   }
 
+  // A clock beside an editor: the history of the record it edits, in a new tab.
+  function pointClock(id, record) {
+    const clock = $(id);
+    clock.href = "/history?record=" + encodeURIComponent(record);
+    clock.setAttribute("aria-label", "history of " + record + ", in a new tab");
+  }
+
   function openRunDialog(key) {
     const row = state.rows.get(key);
     if (!row) return;
@@ -982,6 +990,7 @@
     runDialog.rev = row.rev;
     runDialog.shown = rowValues(row);
     $("expt-run-dialog-title").textContent = "Run " + row.run;
+    pointClock("expt-run-clock", "runs/" + row.run + "-" + row.kind);
     $("expt-run-dialog-about").textContent = row.title || "";
     Object.entries(runDialog.shown).forEach(function ([name, value]) {
       setRunDialogField(name, value);

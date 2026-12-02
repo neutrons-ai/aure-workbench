@@ -1040,3 +1040,66 @@ def test_the_fit_form_sends_only_what_was_changed(
     # Left as shown, the value is `nrw fit run`'s to take -- from the same place.
     assert "--method=amoeba --verbose\n" in unchanged
     assert "--steps" not in unchanged
+
+
+def test_a_clock_opens_the_history_of_the_record_edited_and_a_diff_opens_there(
+    page: Page, site: Site, project: Path
+) -> None:
+    from nr_workbench.experiment.model import ExperimentChange
+
+    store = ParquetCatalogStore.for_project(project)
+    store.update(
+        experiment=ExperimentChange(0, {"notes": "The cell.\nThe electrolyte."}),
+        how="test",
+    )
+    store.update(
+        experiment=ExperimentChange(1, {"notes": "The cell.\nLiPF6 in EC:DMC."}),
+        how="test",
+    )
+    page.goto(f"{site.url}/experiment")
+    page.wait_for(
+        "Array.from(document.querySelectorAll('#expt-samples button'))"
+        ".some(b => b.textContent.includes('S1'))",
+        what="the sample list",
+    )
+    page.js(
+        "Array.from(document.querySelectorAll('#expt-samples button'))"
+        ".find(b => b.textContent.includes('S1')).click()"
+    )
+    page.wait_for(
+        "document.getElementById('expt-editor-clock').href.endsWith('samples%2FS1')",
+        what="the sample editor's clock",
+    )
+    open_edit(page, 234277)
+
+    clock = "document.getElementById('expt-run-clock')"
+    assert page.js(f"{clock}.target") == "_blank"
+    href = page.js(f"{clock}.href")
+    assert href.endswith("/history?record=runs%2F234277-steady")
+
+    # The history page loads none of the scripts goto waits for.
+    page.send("Page.navigate", url=href)
+    page.wait_for(
+        "document.getElementById('catalog-history') !== null"
+        " && document.readyState === 'complete'",
+        what="the history page",
+    )
+    assert page.js("document.getElementById('history-record').value") == (
+        "runs/234277-steady"
+    )
+    assert "runs/234277-steady" in page.js(
+        "document.querySelector('#catalog-history li').textContent"
+    )
+
+    page.send("Page.navigate", url=f"{site.url}/history?record=experiment")
+    page.wait_for(
+        "document.querySelector('#history-record').value === 'experiment'"
+        " && document.readyState === 'complete'",
+        what="the experiment's history",
+    )
+    diff = "document.querySelector('#catalog-history details.history-version')"
+    assert page.js(f"{diff}.open") is False
+    page.js(f"{diff}.querySelector('summary').click()")
+    assert page.js(f"{diff}.open") is True
+    assert "+LiPF6 in EC:DMC." in page.js(f"{diff}.textContent")
+    assert page.errors == []

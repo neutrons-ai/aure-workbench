@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, abort, render_template, send_from_directory
+from flask import Flask, abort, render_template, request, send_from_directory
 
 from nr_workbench.web.api import api
 from nr_workbench.web.curation import CurationData
@@ -222,6 +222,15 @@ def _register_views(app: Flask) -> None:
         trajectory = data().trajectory(fit_id)
         said = app.config["NRW_CURATION"].state(detail["fit_id"])
         return curating("fit.html", fit=detail, trajectory=trajectory, said=said)
+
+    @app.get("/history")
+    def history() -> Any:
+        """The catalog's history: each change to its records, newest first;
+        one record's alone with ``?record=``."""
+        return curating(
+            "history.html",
+            history=data().catalog_history(request.args.get("record") or None),
+        )
 
     @app.get("/fits")
     def fits() -> Any:

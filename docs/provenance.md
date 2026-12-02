@@ -41,7 +41,8 @@ experiment context appends a line per record it changed to
 `experiment/changes.jsonl`: who, when, how, and each field before and after.
 A push signs each record it writes on Tiled with who pushed it, and logs it;
 a pull logs who pushed the values it took. `nrw tiled history samples/S1`
-lists a catalog record's versions on Tiled. See
+lists a catalog record's versions on Tiled. In `nrw serve`, the clock beside
+a catalog record opens the same history in a new tab. See
 [experiment.md](experiment.md), "Where it is stored".
 
 Re-running an identical fit is recorded as a replicate of the first, and a

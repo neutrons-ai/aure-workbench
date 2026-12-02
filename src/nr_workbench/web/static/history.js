@@ -1,5 +1,7 @@
-/* The fit page's "Show Tiled's versions": the fit's record on Tiled, version
- * by version, read with the person's login when they ask for it.
+/* "Show Tiled's versions", on a fit's page and on the history page: a
+ * record on Tiled, version by version, read from the button's data-url with
+ * the person's login when they ask for it. On the history page, choosing a
+ * record shows its history.
  *
  * Every value is set as text: a version's signature and its notes come from
  * whoever pushed it.
@@ -7,6 +9,9 @@
 "use strict";
 
 (function () {
+  const picker = document.getElementById("history-record");
+  if (picker) picker.addEventListener("change", () => picker.form.submit());
+
   const button = document.getElementById("tiled-history-load");
   const out = document.getElementById("tiled-history");
   if (!button || !out) return;
@@ -54,9 +59,7 @@
     button.disabled = true;
     out.replaceChildren(line("Reading Tiled…"));
     try {
-      const response = await fetch(
-        `/api/fits/${encodeURIComponent(button.dataset.fitId)}/tiled-history`
-      );
+      const response = await fetch(button.dataset.url);
       const body = await response.json();
       if (!response.ok) {
         out.replaceChildren(

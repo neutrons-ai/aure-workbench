@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_clock.html" import clock %}
 {% block title %}Experiment — nr-workbench{% endblock %}
 
 {% block navextra %}
@@ -192,7 +193,7 @@
   <aside class="rail">
     <details class="panel" id="expt-context">
       <summary class="panel-head">
-        <span class="text-nowrap">The experiment</span>
+        <span class="text-nowrap">The experiment{{ clock("experiment") }}</span>
         <span id="expt-context-state" class="hint fold"></span>
       </summary>
       <form id="expt-context-form" class="p-3 small" novalidate>
@@ -220,7 +221,7 @@
 
     <div class="panel d-none" id="expt-editor">
       <div class="panel-head">
-        <span id="expt-editor-title">Sample</span>
+        <span><span id="expt-editor-title">Sample</span>{{ clock(id="expt-editor-clock") }}</span>
         <span id="expt-md-state" class="badge text-bg-light ms-auto"></span>
       </div>
       <form id="expt-form" class="p-3 small" novalidate>
@@ -265,7 +266,7 @@
 
 <dialog id="expt-run-dialog" class="expt-run-dialog" aria-labelledby="expt-run-dialog-title">
   <form id="expt-run-form" class="small" novalidate>
-    <h2 class="h6 mb-1" id="expt-run-dialog-title">Run</h2>
+    <h2 class="h6 mb-1"><span id="expt-run-dialog-title">Run</span>{{ clock(id="expt-run-clock") }}</h2>
     <p class="text-secondary mb-2" id="expt-run-dialog-about"></p>
     <label class="form-label mb-1" for="expt-run-sample">Sample</label>
     <select class="form-select form-select-sm mb-2" id="expt-run-sample"></select>

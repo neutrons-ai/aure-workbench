@@ -75,13 +75,9 @@ def tiled_history(fit_id: str) -> Any:
     from nr_workbench.tiled.history import FitNotOnTiled
     from nr_workbench.tiled.server import NoServer, TiledSyncError
 
-    if not current_app.config.get("NRW_WRITABLE"):
-        reason = current_app.config.get("NRW_READ_ONLY_REASON") or (
-            "This server is read-only."
-        )
-        return jsonify(
-            {"error": f"{reason} Tiled is read only from this machine."}
-        ), 403
+    refused = _read_only()
+    if refused is not None:
+        return refused
     try:
         return jsonify(TILED_READS.run(data().tiled_history, fit_id))
     except NoServer as exc:
@@ -94,6 +90,46 @@ def tiled_history(fit_id: str) -> Any:
         return jsonify({"error": str(exc)}), 503
     except TimedOut as exc:
         return jsonify({"error": str(exc)}), 504
+
+
+@api.get("/history/tiled")
+def record_tiled_history() -> Any:
+    """Tiled's versions of the catalog record ``?record=`` names, read with
+    the person's login: offered, and refused, as a fit's are
+    (:func:`tiled_history`). 400 without a record; 404 when Tiled holds no
+    such record."""
+    from nr_workbench.tiled.history import RecordNotOnTiled
+    from nr_workbench.tiled.server import NoServer, TiledSyncError
+
+    refused = _read_only()
+    if refused is not None:
+        return refused
+    record = request.args.get("record", "")
+    if not record:
+        return jsonify({"error": "Name a record: ?record=samples/S1."}), 400
+    try:
+        return jsonify(TILED_READS.run(data().record_tiled_history, record))
+    except NoServer as exc:
+        return jsonify({"error": str(exc)}), 409
+    except RecordNotOnTiled as exc:
+        return jsonify({"error": str(exc)}), 404
+    except TiledSyncError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Busy as exc:
+        return jsonify({"error": str(exc)}), 503
+    except TimedOut as exc:
+        return jsonify({"error": str(exc)}), 504
+
+
+def _read_only() -> tuple[Any, int] | None:
+    """The 403 for a server others can reach, which must not read Tiled as
+    its owner; ``None`` for one bound to this machine."""
+    if current_app.config.get("NRW_WRITABLE"):
+        return None
+    reason = current_app.config.get("NRW_READ_ONLY_REASON") or (
+        "This server is read-only."
+    )
+    return jsonify({"error": f"{reason} Tiled is read only from this machine."}), 403
 
 
 @api.get("/samples/<sample_id>")
