@@ -975,7 +975,7 @@ class ProjectData:
 
     def _measurements(
         self, directory: Path, names: dict[int, str]
-    ) -> dict[str, Measurement]:
+    ) -> dict[str, dict[str, Any]]:
         """What each of a fit's models measured, by the name its script gave it.
 
         A generated script names each refl1d Experiment after its
@@ -992,8 +992,9 @@ class ProjectData:
             names: Each export position's recorded model name.
 
         Returns:
-            Each measurement by key; empty when the fit's models cannot be
-            matched to them, and the curves then keep their recorded names.
+            What each model's curve carries, by key (:func:`_measured`); empty
+            when the fit's models cannot be matched to measurements, and the
+            curves then keep their recorded names.
         """
         spec_path, _ = self._spec_for(directory)
         if spec_path is None or not names:
@@ -1002,9 +1003,11 @@ class ProjectData:
         from nr_workbench.spec.resolve import discover_measurements
 
         try:
-            found = discover_measurements(load_spec(spec_path), self.root)
+            spec = load_spec(spec_path)
+            found = discover_measurements(spec, self.root)
         except Exception:  # noqa: BLE001 - a spec that no longer resolves is a fact
             return {}
+        combined = {state.name for state in spec.states if state.kind == "combined"}
         by_key = {m.key: m for group in found.values() for m in group}
         inputs = self._read_json(directory / "inputs.json").get("inputs")
         read = {
@@ -1016,19 +1019,21 @@ class ProjectData:
             Path(m.file).as_posix() not in read for m in by_key.values()
         ):
             return {}
-        return by_key
+        return {
+            key: _measured(m, combined=m.group in combined) for key, m in by_key.items()
+        }
 
     def _fit_arrays(
         self,
         fit_dir: Path,
         names: dict[int, str],
-        measurements: dict[str, Measurement],
+        measured: dict[str, dict[str, Any]],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[Problem]]:
         """Read every exported curve and profile, in export order.
 
-        A model whose measurement is known carries its ``state``, ``theta``
-        and, for a series slice, ``time``. A state's profiles that are all the
-        same are drawn once: see :func:`_one_per_state`.
+        A model whose measurement is known carries what :func:`_measured`
+        says of it. A state's profiles that are all the same are drawn once:
+        see :func:`_one_per_state`.
         """
         curves: list[dict[str, Any]] = []
         profiles: list[dict[str, Any]] = []
@@ -1050,7 +1055,7 @@ class ProjectData:
             payload = curve.as_dict()
             payload["index"] = index
             payload["named"] = index in names
-            payload.update(_measured(measurements.get(names.get(index, ""))))
+            payload.update(measured.get(names.get(index, ""), {}))
             curves.append(payload)
 
         from nr_workbench.web.trajectory import read_slabs, substrate_offset
@@ -1066,7 +1071,7 @@ class ProjectData:
             payload = profile.as_dict()
             payload["index"] = index
             payload["named"] = index in names
-            payload.update(_measured(measurements.get(names.get(index, ""))))
+            payload.update(measured.get(names.get(index, ""), {}))
 
             # refl1d puts z = 0 at the top of the stack, so profiles whose
             # total thickness differs are drawn offset from one another.
@@ -1271,15 +1276,16 @@ def _model_names(models: list[Any]) -> dict[int, str]:
     return names
 
 
-def _measured(measurement: Measurement | None) -> dict[str, Any]:
-    """A fitted model's ``state``, ``theta`` and, for a series slice,
-    ``time``; nothing when its measurement is not known."""
-    if measurement is None:
-        return {}
-    said: dict[str, Any] = {
-        "state": measurement.group,
-        "theta": float(measurement.theta),
-    }
+def _measured(measurement: Measurement, *, combined: bool = False) -> dict[str, Any]:
+    """What a fitted model's curve carries for its legend: its ``state``; its
+    ``theta``, or ``combined`` when it was fitted from a combined curve,
+    stitched from several angles, which no one angle names; and ``time`` for
+    a series slice."""
+    said: dict[str, Any] = {"state": measurement.group}
+    if combined:
+        said["combined"] = True
+    else:
+        said["theta"] = float(measurement.theta)
     if measurement.time is not None:
         said["time"] = float(measurement.time)
     return said
@@ -1287,6 +1293,10 @@ def _measured(measurement: Measurement | None) -> dict[str, Any]:
 
 #: What is compared to decide that two profiles are the same one.
 _PROFILE_SHAPE = ("z", "rho", "irho", "substrate_offset")
+
+#: What a model's profile says of that model alone: left off a profile drawn
+#: once for its whole state.
+_PER_MODEL = ("theta", "time", "combined")
 
 
 def _one_per_state(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1330,7 +1340,7 @@ def _one_per_state(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         state = first_of.get(id(profile))
         if state in merged:
-            one = {k: v for k, v in profile.items() if k not in ("theta", "time")}
+            one = {k: v for k, v in profile.items() if k not in _PER_MODEL}
             one.update(
                 label=state,
                 state=state,

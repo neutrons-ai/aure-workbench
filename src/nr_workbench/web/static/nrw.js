@@ -54,9 +54,10 @@ const NRW = (function () {
   /* What a curve or profile is called in a legend. A data page's curve is
    * its run and its angle ("100001 · 0.45°"), or its segment when its file
    * records no angle, or "combined". A fitted curve is its state and its
-   * angle, or a series slice's time ("tnr · 508 s"); a state's one SLD
-   * profile is the state alone. Anything else keeps its recorded label.
-   * `head` and `kind` say which of these it is, for the legend's title. */
+   * angle, or "combined", or a series slice's time ("tnr · 508 s"); a
+   * state's one SLD profile is the state alone. Anything else keeps its
+   * recorded label. `head` and `kind` say which of these it is, for the
+   * legend's title. */
   function described(item) {
     if (item.run !== undefined) {
       if (item.theta != null) {
@@ -70,6 +71,9 @@ const NRW = (function () {
     if (item.state !== undefined) {
       if (item.time != null) {
         return { head: "state", kind: "time", text: item.state + " · " + item.time.toFixed(0) + " s" };
+      }
+      if (item.combined) {
+        return { head: "state", kind: "combined", text: item.state + " · combined" };
       }
       if (item.theta != null) {
         return { head: "state", kind: "angle", text: item.state + " · " + angleText(item.theta) };

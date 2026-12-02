@@ -25,6 +25,7 @@ from .test_settings_page_browser import (  # noqa: F401 - fixtures
 )
 from .test_web import (  # noqa: F401
     _assess_with_evidence,
+    fit_record_of_a_combined_curve,
     fit_record_reading,
     two_fits,
     write_exports,
@@ -124,18 +125,27 @@ FIT = "20260101-000000Z-0000aaaa"
 
 @contextmanager
 def serving_a_fit(
-    project: Path, rhos: list[float], unreadable: tuple[int, ...] = ()
+    project: Path,
+    rhos: list[float],
+    unreadable: tuple[int, ...] = (),
+    *,
+    combined: bool = False,
 ) -> Iterator[Site]:
-    """A fit of run 218386's three angles, served: the *i*-th model's profile
-    a step up to ``rhos[i - 1]``, and the curve files of the models
-    *unreadable* names not curves at all."""
+    """A fit of run 218386, served: of its three angles, or with *combined*
+    of its combined curve. The *i*-th model's profile is a step up to
+    ``rhos[i - 1]``, and the curve files of the models *unreadable* names are
+    not curves at all."""
     import json
 
     from nr_workbench.provenance.index import FitIndex
     from nr_workbench.web.app import create_app
 
-    directory = fit_record_reading(project, (1, 2, 3), FIT)
-    names = ["ocv1#0", "ocv1#1", "ocv1#2"]
+    directory = (
+        fit_record_of_a_combined_curve(project, FIT)
+        if combined
+        else fit_record_reading(project, (1, 2, 3), FIT)
+    )
+    names = [f"ocv1#{i}" for i in range(len(rhos))]
     (directory / "manifest.json").write_text(
         json.dumps(
             {
@@ -217,6 +227,20 @@ def test_a_profile_keeps_its_curves_colour_when_another_curve_is_unreadable(
     assert len(profiles) == 3
     for name, colour in curves.items():
         assert profiles[name] == colour, name
+
+
+def test_a_fit_of_a_combined_curve_is_named_combined_not_by_one_angle(
+    page: Page, project: Path
+) -> None:
+    with serving_a_fit(project, [4.0], combined=True) as site:
+        open_fit(page, site)
+        named = page.js(
+            "(() => { const d = document.getElementById('plot-fit');"
+            " return [d.data.filter(t => t.showlegend !== false).map(t => t.name),"
+            " d.layout.legend.title.text]; })()"
+        )
+
+    assert named == [["ocv1 · combined"], "state · combined"]
 
 
 def _drag(page: Page, dx: float, *, clicks: int = 1) -> None:

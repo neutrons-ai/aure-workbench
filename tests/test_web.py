@@ -473,19 +473,23 @@ def write_exports(fit_dir: Path, rhos: list[float]) -> None:
 
 
 def measured(*keys: str, times: dict[str, float] | None = None) -> dict:
-    """Measurements by key, ``ocv1#0`` at 0.45 degrees, ``#1`` at 1.2."""
+    """What each model's curve carries, by key, as a fit's spec would say:
+    ``ocv1#0`` at 0.45 degrees, ``#1`` at 1.2."""
     from nr_workbench.spec.resolve import Measurement
+    from nr_workbench.web.project import _measured
 
     angles = (0.45, 1.2, 3.5)
     found = {}
     for key in keys:
         group, _, index = key.rpartition("#")
-        found[key] = Measurement(
-            group,
-            int(index),
-            f"data/{key}.txt",
-            angles[int(index) % 3] if not times else 0.6,
-            time=(times or {}).get(key),
+        found[key] = _measured(
+            Measurement(
+                group,
+                int(index),
+                f"data/{key}.txt",
+                angles[int(index) % 3] if not times else 0.6,
+                time=(times or {}).get(key),
+            )
         )
     return found
 
@@ -627,11 +631,45 @@ def test_measurements_of_a_fit_name_each_models_angle(project: Path) -> None:
 
     found = ProjectData(project)._measurements(directory, names)
 
-    assert {key: round(m.theta, 2) for key, m in found.items()} == {
+    assert {key: round(m["theta"], 2) for key, m in found.items()} == {
         "ocv1#0": 0.45,
         "ocv1#1": 1.2,
         "ocv1#2": 3.5,
     }
+
+
+def fit_record_of_a_combined_curve(
+    project: Path, fit_id: str = "20260101-000000Z-0000cccc"
+) -> Path:
+    """A fit of run 218386's combined curve, stitched from its angles, as
+    `nrw fit run` leaves it: its frozen spec and its one input."""
+    steady = project / "samples" / "Sample1" / "data" / "steady"
+    steady.mkdir(parents=True, exist_ok=True)
+    data = steady / "REFL_218386_combined_data_auto.txt"
+    write_reduced(data)
+    directory = project / "samples" / "Sample1" / "results" / fit_id
+    directory.mkdir(parents=True)
+    (directory / "spec.yaml").write_text(
+        SPEC_OF_218386.replace("segments: auto,", "kind: combined, thetas: [0.6],"),
+        encoding="utf-8",
+    )
+    (directory / "inputs.json").write_text(
+        json.dumps({"inputs": [{"path": data.relative_to(project).as_posix()}]}),
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_measurements_of_a_combined_curve_say_so_rather_than_one_angle(
+    project: Path,
+) -> None:
+    """A combined curve is several angles stitched: the one angle the spec
+    gives it does not name it."""
+    directory = fit_record_of_a_combined_curve(project)
+
+    found = ProjectData(project)._measurements(directory, {1: "ocv1#0"})
+
+    assert found == {"ocv1#0": {"state": "ocv1", "combined": True}}
 
 
 def test_measurements_of_a_fit_whose_run_gained_a_segment_are_not_guessed(
@@ -681,12 +719,13 @@ def test_measurements_of_a_fit_with_a_series_give_each_slice_its_time(
 
     found = ProjectData(project)._measurements(directory, names)
 
-    assert [(found[f"tnr#{i}"].time, found[f"tnr#{i}"].theta) for i in range(3)] == [
+    slices = [found[f"tnr#{i}"] for i in range(3)]
+    assert [(m["time"], m["theta"]) for m in slices] == [
         (0.0, 0.6),
         (240.0, 0.6),
         (480.0, 0.6),
     ]
-    assert found["ocv1#0"].time is None
+    assert "time" not in found["ocv1#0"]
 
 
 # --------------------------------------------------------------------------
