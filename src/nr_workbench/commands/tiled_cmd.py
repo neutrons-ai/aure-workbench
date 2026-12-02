@@ -533,6 +533,7 @@ def run_push(
             )
         place = chosen.address(ipts)
         reduced = reduced_by_run(experiment)
+        pushed_as = identity(client)
         remote = remote_fits = context_plan = None
         planned: list[Any] = []
         planned_fits: list[Any] = []
@@ -560,7 +561,7 @@ def run_push(
                 ipts=ipts,
                 node=path,
                 reduced=reduced,
-                pushed_as=identity(client),
+                pushed_as=pushed_as,
             )
             planned_fits = plan_push(fits, remote_fits, ANALYSIS_TREE)
             if planned_fits or left:
@@ -588,18 +589,20 @@ def run_push(
                 "Write these over Tiled's copy, for everyone on the experiment?",
                 abort=True,
             )
-        if writes_context and context_plan is not None:
-            written = push(
+        if writes_context and context_plan is not None and catalog is not None:
+            _push_context(
+                project,
                 experiment,
                 remote,
                 planned,
+                context_plan,
+                catalog,
                 ipts=ipts,
                 path=path,
                 url=chosen.url,
-                context_plan=context_plan,
+                pushed_as=pushed_as,
+                where=f"{place}/{CONTEXT}",
             )
-            also = " and the experiment's context" if context_plan.writes else ""
-            click.echo(f"Pushed {len(written)} record(s){also}.")
         if writes_fits:
             written = push(
                 experiment,
@@ -620,26 +623,36 @@ def run_push(
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
 
 
-def run_history(*, fit: str, diff: str | None = None, root: str | None = None) -> None:
-    """Say each version of a fit's record on Tiled: who pushed it, when, when
-    Tiled replaced it, and what changed from the version before.
+def run_history(
+    *, record: str, diff: str | None = None, root: str | None = None
+) -> None:
+    """Say each version of a record on Tiled: who pushed it, when, when Tiled
+    replaced it, and what changed from the version before.
 
     Args:
-        fit: A fit id, or its end (the hash) or its start.
-        diff: A carried file whose text differences to print as well.
+        record: A fit id, or its end (the hash) or its start; or a catalog
+            record: ``experiment``, ``samples/<id>`` or ``runs/<run>-<kind>``.
+        diff: For a fit, a carried file whose text differences to print as
+            well; for a catalog record, a field.
         root: Project root.
     """
     from nr_workbench.tiled.analysis import ANALYSIS, FILES
+    from nr_workbench.tiled.context import CONTEXT
     from nr_workbench.tiled.history import (
+        RecordNotOnTiled,
         changed_parts,
+        field_diff,
         file_diff,
+        find_record,
+        is_record,
         pairs,
         signature,
         versions,
     )
     from nr_workbench.tiled.server import TiledSyncError, connect, experiment_node
 
-    if diff is not None and diff not in FILES:
+    catalogued = is_record(record)
+    if diff is not None and not catalogued and diff not in FILES:
         raise click.ClickException(
             f"--diff takes a file a record carries: {', '.join(FILES)}."
         )
@@ -652,11 +665,21 @@ def run_history(*, fit: str, diff: str | None = None, root: str | None = None) -
             raise TiledSyncError(
                 f"{path} is not on {chosen.url}, or not shared with this login."
             )
-        where = f"{chosen.address(ipts)}/{ANALYSIS}"
-        sample, fit_id, node = _fit_on_tiled(experiment, fit, where)
-        found = versions(node)
+        if catalogued:
+            where = f"{chosen.address(ipts)}/{CONTEXT}"
+            try:
+                node, part = find_record(experiment, record, where)
+            except RecordNotOnTiled as exc:
+                raise click.ClickException(str(exc)) from exc
+            found = versions(node, part)
+            title = f"{where}, its {record}" if part else f"{where}/{record}"
+        else:
+            where = f"{chosen.address(ipts)}/{ANALYSIS}"
+            sample, fit_id, node = _fit_on_tiled(experiment, record, where)
+            found = versions(node)
+            title = f"{where}/{sample}/{fit_id}"
 
-    click.echo(f"{where}/{sample}/{fit_id}: {len(found)} version(s), newest first")
+    click.echo(f"{title}: {len(found)} version(s), newest first")
     for version, before in pairs(found):
         click.echo()
         click.echo(
@@ -675,9 +698,10 @@ def run_history(*, fit: str, diff: str | None = None, root: str | None = None) -
             )
     if diff is None:
         return
+    differences = field_diff if catalogued else file_diff
     shown = False
     for version, before in pairs(found):
-        lines = file_diff(before, version, diff) if before is not None else []
+        lines = differences(before, version, diff) if before is not None else []
         if lines:
             click.echo()
             click.echo("".join(lines).rstrip("\n"))
@@ -685,6 +709,51 @@ def run_history(*, fit: str, diff: str | None = None, root: str | None = None) -
     if not shown:
         click.echo()
         click.echo(f"{diff} is the same in every version.")
+
+
+def _push_context(
+    project: Path,
+    experiment: Any,
+    remote: Any,
+    planned: list[Any],
+    context_plan: Any,
+    catalog: Any,
+    *,
+    ipts: str,
+    path: str,
+    url: str,
+    pushed_as: str | None,
+    where: str,
+) -> None:
+    """Write the catalog's records that differ to ``context/``, each signed
+    with who pushed it, and log each one written in the catalog's log."""
+    from datetime import UTC, datetime
+
+    from nr_workbench.experiment.changelog import EXPERIMENT_RECORD, pushed_lines
+    from nr_workbench.experiment.store import ParquetCatalogStore
+    from nr_workbench.provenance.curation import current_user
+    from nr_workbench.tiled.context import push
+
+    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    who = current_user()
+    written = push(
+        experiment,
+        remote,
+        planned,
+        ipts=ipts,
+        path=path,
+        url=url,
+        context_plan=context_plan,
+        signed={"pushed_by": who, "pushed_at": at, "pushed_as": pushed_as},
+    )
+    records = [(item.record.path, int(item.record.fields["rev"])) for item in written]
+    if context_plan.writes:
+        records.append((EXPERIMENT_RECORD, catalog.experiment.rev))
+    ParquetCatalogStore.for_project(project).note(
+        pushed_lines(records, at=at, who=who, pushed_as=pushed_as, where=where)
+    )
+    also = " and the experiment's context" if context_plan.writes else ""
+    click.echo(f"Pushed {len(written)} record(s){also}.")
 
 
 def _fit_on_tiled(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]:
@@ -913,6 +982,7 @@ def _pull_context(
             samples=plan.samples,
             experiment=plan.experiment,
             how=HOW_PULL,
+            origins=plan.origins,
         )
     except RecordConflict as exc:
         raise click.ClickException(

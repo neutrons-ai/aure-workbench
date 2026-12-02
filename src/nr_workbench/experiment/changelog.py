@@ -13,6 +13,14 @@ each record whose revision it moved:
 - ``fields``: each field that changed, its value ``was`` and ``now``; ``null``
   on the side where the record does not exist.
 
+A line a pull writes also says who pushed the values it took from Tiled:
+``pushed_by``, ``pushed_at`` and ``pushed_as``, as Tiled's copy records them.
+
+A push changes no record here, and logs one line for each record it wrote to
+Tiled: ``how`` is ``nrw tiled push``, ``rev`` the revision pushed (``was`` and
+``now`` the same), ``fields`` empty, ``pushed_as`` the identity the push
+authenticated as, and ``where`` the record's address on Tiled.
+
 Values are written whole: the catalog's fields are short text, and the line
 then says what the record held without anything else to read.
 """
@@ -20,7 +28,7 @@ then says what the record held without anything else to read.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +42,7 @@ HOW_PAGE = "Experiment page"
 HOW_ASSIGN = "nrw experiment assign"
 HOW_ADOPT = "sample.md adopted"
 HOW_PULL = "nrw tiled pull"
+HOW_PUSH = "nrw tiled push"
 
 #: The experiment's own context, as a record.
 EXPERIMENT_RECORD = "experiment"
@@ -53,10 +62,20 @@ def sample_record(sample_id: str) -> str:
 
 
 def lines_for(
-    before: Catalog, after: Catalog, *, at: str, who: str, how: str
+    before: Catalog,
+    after: Catalog,
+    *,
+    at: str,
+    who: str,
+    how: str,
+    origins: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """One line per record whose revision differs between *before* and
-    *after*: samples, then runs, then the experiment's context."""
+    *after*: samples, then runs, then the experiment's context.
+
+    *origins* holds, by record name, fields added to that record's line: for
+    a pull, who pushed the values it took from Tiled.
+    """
     from nr_workbench.experiment.store import run_fields, sample_fields
 
     common = {"at": at, "who": who, "how": how}
@@ -84,7 +103,41 @@ def lines_for(
     )
     if line:
         lines.append({**common, **line})
-    return lines
+    found = origins or {}
+    return [{**line, **found.get(line["record"], {})} for line in lines]
+
+
+def pushed_lines(
+    records: Iterable[tuple[str, int]],
+    *,
+    at: str,
+    who: str,
+    pushed_as: str | None,
+    where: str,
+) -> list[dict[str, Any]]:
+    """One line per record a push wrote to Tiled.
+
+    Args:
+        records: Each record's name and the revision pushed.
+        at: When the push wrote them.
+        who: Who pushed: the login.
+        pushed_as: The identity the push authenticated as.
+        where: The address of ``context/`` on Tiled. A run's or a sample's
+            record is under it; the experiment's context is its metadata.
+    """
+    return [
+        {
+            "at": at,
+            "who": who,
+            "how": HOW_PUSH,
+            "record": name,
+            "rev": {"was": rev, "now": rev},
+            "fields": {},
+            "pushed_as": pushed_as,
+            "where": where if name == EXPERIMENT_RECORD else f"{where}/{name}",
+        }
+        for name, rev in records
+    ]
 
 
 def append(directory: Path, lines: list[dict[str, Any]]) -> None:

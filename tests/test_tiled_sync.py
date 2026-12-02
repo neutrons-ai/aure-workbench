@@ -20,8 +20,9 @@ from click.testing import CliRunner
 from nr_workbench import env as env_module
 from nr_workbench.agent.guard import judge
 from nr_workbench.cli import main
+from nr_workbench.provenance.curation import current_user
 from nr_workbench.tiled import server as server_module
-from nr_workbench.tiled.context import header
+from nr_workbench.tiled.context import SIGNED, header
 from nr_workbench.tiled.server import NoServer, TiledSyncError, connect, server
 
 KEY = "K" * 32
@@ -842,13 +843,18 @@ def test_a_push_writes_the_experiments_context_into_contexts_metadata(
     assert shown.exit_code == 0, shown.output
     assert "+ the experiment's context: summary, notes" in shown.output
     assert "Pushed 3 record(s) and the experiment's context." in shown.output
-    assert ready["context"].metadata == {
+    metadata = ready["context"].metadata
+    signed = {name: metadata["experiment"].pop(name) for name in SIGNED}
+    assert metadata == {
         **header("IPTS-00001", "projects/isaac/IPTS-00001", server(project).url),
         "experiment": {
             "summary": "Does Li plate on Cu?",
             "notes": "",
         },
     }
+    assert signed["pushed_by"] == current_user()
+    assert signed["pushed_as"] == "someone@ornl.gov (globus)"
+    assert signed["pushed_at"].endswith("Z")
 
 
 def test_a_push_that_changes_no_context_leaves_the_context_in_place(
@@ -858,6 +864,7 @@ def test_a_push_that_changes_no_context_leaves_the_context_in_place(
     experiment's own context there is not the header's to touch."""
     described(project, summary="Does Li plate on Cu?")
     pushed(project)
+    first = dict(ready["context"].metadata["experiment"])
     from nr_workbench.experiment.model import RunChange, RunKey
     from nr_workbench.experiment.store import ParquetCatalogStore
 
@@ -868,10 +875,7 @@ def test_a_push_that_changes_no_context_leaves_the_context_in_place(
     shown = pushed(project)
 
     assert shown.exit_code == 0, shown.output
-    assert ready["context"].metadata["experiment"] == {
-        "summary": "Does Li plate on Cu?",
-        "notes": "",
-    }
+    assert ready["context"].metadata["experiment"] == first, "and who pushed it"
     status = json.loads(nrw("status", "--root", str(project), "--json").output)
     assert status["experiment_context"]["state"] == "same"
 
@@ -894,7 +898,11 @@ def test_a_changed_context_replaces_tileds_and_keeps_others_keys(
     assert "~ the experiment's context: summary" in shown.output
     assert tiled.root.log[-1] == ("replace", "context")
     assert context.metadata["beamline"] == "BL-4B"
-    assert context.metadata["experiment"] == {
+    assert {
+        name: value
+        for name, value in context.metadata["experiment"].items()
+        if name not in SIGNED
+    } == {
         "summary": "Second.",
         "notes": "",
         "proposal": "IPTS-00001 abstract",

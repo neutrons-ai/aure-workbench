@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from nr_workbench.experiment import changelog
 from nr_workbench.experiment.model import (
     EXPERIMENT_FIELDS,
     RUN_FIELDS,
@@ -39,7 +40,14 @@ from nr_workbench.experiment.model import (
     apply_changes,
 )
 from nr_workbench.project.layout import ProjectLayout
-from nr_workbench.tiled.context import EXPERIMENT, RUNS, SAMPLES, Remote, run_key
+from nr_workbench.tiled.context import (
+    EXPERIMENT,
+    RUNS,
+    SAMPLES,
+    SIGNED,
+    Remote,
+    run_key,
+)
 
 #: How the experiment's own context is named in a pull's list.
 EXPERIMENT_LABEL = "the experiment's context"
@@ -79,6 +87,9 @@ class ContextPull:
         experiment: The edit to the experiment's context, if any.
         only_here: The records the catalog holds and Tiled does not: left.
         refused: What the catalog's rules refuse, by record, and why.
+        origins: Who pushed Tiled's copy of each record edited, by its name in
+            the catalog's log (:mod:`nr_workbench.experiment.changelog`), as
+            that copy says: its fields of :data:`~nr_workbench.tiled.context.SIGNED`.
     """
 
     records: list[Pulled] = field(default_factory=list)
@@ -87,6 +98,7 @@ class ContextPull:
     experiment: ExperimentChange | None = None
     only_here: list[str] = field(default_factory=list)
     refused: list[tuple[str, str]] = field(default_factory=list)
+    origins: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def writes(self) -> bool:
@@ -137,6 +149,12 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
             plan.refused.append((path, str(exc)))
             continue
         (plan.samples if container == SAMPLES else plan.runs).append(change)
+        name = (
+            changelog.sample_record(change.sample_id)
+            if container == SAMPLES
+            else changelog.run_record(change.key)
+        )
+        plan.origins[name] = _signed(there)
         action = "create" if local is None else "replace"
         plan.records.append(Pulled(action, path, () if local is None else changed))
 
@@ -158,6 +176,7 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
                 plan.refused.append((EXPERIMENT_LABEL, str(exc)))
             else:
                 plan.experiment = edit
+                plan.origins[changelog.EXPERIMENT_RECORD] = _signed(there)
                 action = "replace" if catalog.experiment.rev else "create"
                 plan.records.append(Pulled(action, EXPERIMENT_LABEL, changed))
         else:
@@ -185,6 +204,11 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
 def _samples_first(item: tuple[tuple[str, str], Any]) -> tuple[int, str]:
     (container, key), _ = item
     return (0 if container == SAMPLES else 1, key)
+
+
+def _signed(there: Mapping[str, Any]) -> dict[str, Any]:
+    """Who pushed Tiled's copy, and when, as far as it says."""
+    return {name: there[name] for name in SIGNED if there.get(name) is not None}
 
 
 def _fields(there: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:

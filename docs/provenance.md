@@ -39,7 +39,10 @@ machine, since it reads Tiled with your login.
 **The catalog's changes are logged too.** Each save of the runs, samples or
 experiment context appends a line per record it changed to
 `experiment/changes.jsonl`: who, when, how, and each field before and after.
-See [experiment.md](experiment.md), "Where it is stored".
+A push signs each record it writes on Tiled with who pushed it, and logs it;
+a pull logs who pushed the values it took. `nrw tiled history samples/S1`
+lists a catalog record's versions on Tiled. See
+[experiment.md](experiment.md), "Where it is stored".
 
 Re-running an identical fit is recorded as a replicate of the first, and a
 result whose data has changed underneath it is reported as `STALE` everywhere

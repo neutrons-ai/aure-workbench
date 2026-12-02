@@ -1,10 +1,16 @@
-"""A fit's record on Tiled, version by version.
+"""A record on Tiled, version by version: a fit's, or a catalog record's.
 
-Each push that changes a fit's record replaces its metadata, and Tiled keeps
-the metadata it replaced as a numbered revision, with the time it was
-replaced. Every version carries the record's own ``pushed_by``, ``pushed_as``
-and ``pushed_at``, so the versions say who pushed what, and when. This reads
-them; it writes nothing.
+Each push that changes a record replaces its metadata, and Tiled keeps the
+metadata it replaced as a numbered revision, with the time it was replaced.
+Every version carries the record's own ``pushed_by``, ``pushed_as`` and
+``pushed_at``, so the versions say who pushed what, and when. This reads them;
+it writes nothing.
+
+A catalog record is named as the catalog's log names it: ``experiment``,
+``samples/<id>`` or ``runs/<run>-<kind>``. A run's or a sample's is a node in
+``context/``. The experiment's context is kept in ``context/``'s own metadata,
+beside the header a push writes there, so its versions are those of
+``context/`` in which it differs from the version before.
 
 Tiled's client pages a slice of revisions wrongly past its first page, so the
 revisions are read one by one.
@@ -14,22 +20,71 @@ from __future__ import annotations
 
 import difflib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
+from nr_workbench.experiment.changelog import EXPERIMENT_RECORD
 from nr_workbench.tiled.analysis import ANALYSIS_TREE, FILES
 
 #: Record fields that say who pushed a version, not what it holds.
 SIGNATURE = ANALYSIS_TREE.ignore
 
-#: Record fields that are not parts of the fit: who pushed it, and the log of
-#: changes to its files, which changes whenever a file does.
-NOT_PARTS = (*SIGNATURE, "changes")
+#: Record fields that are not parts of the record: who pushed it; a fit's log
+#: of changes to its files, which changes whenever a file does; and a catalog
+#: record's revision and the time of its last edit, this project's own count.
+NOT_PARTS = (*SIGNATURE, "changes", "rev", "updated_at")
 
 
 class FitNotOnTiled(LookupError):
     """No fit on Tiled has the id asked for, or several do."""
+
+
+class RecordNotOnTiled(LookupError):
+    """No catalog record on Tiled has the name asked for."""
+
+
+def is_record(name: str) -> bool:
+    """Whether *name* names a catalog record rather than a fit."""
+    from nr_workbench.tiled.context import RUNS, SAMPLES
+
+    return name == EXPERIMENT_RECORD or name.startswith((f"{RUNS}/", f"{SAMPLES}/"))
+
+
+def find_record(experiment: Any, name: str, where: str) -> tuple[Any, str | None]:
+    """The node that holds catalog record *name*, and the key of its metadata
+    the record is under: ``None`` when the metadata is the record.
+
+    Args:
+        experiment: The experiment's node.
+        name: ``experiment``, ``samples/<id>`` or ``runs/<run>-<kind>``.
+        where: The ``context/`` node's address, for the refusal.
+
+    Raises:
+        RecordNotOnTiled: *name* is not such a name, or Tiled holds no such
+            record.
+    """
+    from nr_workbench.tiled.context import CONTEXT, EXPERIMENT, RUNS, SAMPLES
+
+    container, _, key = name.partition("/")
+    if name != EXPERIMENT_RECORD and (
+        container not in (RUNS, SAMPLES) or not key or "/" in key
+    ):
+        raise RecordNotOnTiled(
+            f"{name} names no catalog record: name one as experiment, "
+            "samples/<id> or runs/<run>-<kind>."
+        )
+    try:
+        context = experiment[CONTEXT]
+        if name == EXPERIMENT_RECORD:
+            if not isinstance(dict(context.metadata).get(EXPERIMENT), Mapping):
+                raise KeyError(name)
+            return context, EXPERIMENT
+        return context[container][key], None
+    except KeyError:
+        raise RecordNotOnTiled(
+            f"No {name} in {where}: it has not been pushed from this experiment."
+        ) from None
 
 
 def find_fit(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]:
@@ -84,11 +139,13 @@ class Version:
     current: bool = False
 
 
-def versions(node: Any) -> list[Version]:
+def versions(node: Any, part: str | None = None) -> list[Version]:
     """Every version of the record at *node*, oldest first, ending with now.
 
     Args:
-        node: A fit's node in ``analysis/``.
+        node: A fit's node in ``analysis/``, or a catalog record's.
+        part: The key of *node*'s metadata the record is under, from
+            :func:`find_record`; ``None`` when the metadata is the record.
     """
     revisions = node.metadata_revisions
     found = []
@@ -105,7 +162,25 @@ def versions(node: Any) -> list[Version]:
     found.sort(key=lambda version: version.number)
     last = found[-1].number if found else 0
     found.append(Version(number=last + 1, record=dict(node.metadata), current=True))
-    return found
+    return found if part is None else _of_part(found, part)
+
+
+def _of_part(found: list[Version], part: str) -> list[Version]:
+    """The versions of the record under *part*: those in which it differs from
+    the version before, each standing until the last of its run is replaced.
+    A version without it, from before it was first written, is left out."""
+    kept: list[Version] = []
+    for version in found:
+        record = version.record.get(part)
+        if not isinstance(record, Mapping):
+            continue
+        if kept and kept[-1].record == record:
+            kept[-1] = replace(
+                kept[-1], replaced_at=version.replaced_at, current=version.current
+            )
+            continue
+        kept.append(replace(version, record=dict(record)))
+    return kept
 
 
 def changed_parts(older: Mapping[str, Any], newer: Mapping[str, Any]) -> list[str]:
@@ -150,6 +225,19 @@ def file_diff(older: Version, newer: Version, name: str) -> list[str]:
     )
 
 
+def field_diff(older: Version, newer: Version, name: str) -> list[str]:
+    """One field's text differences between two versions of a catalog
+    record, as a unified diff; empty when it is the same in both."""
+    return list(
+        difflib.unified_diff(
+            _value(older.record.get(name)).splitlines(keepends=True),
+            _value(newer.record.get(name)).splitlines(keepends=True),
+            fromfile=f"{name}, version {older.number}",
+            tofile=f"{name}, version {newer.number}",
+        )
+    )
+
+
 def signature(record: Mapping[str, Any]) -> str:
     """Who pushed a version and when, as a person reads it."""
     who = record.get("pushed_by") or "someone not recorded"
@@ -177,6 +265,13 @@ def _text(carried: Any) -> str:
     if isinstance(carried, Mapping):
         return str(carried.get("text") or "")
     return "" if carried is None else str(carried)
+
+
+def _value(value: Any) -> str:
+    """A field's value as text, ending with a line end, so that a diff of two
+    values without one reads as two lines."""
+    text = "" if value is None else str(value)
+    return text if not text or text.endswith("\n") else text + "\n"
 
 
 def _stamp(value: Any) -> str | None:

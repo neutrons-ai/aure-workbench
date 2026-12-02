@@ -36,6 +36,7 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     FakeNode,
     FakeTiled,
     catalogued,
+    described,
     project_env,
     tiled,
 )
@@ -245,3 +246,94 @@ def test_a_pull_logs_tileds_records_as_the_pull(
     ]
     assert {line["how"] for line in lines} == {"nrw tiled pull"}
     assert lines[1]["fields"]["condition"] == {"was": None, "now": "OCV"}
+
+
+# --------------------------------------------------------------------------
+# Pushes and pulls
+# --------------------------------------------------------------------------
+
+#: Who the fake server takes the login to be.
+AS = "someone@ornl.gov (globus)"
+
+
+def pushes(directory: Path) -> list[dict[str, Any]]:
+    return [line for line in logged(directory) if line["how"] == changelog.HOW_PUSH]
+
+
+def test_a_push_signs_each_record_it_writes_and_leaves_the_rest_as_signed(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
+) -> None:
+    catalogued(project)
+    described(project, summary="Does Li plate on Cu?")
+    assert pushed(project).exit_code == 0
+    monkeypatch.setattr(curation, "current_user", lambda: "bob")
+    save(
+        ParquetCatalogStore.for_project(project),
+        runs=[RunChange(RunKey(234280), 1, {"note": "drifted"})],
+    )
+    assert pushed(project).exit_code == 0
+
+    sample = experiment["context/samples/S1"].metadata
+    run = experiment["context/runs/234280-steady"].metadata
+    context = experiment["context"].metadata["experiment"]
+
+    assert (sample["pushed_by"], sample["pushed_as"]) == ("alice", AS)
+    assert (run["pushed_by"], run["pushed_as"]) == ("bob", AS)
+    assert context["pushed_by"] == "alice"
+    assert run["pushed_at"] >= sample["pushed_at"]
+
+
+def test_a_push_logs_each_record_it_wrote_and_none_it_left(
+    project: Path, tiled: FakeTiled, experiment: FakeNode
+) -> None:
+    catalogued(project)
+    described(project, summary="Does Li plate on Cu?")
+    pushed(project)
+    pushed(project)
+    save(
+        ParquetCatalogStore.for_project(project),
+        runs=[RunChange(RunKey(234280), 1, {"note": "drifted"})],
+    )
+    pushed(project)
+
+    lines = pushes(project / "experiment")
+
+    assert [line["record"] for line in lines] == [
+        "samples/S1",
+        "runs/234277-steady",
+        "runs/234280-steady",
+        "experiment",
+        "runs/234280-steady",
+    ]
+    first, last = lines[0], lines[-1]
+    assert (first["who"], first["pushed_as"], first["fields"]) == ("alice", AS, {})
+    assert first["where"].endswith("/context/samples/S1")
+    assert lines[3]["where"].endswith("/context")
+    assert first["rev"] == {"was": 1, "now": 1} and last["rev"] == {"was": 2, "now": 2}
+    assert last["at"] == experiment["context/runs/234280-steady"].metadata["pushed_at"]
+
+
+def test_a_pull_says_who_pushed_the_values_it_took(
+    project: Path, colleague: Path, tiled: FakeTiled, experiment: FakeNode
+) -> None:
+    catalogued(project)
+    described(project, summary="Does Li plate on Cu?")
+    pushed(project)
+
+    pulled(colleague, "--context")
+
+    lines = [
+        line
+        for line in logged(colleague / "experiment")
+        if line["how"] == changelog.HOW_PULL
+    ]
+    signed = experiment["context/samples/S1"].metadata
+    assert [line["record"] for line in lines] == [
+        "samples/S1",
+        "runs/234277-steady",
+        "runs/234280-steady",
+        "experiment",
+    ]
+    assert {
+        (line["pushed_by"], line["pushed_at"], line["pushed_as"]) for line in lines
+    } == {("alice", signed["pushed_at"], AS)}
