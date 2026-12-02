@@ -283,6 +283,18 @@ writes says who wrote it: `pushed_by` (the login), `pushed_at`, and
 `pushed_as`, the identity the push authenticated as; for the experiment's
 context they are inside `context/`'s `experiment`.
 
+**What each side last agreed.** Each push and each `pull --context` keeps,
+for every record the two sides then hold alike, its fields as both have them:
+this checkout's *base*, in `.nrw/cache/tiled-base.json`, for this experiment
+on this server. Against it, a record is *the same* on both sides, *yours*
+(changed here since), *theirs* (changed on Tiled since), changed on *both*
+in different fields, which merge, or a *conflict*: one field changed on both
+sides to different values, for a person to choose. A record with no base yet
+that the two sides hold differently is a conflict too. A record both last
+held that is gone from one side since is *deleted* here or *gone* from Tiled,
+and neither a push nor a pull brings it back unasked. A value the catalog's
+rules tidied as a pull took it (spaces trimmed, say) is not noted as agreed.
+
 **Nothing untagged.** Whatever a push makes takes its parent's access tags,
 and a parent with none is refused: under Tiled's tag policy, a node made
 without them is its maker's alone, invisible to everyone else on the

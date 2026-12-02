@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -580,6 +580,8 @@ def run_push(
                 held.append("these fits")
             if held:
                 click.echo(f"Tiled already holds {' and '.join(held)}.")
+            if not dry_run and remote is not None and catalog is not None:
+                _agreed(project, f"{place}/{CONTEXT}", catalog, remote)
             return
         if dry_run:
             click.echo("Nothing written (--dry-run).")
@@ -603,6 +605,10 @@ def run_push(
                 pushed_as=pushed_as,
                 where=f"{place}/{CONTEXT}",
             )
+        elif remote is not None and catalog is not None:
+            # Only fits to write: the catalog's records were compared all the
+            # same.
+            _agreed(project, f"{place}/{CONTEXT}", catalog, remote)
         if writes_fits:
             written = push(
                 experiment,
@@ -711,6 +717,32 @@ def run_history(
         click.echo(f"{diff} is the same in every version.")
 
 
+def _agreed(project: Path, where: str, catalog: Any, remote: Any) -> None:
+    """Keep as the base each record the two sides hold alike
+    (:mod:`nr_workbench.tiled.sync`)."""
+    from nr_workbench.tiled.sync import agreed, held, states
+
+    _keep_base(
+        project, where, agreed(states(catalog, remote, {})), held(catalog, remote)
+    )
+
+
+def _keep_base(
+    project: Path, where: str, agreed: Mapping[str, Any], held: set[str]
+) -> None:
+    """Keep the base, saying so when it cannot be kept: what was pushed or
+    pulled is done, and the next push or pull keeps it."""
+    from nr_workbench.tiled.sync import SyncBase
+
+    try:
+        SyncBase(project, where).record(agreed, held)
+    except OSError as exc:
+        click.echo(
+            f"What this project and Tiled now hold alike could not be noted ({exc}); "
+            "the next push or pull notes it."
+        )
+
+
 def _push_context(
     project: Path,
     experiment: Any,
@@ -752,6 +784,10 @@ def _push_context(
     ParquetCatalogStore.for_project(project).note(
         pushed_lines(records, at=at, who=who, pushed_as=pushed_as, where=where)
     )
+    # Every record here is now on Tiled as it is here.
+    from nr_workbench.tiled.sync import held, here_fields
+
+    _keep_base(project, where, here_fields(catalog), held(catalog, remote))
     also = " and the experiment's context" if context_plan.writes else ""
     click.echo(f"Pushed {len(written)} record(s){also}.")
 
@@ -967,6 +1003,8 @@ def _pull_context(
         )
     if not plan.writes:
         click.echo("The catalog already holds what Tiled does.")
+        if not dry_run:
+            _agreed(project, f"{place}/{CONTEXT}", _catalog(project), remote)
         return
     if dry_run:
         click.echo("Nothing written (--dry-run).")
@@ -977,7 +1015,7 @@ def _pull_context(
             abort=True,
         )
     try:
-        ParquetCatalogStore.for_project(project).update(
+        stored = ParquetCatalogStore.for_project(project).update(
             runs=plan.runs,
             samples=plan.samples,
             experiment=plan.experiment,
@@ -992,6 +1030,9 @@ def _pull_context(
         raise click.ClickException(
             f"Nothing was written: the catalog's rules refuse what Tiled holds: {exc}"
         ) from exc
+    # Each record Tiled holds is now here as the catalog stored it: alike,
+    # unless the catalog's rules tidied what Tiled held.
+    _agreed(project, f"{place}/{CONTEXT}", stored, remote)
     click.echo(f"Pulled {len(changes)} record(s) into the catalog.")
 
 
