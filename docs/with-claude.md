@@ -100,6 +100,15 @@ model your system, a mistake to avoid), ask:
 
 From then on, Claude uses it in this project.
 
+**Bring in what you learned elsewhere.** If you already worked out how to fit
+your system in another folder or project, with Claude or on your own, tell
+Claude where it is:
+
+> Let's transfer the knowledge we got in ~/Documents/old-fits into skills here.
+
+Claude reads that folder (allow it when it asks), and writes what it finds
+worth keeping as skills in this project.
+
 **To share it with everyone who uses nrw**, open a new issue at
 <https://github.com/neutrons-ai/aure-workbench/issues/new>, say what the
 skill is for, and attach or paste its `SKILL.md`. We add it to the skills

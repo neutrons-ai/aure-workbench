@@ -20,15 +20,21 @@ metadata:
 
 ## Overview
 
-Every reduced steady-state REF_L file records how it was made, in one JSON
-object on a `# Meta:` line. Incident angle, direct-beam run, resolution,
-scaling factor, timestamp — all of it, exactly, already on disk.
+Every reduced steady-state REF_L file records how it was made: incident angle,
+direct beam, scaling, the reduction's settings — exactly, already on disk.
 
 So the incident angle is not something to infer from a filename, assume from
 the usual settings, or ask a model to guess. It is a field. **Read it.**
 
-The one that bites: **angles are stored in radians**. `"theta": 0.00785` is
-0.45°.
+Two forms are in use, and they differ where it hurts:
+
+| | `*_partial.txt` | `*_autoreduction.dat` (`new_reduction`) |
+|---|---|---|
+| Header | one JSON object on `# Meta:`, for this segment | `# Key = value` lines, for the whole run |
+| Angle | `theta`, **radians** | `Angles.THS`, **degrees**, signed |
+| `dQ` column | `[FWHM]` | `(sigma)` |
+| Direct beam | `norm_run`, a run number | `DB`, a file name per segment |
+| Start time | yes | no |
 
 ## When to Use
 
@@ -36,11 +42,12 @@ The one that bites: **angles are stored in radians**. `"theta": 0.00785` is
 - Writing or checking a model spec's `thetas:`.
 - Finding out which direct beam normalised a segment.
 - Investigating why two angle segments disagree about the same sample.
+- Reading a `*_autoreduction.dat` file from the `new_reduction` folder.
 - Meeting a file whose header you do not recognise.
 
 ## Process
 
-### 1. The header, in full
+### 1. The `# Meta:` header, in full (`*_partial.txt`)
 
 ```
 # Experiment IPTS-34347 Run 218386
@@ -103,7 +110,55 @@ record what it decided. An *unrecognised* label raises `HeaderError` rather than
 falling back, because a silent 2.355 is the failure mode this skill exists to
 prevent.
 
-### 2. Read it
+### 2. The `new_reduction` header (`*_autoreduction.dat`)
+
+The newer reduction writes `# Key = value` (or `# Key: value`) lines. This one
+is from run 234277, `REFL_234277_3_234279_autoreduction.dat`:
+
+```
+# NR_runs = [None, None, 234279]
+# Run Title: {"title": ["S1_air-234277-1.", "S1_air-234277-2.", "S1_air-234277-2.", "S1_air-234277-3."]}
+# DB = ['A1_Si.txt', 'A2_Si.txt', 'A3_Si.txt']
+# Normalize = False
+# Scaling factors = {"scale_factor": [1.0, 1.0, 1.0]}
+# Lambda Range = 2.65Å to 9.45Å
+# Angles: {"THS": [-0.45, -1.251, -1.251, -3.5], "THI": [-0.0, -0.0, -0.0, -0.0], "ThCen": [-0.45, -1.251, -1.251, -3.5]}
+# Config: {"experiment_id": "IPTS-37740", "RBnum": [null, null, 234279], "Normalize": false, "ThetaShift": [0, 0, 0], "qmin": 0.001, "qmax": 0.5, "dqbin": 0.015, "LambdaMinUse": 2.65, "LambdaMaxUse": 9.45}
+# columns = Q, R, dR, dQ (sigma)
+```
+
+| Field | Meaning |
+|---|---|
+| `Angles.THS` | Sample angle, **degrees**, signed: negative in back-reflection. The probe wants its magnitude. `ThCen` repeats it |
+| `Run Title.title` | One title per acquisition, each ending `-<segment>.` |
+| `DB` | The direct-beam file each segment was divided by, one per segment |
+| `Scaling factors.scale_factor` | The constant each segment was multiplied by |
+| `Config.ThetaShift` | Any angle offset the reduction applied, one per segment |
+| `Config.experiment_id` | The IPTS |
+| `Config.LambdaMinUse` / `LambdaMaxUse` | The wavelength band used |
+| `columns = … dQ (sigma)` | The `dQ` convention: **sigma** here, not FWHM |
+
+Four traps, each of which gives a clean fit to a wrong answer:
+
+- **This header describes the whole run, not the file.** It is identical in
+  every segment's file, so it cannot say which segment it belongs to. The
+  segment is in the filename: `REFL_<run>_<segment>_<subrun>_autoreduction.dat`.
+- **`Angles` and `Run Title` are per acquisition, not per segment, and a
+  reprocess appends to them.** Run 234277 has four entries for three segments.
+  Taking segment 3's angle by position, `THS[2]`, gives 1.251° instead of 3.5°:
+  a factor of 2.8 in Q. Find the segment's entries by the `-<segment>.` at the
+  end of each title, and use the **last** one: the earlier ones are passes the
+  reprocess superseded. `DB`, `scale_factor` and `ThetaShift` have one entry
+  per segment and are indexed by segment.
+- **Two notations are mixed, line by line.** `Config` is JSON (`null`,
+  `false`); `DB` and `NR_runs` are Python (`None`, single quotes); `Lambda Range`
+  is neither. A parser that tries only one gets the angle right and silently
+  loses everything under `Config`.
+- **`qmin`, `qmax` and `dqbin` under `Config` are what the reduction was asked
+  for, not what it produced.** Run 234277 has `qmax` 0.5 against data reaching
+  0.278. Read the Q range and the resolution from the data columns.
+
+### 3. Read it
 
 ```python
 from nr_workbench.instrument.header import read_header
@@ -112,11 +167,23 @@ h = read_header("samples/S1/data/steady/REFL_218386_1_218386_partial.txt")
 h.theta  # 0.45 -- degrees, converted from the radians on disk
 h.norm_run  # 218274
 h.scaling_factor  # 4.0
-h.source  # "meta", "table", or "none"
+h.source  # "meta", "table", "autoreduction", or "none"
+```
+
+The same call reads the `new_reduction` form, segment by segment:
+
+```python
+h = read_header("samples/S1/data/steady/REFL_234277_3_234279_autoreduction.dat")
+h.theta  # 3.5 -- the last THS entry titled "-3.", as a magnitude
+h.norm_source  # "A3_Si.txt" -- a direct-beam file; h.norm_run is None
+h.dq_is_fwhm  # False -- the header says sigma
+h.source  # "autoreduction"
 ```
 
 Always check `source`. `none` means the file had no header and every field is
-`None` — that is information, not a failure.
+`None` — that is information, not a failure. When two reduction passes
+recorded different angles for one segment, `h.warnings` says so, and the most
+recent is used.
 
 By hand, it is three lines:
 
@@ -131,7 +198,7 @@ for line in open(path):
         break
 ```
 
-### 3. Know which files have no header
+### 4. Know which files have no header
 
 **Time-resolved slices carry none at all.** No `# Meta:`, no table, nothing.
 Neither the `*_eis_reduction.json` sidecar nor the tNR template XML records an
@@ -151,7 +218,7 @@ theta, source = theta_for_run(sample / "data/steady", run=218389)
 For run 218389 the measured angle is **0.5997°**, not the 0.6 anyone would have
 assumed. Small, but it feeds `dT = dq/q · tan(θ)` and costs nothing to get right.
 
-### 4. Use `norm_run` when segments disagree
+### 5. Use `norm_run` when segments disagree
 
 `nrw data overlap` reports run 218386's 3.5° segment 27.6% away from the 1.2°
 segment. The headers say why it is worth looking there:
@@ -166,7 +233,7 @@ Different angles legitimately use different direct beams, so this is where to
 look first, not a diagnosis. The `scaling_factors.a` values (4.0, 16.0, 196.0)
 are the reduction's own normalisation and are worth reading alongside.
 
-### 5. When you meet a header you do not recognise
+### 6. When you meet a header you do not recognise
 
 Parse what you know and **fail loudly** on what you do not. Do not guess an
 angle, and do not ask a model to read one out of prose.
@@ -195,8 +262,14 @@ it was 0.5997 until you read it, and the next run may not be.
 A parser is exact, offline, deterministic and testable; a model call is none of
 those and can return a plausible number that silently corrupts the resolution.
 
-**"theta is in degrees, everything else is."** It is in radians. 0.00785 is not
-a small angle in degrees, it is 0.45°.
+**"theta is in degrees, everything else is."** In `# Meta:` it is in radians:
+0.00785 is not a small angle in degrees, it is 0.45°. In the `new_reduction`
+header, `THS` *is* in degrees. Know which form the file is in before reading
+the number.
+
+**"Segment 3's angle is the third entry of `Angles.THS`."** Only until the run
+is reprocessed. The arrays grow with every pass; the titles say which entry is
+which segment.
 
 **"The file has no header, so I'll use the default."** Check `data/steady` for
 the same run number first — for a tNR series the header is there.
@@ -212,6 +285,9 @@ file states it. Read the file.
 - A spec whose `thetas:` are round numbers when the files record otherwise.
 - An angle taken from a filename or a sequence number.
 - `theta` used without a radians-to-degrees conversion — a 0.0079 in a spec.
+- A `new_reduction` angle taken by position in `Angles.THS`, or used with its
+  minus sign.
+- `qmin`/`qmax` from `Config` reported as the Q range a run measured.
 - A resolution computed from an assumed angle.
 - Segments disagreeing in `nrw data overlap` with nobody having looked at
   `norm_run`.
@@ -247,3 +323,6 @@ Four checks:
    that were not converted.
 3. **A series' angle came from the summed dataset**, not from a default. Check
    `data/steady` holds a file with the series' run number.
+4. **A `new_reduction` segment's angle matches its title.** In the file's
+   `Run Title`, the last entry ending `-<segment>.` sits at the same position as
+   the `THS` value used, and the value is positive in the spec.
