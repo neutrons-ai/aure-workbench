@@ -11,6 +11,7 @@ Skipped where there is no Chrome, as the other browser tests are.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -121,9 +122,13 @@ def test_the_legend_names_each_curve_by_its_run_and_angle(
 FIT = "20260101-000000Z-0000aaaa"
 
 
-@pytest.fixture
-def fit_site(project: Path) -> Iterator[Site]:
-    """A fit of run 218386's three angles, whose exported profiles are one."""
+@contextmanager
+def serving_a_fit(
+    project: Path, rhos: list[float], unreadable: tuple[int, ...] = ()
+) -> Iterator[Site]:
+    """A fit of run 218386's three angles, served: the *i*-th model's profile
+    a step up to ``rhos[i - 1]``, and the curve files of the models
+    *unreadable* names not curves at all."""
     import json
 
     from nr_workbench.provenance.index import FitIndex
@@ -145,7 +150,9 @@ def fit_site(project: Path) -> Iterator[Site]:
         ),
         encoding="utf-8",
     )
-    write_exports(directory / "fit", [4.0, 4.0, 4.0])
+    write_exports(directory / "fit", rhos)
+    for index in unreadable:
+        (directory / "fit" / f"m-{index}-refl.dat").write_text("not a curve\n")
     FitIndex(project / ".nrw" / "index.jsonl").append(
         {"fit_id": FIT, "sample": "Sample1", "model": "m", "status": "ok"}
     )
@@ -153,15 +160,26 @@ def fit_site(project: Path) -> Iterator[Site]:
         yield served
 
 
-def test_a_fits_legends_name_each_angle_and_draw_the_states_profile_once(
-    page: Page, fit_site: Site
-) -> None:
-    page.send("Page.navigate", url=f"{fit_site.url}/f/{FIT}")
+@pytest.fixture
+def fit_site(project: Path) -> Iterator[Site]:
+    """A fit of run 218386's three angles, whose exported profiles are one."""
+    with serving_a_fit(project, [4.0, 4.0, 4.0]) as served:
+        yield served
+
+
+def open_fit(page: Page, site: Site) -> None:
+    page.send("Page.navigate", url=f"{site.url}/f/{FIT}")
     page.wait_for(
         "document.readyState === 'complete' && "
         "(document.getElementById('plot-sld') || {}).data !== undefined",
         what="the plots",
     )
+
+
+def test_a_fits_legends_name_each_angle_and_draw_the_states_profile_once(
+    page: Page, fit_site: Site
+) -> None:
+    open_fit(page, fit_site)
 
     in_legend = page.js(
         "document.getElementById('plot-fit').data"
@@ -176,6 +194,29 @@ def test_a_fits_legends_name_each_angle_and_draw_the_states_profile_once(
         "document.getElementById(id).layout.legend.title.text)"
     )
     assert titles == ["state · angle", "state"]
+
+
+def test_a_profile_keeps_its_curves_colour_when_another_curve_is_unreadable(
+    page: Page, project: Path
+) -> None:
+    """Model 1's curve file cannot be read, so the reflectivity panel shows
+    two curves and the SLD panel three profiles: each profile is still
+    drawn in the colour of its own curve."""
+    with serving_a_fit(project, [4.0, 4.1, 4.2], unreadable=(1,)) as site:
+        open_fit(page, site)
+        curves = page.js(
+            "Object.fromEntries(document.getElementById('plot-fit').data"
+            ".filter(t => t.showlegend !== false).map(t => [t.name, t.marker.color]))"
+        )
+        profiles = page.js(
+            "Object.fromEntries(document.getElementById('plot-sld').data"
+            ".map(t => [t.name, t.line.color]))"
+        )
+
+    assert sorted(curves) == ["ocv1 · 1.20°", "ocv1 · 3.50°"]
+    assert len(profiles) == 3
+    for name, colour in curves.items():
+        assert profiles[name] == colour, name
 
 
 def _drag(page: Page, dx: float, *, clicks: int = 1) -> None:

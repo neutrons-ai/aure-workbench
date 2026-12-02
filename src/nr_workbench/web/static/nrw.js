@@ -493,6 +493,13 @@ const NRW = (function () {
   /* Fit detail                                                          */
   /* ------------------------------------------------------------------ */
 
+  /* A fitted model's colour, by its export number rather than its place in
+   * the list: its curve and its SLD profile keep the same colour when
+   * another model's export could not be read and is missing from one. */
+  function modelColour(item, i) {
+    return colourFor(item.index !== undefined ? item.index - 1 : i);
+  }
+
   /* Data and model for each fitted curve -- one per angle file or series
    * slice -- with a normalised-residual strip below. The residual is what
    * shows a systematic misfit that a log-R plot hides. */
@@ -502,7 +509,7 @@ const NRW = (function () {
     const dataTraces = [];
     const residualTraces = [];
     curves.forEach(function (curve, i) {
-      const colour = colourFor(i);
+      const colour = modelColour(curve, i);
       const name = curveName(curve);
       dataTraces.push({
         x: curve.q,
@@ -611,14 +618,13 @@ const NRW = (function () {
      * colour of its first curve in the reflectivity panel. */
     const traces = profiles.map(function (profile, i) {
       const name = curveName(profile);
-      const position = profile.index !== undefined ? profile.index - 1 : i;
       return {
         x: shifted(profile),
         y: profile.rho,
         mode: "lines",
         type: "scattergl",
         name: name,
-        line: { color: colourFor(position), width: 1.4 },
+        line: { color: modelColour(profile, i), width: 1.4 },
         hovertemplate: name + "<br>z=%{x:.1f} Å<br>ρ=%{y:.4g}<extra></extra>",
       };
     });
