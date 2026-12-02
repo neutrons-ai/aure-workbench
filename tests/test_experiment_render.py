@@ -271,6 +271,7 @@ def test_sample_new_after_apply_sample_md_unchanged(
             SampleChange("Sample6", 0, {"title": "Cu/Pt", "fits_to_perform": FITS})
         ],
         now=NOW,
+        how="test",
     )
     apply_scaffold(project, plan_sample(project, context, "Sample6"))
     rendered = (project / "samples" / "Sample6" / "sample.md").read_bytes()
@@ -296,6 +297,7 @@ def test_init_sample_after_apply_sample_md_unchanged(
         runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample6"})],
         samples=[SampleChange("Sample6", 0, {"fits_to_perform": FITS})],
         now=NOW,
+        how="test",
     )
     apply_scaffold(project, plan_sample(project, context, "Sample6"))
 
@@ -364,7 +366,11 @@ def test_an_unreadable_catalog_refuses_rather_than_planning_blank(
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     store = ParquetCatalogStore.for_project(project)
-    store.update(runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample6"})], now=NOW)
+    store.update(
+        runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample6"})],
+        now=NOW,
+        how="test",
+    )
     (store.directory / "runs.parquet").write_bytes(b"")
 
     with pytest.raises(SampleRenderError, match="cannot be read"):
@@ -428,6 +434,7 @@ def test_sample_new_writes_the_sample_md_the_experiment_page_previews(
         ],
         samples=[SampleChange("Sample6", 0, {"fits_to_perform": FITS})],
         now=NOW,
+        how="test",
     )
     previewed = ExperimentData(project, autostart=False).sample_preview("Sample6")
     monkeypatch.chdir(project)
@@ -463,7 +470,11 @@ def test_sample_md_pending_says_when_the_page_has_edits_not_yet_applied(
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     store = ParquetCatalogStore.for_project(project)
-    store.update(runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample6"})], now=NOW)
+    store.update(
+        runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample6"})],
+        now=NOW,
+        how="test",
+    )
     apply_scaffold(project, plan_sample(project, project_context(project), "Sample6"))
     applied = sample_md_pending(project, "Sample6")
 
@@ -471,6 +482,7 @@ def test_sample_md_pending_says_when_the_page_has_edits_not_yet_applied(
     store.update(
         runs=[RunChange(entry.key, entry.rev, {"note": "realigned after mounting"})],
         now=NOW,
+        how="test",
     )
 
     assert applied is False

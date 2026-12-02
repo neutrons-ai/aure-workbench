@@ -777,6 +777,7 @@ def catalogued(project: Path, **sample: Any) -> None:
         ],
         samples=[SampleChange("S1", 0, {"title": "Cu/Pt", **sample})],
         now=NOW,
+        how="test",
     )
 
 
@@ -827,7 +828,7 @@ def described(project: Path, rev: int = 0, **fields: str) -> None:
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     ParquetCatalogStore.for_project(project).update(
-        experiment=ExperimentChange(rev, fields), now=NOW
+        experiment=ExperimentChange(rev, fields), now=NOW, how="test"
     )
 
 
@@ -861,7 +862,7 @@ def test_a_push_that_changes_no_context_leaves_the_context_in_place(
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     ParquetCatalogStore.for_project(project).update(
-        runs=[RunChange(RunKey(234277), 1, {"note": "realigned"})], now=NOW
+        runs=[RunChange(RunKey(234277), 1, {"note": "realigned"})], now=NOW, how="test"
     )
 
     shown = pushed(project)
@@ -976,7 +977,9 @@ def test_the_last_writer_wins_and_another_programs_fields_stay(
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     ParquetCatalogStore.for_project(project).update(
-        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})], now=NOW
+        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})],
+        now=NOW,
+        how="test",
     )
 
     shown = pushed(project)
@@ -1022,7 +1025,7 @@ def test_a_record_made_in_a_container_on_tiled_takes_that_containers_tags(
     pushed(project)
     ready["context/runs"].tags = ["isaac", "ipts-1", "runs-only"]
     ParquetCatalogStore.for_project(project).update(
-        runs=[RunChange(RunKey(234281), 0, {"sample_id": "S1"})], now=NOW
+        runs=[RunChange(RunKey(234281), 0, {"sample_id": "S1"})], now=NOW, how="test"
     )
 
     shown = pushed(project)

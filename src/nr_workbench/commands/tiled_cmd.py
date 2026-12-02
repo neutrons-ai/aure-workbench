@@ -867,6 +867,7 @@ def _pull_context(
     project: Path, experiment: Any, place: str, *, dry_run: bool, yes: bool
 ) -> None:
     """Tiled's runs, samples and experiment context, into the catalog."""
+    from nr_workbench.experiment.changelog import HOW_PULL
     from nr_workbench.experiment.model import CatalogValidationError, RecordConflict
     from nr_workbench.experiment.store import ParquetCatalogStore
     from nr_workbench.tiled.context import CONTEXT, read_remote
@@ -908,7 +909,10 @@ def _pull_context(
         )
     try:
         ParquetCatalogStore.for_project(project).update(
-            runs=plan.runs, samples=plan.samples, experiment=plan.experiment
+            runs=plan.runs,
+            samples=plan.samples,
+            experiment=plan.experiment,
+            how=HOW_PULL,
         )
     except RecordConflict as exc:
         raise click.ClickException(

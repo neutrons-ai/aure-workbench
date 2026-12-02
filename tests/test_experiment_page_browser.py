@@ -59,6 +59,7 @@ def project(tmp_path: Path) -> Path:
     ParquetCatalogStore.for_project(root).update(
         runs=[RunChange(RunKey(234277), 0, {"sample_id": "S1"})],
         samples=[SampleChange("S1", 0, {"title": "Mine", "description": ""})],
+        how="test",
     )
     return root
 
@@ -128,7 +129,9 @@ def test_what_you_typed_survives_a_save_of_the_same_sample_made_elsewhere(
     # The same sample is saved elsewhere -- another field -- in the meantime.
     store = ParquetCatalogStore.for_project(project)
     rev = store.load().samples["S1"].rev
-    store.update(samples=[SampleChange("S1", rev, {"title": "Their title"})])
+    store.update(
+        samples=[SampleChange("S1", rev, {"title": "Their title"})], how="test"
+    )
 
     page.click("expt-save")  # meets the conflict, and the page reloads
 
@@ -164,7 +167,7 @@ def test_what_you_typed_about_the_experiment_survives_a_save_made_elsewhere(
 
     # The experiment is saved elsewhere -- another field -- in the meantime.
     ParquetCatalogStore.for_project(project).update(
-        experiment=ExperimentChange(0, {"notes": "Their notes"})
+        experiment=ExperimentChange(0, {"notes": "Their notes"}), how="test"
     )
 
     page.click("expt-context-save")  # meets the conflict, and the page reloads
@@ -193,8 +196,10 @@ def test_an_experiment_saved_empty_reads_as_not_written(
     """Written means something is in it, as the command line and the docs say,
     not that it was ever saved."""
     store = ParquetCatalogStore.for_project(project)
-    store.update(experiment=ExperimentChange(0, {"summary": "A first try."}))
-    store.update(experiment=ExperimentChange(1, {"summary": ""}))
+    store.update(
+        experiment=ExperimentChange(0, {"summary": "A first try."}), how="test"
+    )
+    store.update(experiment=ExperimentChange(1, {"summary": ""}), how="test")
 
     page.goto(f"{site.url}/experiment")
 
@@ -216,7 +221,9 @@ def test_a_save_here_does_not_hide_what_was_saved_elsewhere(
     )
     store = ParquetCatalogStore.for_project(project)
     rev = store.load().samples["S1"].rev
-    store.update(samples=[SampleChange("S1", rev, {"title": "Their title"})])
+    store.update(
+        samples=[SampleChange("S1", rev, {"title": "Their title"})], how="test"
+    )
 
     page.type("c-summary", "typed by me")
     page.click("expt-context-save")
@@ -341,7 +348,8 @@ def test_a_run_changed_elsewhere_keeps_what_was_typed_and_takes_the_rest(
     store = ParquetCatalogStore.for_project(project)
     entry = store.load().runs[RunKey(234277)]
     store.update(
-        runs=[RunChange(entry.key, entry.rev, {"condition": "CA", "include": False})]
+        runs=[RunChange(entry.key, entry.rev, {"condition": "CA", "include": False})],
+        how="test",
     )
 
     page.click("expt-run-save")  # meets the conflict; the page reloads behind
@@ -376,7 +384,9 @@ def test_the_bulk_bar_leaves_each_runs_type_unless_one_is_chosen(
 ) -> None:
     store = ParquetCatalogStore.for_project(project)
     entry = store.load().runs[RunKey(234277)]
-    store.update(runs=[RunChange(entry.key, entry.rev, {"measurement": "tNR"})])
+    store.update(
+        runs=[RunChange(entry.key, entry.rev, {"measurement": "tNR"})], how="test"
+    )
     page.goto(f"{site.url}/experiment")
     page.wait_for(
         "document.querySelector('#expt-runs tbody input[type=checkbox]') !== null",

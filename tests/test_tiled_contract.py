@@ -272,9 +272,9 @@ def test_the_experiments_context_is_written_into_contexts_own_metadata(
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     store = ParquetCatalogStore.for_project(project)
-    store.update(experiment=ExperimentChange(0, {"summary": "First."}))
+    store.update(experiment=ExperimentChange(0, {"summary": "First."}), how="test")
     nrw(project, "push", "--yes")
-    store.update(experiment=ExperimentChange(1, {"summary": "Second."}))
+    store.update(experiment=ExperimentChange(1, {"summary": "Second."}), how="test")
 
     shown = nrw(project, "push", "--yes")
     status = json.loads(nrw(project, "status", "--json").output)
@@ -297,7 +297,7 @@ def test_a_second_push_writes_only_what_changed_and_keeps_others_fields(
     sample = on_local_tiled["context/samples/S1"]
     sample.replace_metadata(metadata={**sample.metadata, "beamline_note": "theirs"})
     ParquetCatalogStore.for_project(project).update(
-        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})]
+        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})], how="test"
     )
 
     same = nrw(project, "push", "--yes", "--dry-run")

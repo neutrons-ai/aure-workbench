@@ -225,6 +225,7 @@ def run_assign(
             "--note, --exclude or --include."
         )
 
+    from nr_workbench.experiment.changelog import HOW_ASSIGN
     from nr_workbench.experiment.held import HeaderCache, held_runs
 
     workspace = _workspace(root)
@@ -247,7 +248,7 @@ def run_assign(
             RunChange(key, current.rev if current else 0, {**snapshot_fields, **fields})
         )
     try:
-        workspace.store.update(runs=changes)
+        workspace.store.update(runs=changes, how=HOW_ASSIGN)
     except (CatalogValidationError, RecordConflict, CatalogError) as exc:
         raise click.ClickException(str(exc)) from exc
 

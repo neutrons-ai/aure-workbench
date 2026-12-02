@@ -62,7 +62,8 @@ def test_status_reports_the_experiments_own_context(expt: Path) -> None:
 
     before = nrw("experiment", "status", "--root", str(expt))
     ParquetCatalogStore.for_project(expt).update(
-        experiment=ExperimentChange(0, {"summary": "Li plating.", "notes": "Cu/Pt."})
+        experiment=ExperimentChange(0, {"summary": "Li plating.", "notes": "Cu/Pt."}),
+        how="test",
     )
     after = nrw("experiment", "status", "--root", str(expt))
 
@@ -85,7 +86,7 @@ def test_status_says_when_the_catalog_cannot_be_read(expt: Path) -> None:
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     ParquetCatalogStore.for_project(expt).update(
-        experiment=ExperimentChange(0, {"summary": "Li plating."})
+        experiment=ExperimentChange(0, {"summary": "Li plating."}), how="test"
     )
     (expt / "experiment" / "runs.parquet").write_bytes(b"not parquet")
 

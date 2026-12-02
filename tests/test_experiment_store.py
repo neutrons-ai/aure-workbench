@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from nr_workbench.experiment import store as store_module
+from nr_workbench.experiment.changelog import CHANGES_FILE
 from nr_workbench.experiment.model import (
     ExperimentChange,
     ExperimentContext,
@@ -42,7 +43,9 @@ def store(tmp_path: Path) -> ParquetCatalogStore:
 
 
 def assign(store: ParquetCatalogStore, run: int, base_rev: int = 0, **changes):
-    return store.update(runs=[RunChange(RunKey(run), base_rev, changes)], now=NOW)
+    return store.update(
+        runs=[RunChange(RunKey(run), base_rev, changes)], now=NOW, how="test"
+    )
 
 
 def populated(store: ParquetCatalogStore) -> ParquetCatalogStore:
@@ -50,6 +53,7 @@ def populated(store: ParquetCatalogStore) -> ParquetCatalogStore:
     store.update(
         samples=[SampleChange("Sample6", 0, {"title": "Cu/Pt", "mounting": "once"})],
         now=NOW,
+        how="test",
     )
     return store
 
@@ -222,7 +226,9 @@ def test_columns_this_version_does_not_know_survive_a_save(store) -> None:
 
 
 def describe(store: ParquetCatalogStore, base_rev: int = 0, **changes):
-    return store.update(experiment=ExperimentChange(base_rev, changes), now=NOW)
+    return store.update(
+        experiment=ExperimentChange(base_rev, changes), now=NOW, how="test"
+    )
 
 
 def test_the_experiments_context_survives_a_save_and_a_reload(store) -> None:
@@ -243,6 +249,7 @@ def test_a_project_that_says_nothing_of_its_experiment_keeps_its_files(store) ->
     populated(store)
 
     assert sorted(p.name for p in store.directory.iterdir()) == [
+        CHANGES_FILE,
         RUNS_FILE,
         SAMPLES_FILE,
     ]
@@ -302,7 +309,9 @@ def test_an_edit_to_another_record_is_merged_not_refused(store) -> None:
     populated(store)
 
     assign(store, 218393, sample_id="Sample6")
-    store.update(samples=[SampleChange("Sample6", 1, {"title": "B"})], now=NOW)
+    store.update(
+        samples=[SampleChange("Sample6", 1, {"title": "B"})], now=NOW, how="test"
+    )
 
     catalog = store.load()
     assert set(catalog.runs) == {RunKey(218386), RunKey(218393)}

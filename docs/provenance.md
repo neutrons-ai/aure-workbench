@@ -36,6 +36,11 @@ version, and marks a version's `NOTES.md` as yours, seen on a pull, or not seen
 here: changed somewhere else. It is offered when the server is bound to this
 machine, since it reads Tiled with your login.
 
+**The catalog's changes are logged too.** Each save of the runs, samples or
+experiment context appends a line per record it changed to
+`experiment/changes.jsonl`: who, when, how, and each field before and after.
+See [experiment.md](experiment.md), "Where it is stored".
+
 Re-running an identical fit is recorded as a replicate of the first, and a
 result whose data has changed underneath it is reported as `STALE` everywhere
 it appears.
