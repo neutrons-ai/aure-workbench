@@ -45,7 +45,7 @@ def test_a_project_without_a_catalog_has_nothing_to_quote_and_opens_nothing(
 
 def test_the_projects_own_record_is_quoted(project: Path) -> None:
     ParquetCatalogStore.for_project(project).update(
-        experiment=ExperimentChange(0, {"summary": "Li plating."})
+        experiment=ExperimentChange(0, {"summary": "Li plating."}), how="test"
     )
 
     assert quotable(project).fields == {"summary": "Li plating."}
@@ -53,7 +53,7 @@ def test_the_projects_own_record_is_quoted(project: Path) -> None:
 
 def test_an_unreadable_catalog_is_said_not_guessed(project: Path) -> None:
     ParquetCatalogStore.for_project(project).update(
-        experiment=ExperimentChange(0, {"summary": "Li plating."})
+        experiment=ExperimentChange(0, {"summary": "Li plating."}), how="test"
     )
     (project / "experiment" / "runs.parquet").write_bytes(b"not parquet")
 

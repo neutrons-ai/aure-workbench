@@ -31,6 +31,8 @@ from .test_tiled_pull import colleague, pulled  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
     FakeNode,
     FakeTiled,
+    catalogued,
+    described,
     nrw,
     tiled,
 )
@@ -219,3 +221,80 @@ def test_changed_parts_names_files_first_and_leaves_out_who_pushed() -> None:
 
     assert changed_parts(older, newer) == ["NOTES.md", "assessment", "curation"]
     assert changed_parts(older, {**older, "pushed_by": "carol"}) == []
+
+
+# --------------------------------------------------------------------------
+# A catalog record
+# --------------------------------------------------------------------------
+
+
+def retitled(project: Path, title: str, rev: int = 1) -> None:
+    from nr_workbench.experiment.model import SampleChange
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    ParquetCatalogStore.for_project(project).update(
+        samples=[SampleChange("S1", rev, {"title": title})], how="test"
+    )
+
+
+def test_a_samples_versions_say_who_pushed_each_and_which_fields_changed(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
+) -> None:
+    catalogued(project)
+    push_as(monkeypatch, project, "alice")
+    retitled(project, "Cu/Pt, annealed")
+    push_as(monkeypatch, project, "bob")
+
+    shown = history(project, "samples/S1")
+
+    assert shown.exit_code == 0, shown.output
+    lines = [line.strip() for line in shown.output.splitlines()]
+    assert lines[0].endswith("/context/samples/S1: 2 version(s), newest first")
+    newest = lines.index("version 2 (now)")
+    assert lines[newest + 1].endswith(f" by bob as {AS}")
+    assert lines[newest + 2] == "changed: title", "not its revision, nor who"
+    oldest = lines.index("version 1")
+    assert lines[oldest + 1].endswith(f" by alice as {AS}")
+
+
+def test_the_experiments_versions_leave_out_those_only_the_header_changed(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
+) -> None:
+    described(project, summary="First.")
+    push_as(monkeypatch, project, "alice")
+    context = experiment["context"]
+    context.replace_metadata(metadata={**context.metadata, "beamline": "BL-4B"})
+    described(project, rev=1, summary="Second.")
+    push_as(monkeypatch, project, "bob")
+
+    shown = history(project, "experiment", "--diff", "summary")
+
+    assert shown.exit_code == 0, shown.output
+    lines = [line.strip() for line in shown.output.splitlines()]
+    assert lines[0].endswith("/context, its experiment: 2 version(s), newest first")
+    newest = lines.index("version 3 (now)")
+    assert lines[newest + 1].endswith(f" by bob as {AS}")
+    assert lines[newest + 2] == "changed: summary"
+    oldest = lines.index("version 1")
+    assert lines[oldest + 1].endswith(f" by alice as {AS}")
+    assert lines[oldest + 2].startswith("replaced "), "when the header change did"
+    assert [line for line in lines if line in ("-First.", "+Second.")] == [
+        "-First.",
+        "+Second.",
+    ]
+
+
+def test_a_record_tiled_does_not_hold_or_a_name_that_is_none_is_said_so(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
+) -> None:
+    catalogued(project)
+    push_as(monkeypatch, project, "alice")
+
+    missing = history(project, "samples/S9")
+    misnamed = history(project, "runs/")
+
+    assert missing.exit_code != 0
+    assert "No samples/S9 in " in missing.output
+    assert "has not been pushed from this experiment" in missing.output
+    assert misnamed.exit_code != 0
+    assert "names no catalog record" in misnamed.output

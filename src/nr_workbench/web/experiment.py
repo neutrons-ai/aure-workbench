@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from nr_workbench.bounded import Bounded, Busy, TimedOut
+from nr_workbench.experiment.changelog import HOW_PAGE
 from nr_workbench.experiment.held import HeaderCache, HeldRun, held_runs, held_version
 from nr_workbench.experiment.model import (
     MEASUREMENT_TYPES,
@@ -608,7 +609,7 @@ class ExperimentData:
                 fields = {"title": held[key].title, **fields}
             # base_rev is checked where the catalog changes, not here as well.
             run_changes.append(RunChange(key, item.get("base_rev", 0), fields))
-        catalog = w.workspace.store.update(runs=run_changes)
+        catalog = w.workspace.store.update(runs=run_changes, how=HOW_PAGE)
         return {
             "runs": [
                 self._row(c.key, snapshot.runs.get(c.key), catalog, held)
@@ -653,6 +654,7 @@ class ExperimentData:
             ]
             if fields or delete
             else [],
+            how=HOW_PAGE,
         )
         return {
             "samples": self._samples(catalog, held),
@@ -704,7 +706,8 @@ class ExperimentData:
         if not isinstance(fields, dict) or not fields:
             raise RequestError("'fields' must be a non-empty object")
         catalog = w.workspace.store.update(
-            experiment=ExperimentChange(payload.get("base_rev", 0), fields)
+            experiment=ExperimentChange(payload.get("base_rev", 0), fields),
+            how=HOW_PAGE,
         )
         return {
             "experiment": experiment_card(catalog.experiment),

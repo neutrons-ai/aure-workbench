@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}History{% if history.record %} of {{ history.record }}{% endif %} — nr-workbench{% endblock %}
+{# No plots here: neither Plotly nor the warning that it did not load. #}
+{% block plotly %}{% endblock %}
+{% block plotly_check %}{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-baseline gap-3 mb-2 flex-wrap">
+  <h1 class="h4 mb-0">History
+    {%- if history.record %} <span class="text-secondary mono">{{ history.record }}</span>{% endif %}</h1>
+  {% if history.link %}<a class="small" href="{{ history.link }}">its page</a>{% endif %}
+  <form method="get" action="{{ url_for('history') }}" class="ms-auto d-flex gap-2 align-items-center"
+        id="history-pick">
+    <label class="small text-secondary" for="history-record">record</label>
+    <select class="form-select form-select-sm" id="history-record" name="record">
+      <option value=""{% if not history.record %} selected{% endif %}>every record</option>
+      {% for group in history.groups %}
+      <optgroup label="{{ group.label }}">
+        {% for name in group.records %}
+        <option value="{{ name }}"{% if name == history.record %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+<p class="small text-secondary">
+  Each save of the catalog, each pull of it from Tiled and each push of it to
+  Tiled, newest first, as <code>experiment/changes.jsonl</code> records them.
+</p>
+
+{% if history.unreadable %}
+<div class="alert alert-warning py-2 problem">
+  {{ history.unreadable }} line(s) of <code>experiment/changes.jsonl</code>
+  could not be read, and are not shown: a git merge may have left its marks
+  in the file.
+</div>
+{% endif %}
+
+<div class="panel" id="catalog-history">
+  <ol class="history p-3 mb-0 small">
+    {% for entry in history.entries %}
+    <li class="history-{{ entry.kind }}">
+      <div>
+        <span class="mono text-secondary">{{ entry.at or '—' }}</span>
+        <strong>{{ entry.how }}</strong>{% if entry.who %} by {{ entry.who }}{% endif %} ·
+        {% if history.record %}<span class="mono">{{ entry.record }}</span>
+        {%- else %}<a class="mono" href="{{ url_for('history', record=entry.record) }}">{{ entry.record }}</a>{% endif %}
+        <span class="text-secondary">({{ entry.revision }})</span>
+      </div>
+      {% if entry.detail %}<div class="text-secondary">{{ entry.detail }}</div>{% endif %}
+      {% for field in entry.fields %}
+      {% if field.diff is none %}
+      <div class="history-field"><span class="mono">{{ field.name }}</span>: {{ field.was }} → {{ field.now }}</div>
+      {% else %}
+      <details class="history-version">
+        <summary><span class="mono">{{ field.name }}</span>: what changed</summary>
+        <pre class="diff">{% for d in field.diff %}<span class="diff-line diff-{{ d.kind }}">{{ d.line }}</span>{% endfor %}</pre>
+      </details>
+      {% endif %}
+      {% endfor %}
+    </li>
+    {% else %}
+    <li class="text-secondary">
+      Nothing recorded yet{% if history.record %} for {{ history.record }}{% endif %}:
+      each save of the catalog is logged once this version of nrw makes it.
+    </li>
+    {% endfor %}
+  </ol>
+  {% if writer and history.record %}
+  <div class="px-3 pb-3">
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="tiled-history-load"
+            data-url="{{ url_for('api.record_tiled_history', record=history.record) }}">Show Tiled's versions</button>
+    <div id="tiled-history" class="small mt-2" aria-live="polite"></div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='history.js') }}"></script>
+{% endblock %}

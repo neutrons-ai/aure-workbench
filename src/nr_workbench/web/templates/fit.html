@@ -366,7 +366,7 @@
       {% if writer %}
       <div class="px-3 pb-3">
         <button type="button" class="btn btn-sm btn-outline-secondary" id="tiled-history-load"
-                data-fit-id="{{ fit.fit_id }}">Show Tiled's versions</button>
+                data-url="{{ url_for('api.tiled_history', fit_id=fit.fit_id) }}">Show Tiled's versions</button>
         <div id="tiled-history" class="small mt-2" aria-live="polite"></div>
       </div>
       {% endif %}

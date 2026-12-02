@@ -342,7 +342,7 @@ def test_the_experiments_context_comes_ahead_of_the_task(tmp_path: Path) -> None
 
     _with_task(tmp_path)
     ParquetCatalogStore.for_project(tmp_path).update(
-        experiment=ExperimentChange(0, {"summary": "Does Li plate on Cu?"})
+        experiment=ExperimentChange(0, {"summary": "Does Li plate on Cu?"}), how="test"
     )
 
     prompt = session.compose(tmp_path, "S1").prompt

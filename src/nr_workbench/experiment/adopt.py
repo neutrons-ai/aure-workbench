@@ -28,6 +28,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from nr_workbench.experiment.changelog import HOW_ADOPT
 from nr_workbench.experiment.model import (
     DEFAULT_MEASUREMENT,
     Catalog,
@@ -758,6 +759,7 @@ def adopt(
         runs=plan.run_changes,
         samples=[plan.sample_change] if plan.sample_change else [],
         now=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        how=HOW_ADOPT,
     )
     report = AdoptReport(
         catalog_changes=len(plan.run_changes) + (1 if plan.sample_change else 0)

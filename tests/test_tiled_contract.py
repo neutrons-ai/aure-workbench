@@ -272,9 +272,9 @@ def test_the_experiments_context_is_written_into_contexts_own_metadata(
     from nr_workbench.experiment.store import ParquetCatalogStore
 
     store = ParquetCatalogStore.for_project(project)
-    store.update(experiment=ExperimentChange(0, {"summary": "First."}))
+    store.update(experiment=ExperimentChange(0, {"summary": "First."}), how="test")
     nrw(project, "push", "--yes")
-    store.update(experiment=ExperimentChange(1, {"summary": "Second."}))
+    store.update(experiment=ExperimentChange(1, {"summary": "Second."}), how="test")
 
     shown = nrw(project, "push", "--yes")
     status = json.loads(nrw(project, "status", "--json").output)
@@ -297,7 +297,7 @@ def test_a_second_push_writes_only_what_changed_and_keeps_others_fields(
     sample = on_local_tiled["context/samples/S1"]
     sample.replace_metadata(metadata={**sample.metadata, "beamline_note": "theirs"})
     ParquetCatalogStore.for_project(project).update(
-        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})]
+        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})], how="test"
     )
 
     same = nrw(project, "push", "--yes", "--dry-run")
@@ -448,3 +448,38 @@ def test_a_fits_history_is_read_from_the_versions_the_server_kept(
     replaced = lines[lines.index("version 1") + 2]
     assert replaced.startswith("replaced ") and replaced.endswith("Z")
     assert "+The oxide is gone." in lines
+
+
+def test_a_catalog_records_history_is_read_from_the_versions_the_server_kept(
+    project: Path, on_local_tiled
+) -> None:
+    """A sample's versions, and the experiment's, inside context/'s own
+    metadata, read as this server gives them; each pushed version signed."""
+    from nr_workbench.experiment.model import ExperimentChange, SampleChange
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    store = ParquetCatalogStore.for_project(project)
+    catalogued(project)
+    store.update(experiment=ExperimentChange(0, {"summary": "First."}), how="test")
+    nrw(project, "push", "--yes")
+    store.update(
+        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})], how="test"
+    )
+    store.update(experiment=ExperimentChange(1, {"summary": "Second."}), how="test")
+    pushed = nrw(project, "push", "--yes")
+
+    sample = nrw(project, "history", "samples/S1", "--diff", "title")
+    context = nrw(project, "history", "experiment")
+
+    assert pushed.exit_code == 0, pushed.output
+    assert sample.exit_code == 0, sample.output
+    lines = [line.strip() for line in sample.output.splitlines()]
+    assert lines[0].endswith("/context/samples/S1: 2 version(s), newest first")
+    assert lines[lines.index("version 2 (now)") + 2] == "changed: title"
+    assert "+Cu/Pt, annealed" in lines
+    assert context.exit_code == 0, context.output
+    lines = [line.strip() for line in context.output.splitlines()]
+    assert lines[0].endswith("/context, its experiment: 2 version(s), newest first")
+    now = next(line for line in lines if line.endswith("(now)"))
+    assert lines[lines.index(now) + 2] == "changed: summary"
+    assert on_local_tiled["context/samples/S1"].metadata["pushed_by"]

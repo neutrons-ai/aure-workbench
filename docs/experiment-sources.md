@@ -193,7 +193,7 @@ own command line, to an agent.
 | `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` and `TILED_EXPERIMENT_PATH` into `~/.nrw`, pulls as `nrw tiled pull --ipts` does, and serves the project, opening its Experiment page |
 | `nrw tiled login`, `logout` | Tiled's device-code login through Globus (the facility's server first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
 | `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
-| `nrw tiled history FIT` | each version of a fit's record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before (`NOTES.md`, the assessment, the curation, …); `--diff NOTES.md` also prints a carried file's text differences. Reads only |
+| `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>`, whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
 | `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one |
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |
@@ -278,7 +278,10 @@ holds is left, and `status` names it. A record's revision and the time of its
 last edit are this project's own, and are left out when it is compared: a
 record pulled from Tiled matches Tiled's copy. `--dry-run` says what would be
 written, and Tiled keeps each version a write replaced: `nrw tiled history`
-lists a fit's versions, and what changed between them.
+lists a record's versions, and what changed between them. Each record a push
+writes says who wrote it: `pushed_by` (the login), `pushed_at`, and
+`pushed_as`, the identity the push authenticated as; for the experiment's
+context they are inside `context/`'s `experiment`.
 
 **Nothing untagged.** Whatever a push makes takes its parent's access tags,
 and a parent with none is refused: under Tiled's tag policy, a node made

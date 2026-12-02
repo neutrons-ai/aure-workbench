@@ -202,13 +202,24 @@ def _publish(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def _diff(before: str, after: str, name: str, *, tiled: bool) -> list[dict[str, str]]:
-    """The differences, each line with its kind: ``add``, ``del``, ``hunk``,
-    ``file`` or ``same``."""
+    return unified(
+        before,
+        after,
+        f"{name}, yours" if tiled else f"{name}, the version before",
+        f"{name}, Tiled's" if tiled else f"{name}, this version",
+    )
+
+
+def unified(
+    before: str, after: str, fromfile: str, tofile: str
+) -> list[dict[str, str]]:
+    """The differences between two texts, each line with its kind: ``add``,
+    ``del``, ``hunk``, ``file`` or ``same``."""
     lines = difflib.unified_diff(
         before.splitlines(),
         after.splitlines(),
-        fromfile=f"{name}, yours" if tiled else f"{name}, the version before",
-        tofile=f"{name}, Tiled's" if tiled else f"{name}, this version",
+        fromfile=fromfile,
+        tofile=tofile,
         lineterm="",
     )
     return [{"kind": _kind(line), "line": line} for line in lines]

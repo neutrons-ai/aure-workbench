@@ -698,7 +698,7 @@ def test_from_notes_sends_the_experiments_context(
 
     root = sample_with_data(project)
     ParquetCatalogStore.for_project(root).update(
-        experiment=ExperimentChange(0, {"summary": "Does Li plate on Cu?"})
+        experiment=ExperimentChange(0, {"summary": "Does Li plate on Cu?"}), how="test"
     )
     monkeypatch.chdir(root)
     monkeypatch.setattr(

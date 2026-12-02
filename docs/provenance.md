@@ -36,6 +36,15 @@ version, and marks a version's `NOTES.md` as yours, seen on a pull, or not seen
 here: changed somewhere else. It is offered when the server is bound to this
 machine, since it reads Tiled with your login.
 
+**The catalog's changes are logged too.** Each save of the runs, samples or
+experiment context appends a line per record it changed to
+`experiment/changes.jsonl`: who, when, how, and each field before and after.
+A push signs each record it writes on Tiled with who pushed it, and logs it;
+a pull logs who pushed the values it took. `nrw tiled history samples/S1`
+lists a catalog record's versions on Tiled. In `nrw serve`, the clock beside
+a catalog record opens the same history in a new tab. See
+[experiment.md](experiment.md), "Where it is stored".
+
 Re-running an identical fit is recorded as a replicate of the first, and a
 result whose data has changed underneath it is reported as `STALE` everywhere
 it appears.

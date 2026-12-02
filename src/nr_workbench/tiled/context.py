@@ -45,6 +45,12 @@ AUTOREDUCTION = "autoreduction"
 #: there.
 EXPERIMENT = "experiment"
 
+#: The fields that say who wrote a version of a record, and when: their
+#: login, the time, and the identity they authenticated to Tiled as. A push
+#: writes them on each catalog record it writes, and on the experiment's
+#: context; a fit's record carries its own.
+SIGNED = ("pushed_by", "pushed_at", "pushed_as")
+
 #: What each node says it is: a spec's name, and its fields' version.
 CONTEXT_SPEC = ("context-experiment", "1")
 RUN_SPEC = ("context-run", "2")
@@ -56,7 +62,10 @@ SAMPLE_SPEC = ("context-sample", "2")
 GUIDE: dict[str, Any] = {
     "about": (
         "Written by nr-workbench. Every link is a path on `server`, under "
-        "`node`, the experiment's own node. Search keys are top-level fields."
+        "`node`, the experiment's own node. Search keys are top-level fields. "
+        "Each record, and context's `experiment`, says who wrote it: "
+        "pushed_by (their login), pushed_at, and pushed_as (the identity they "
+        "authenticated to this server as)."
     ),
     "trees": {
         "context/runs/<run>-<kind>": (
@@ -353,6 +362,7 @@ def push(
     url: str = "",
     tree: Tree = CONTEXT_TREE,
     context_plan: ExperimentPlan | None = None,
+    signed: Mapping[str, Any] | None = None,
 ) -> list[Planned]:
     """Write what *planned* changes, in its order; make what it is written in.
 
@@ -371,6 +381,9 @@ def push(
         tree: The tree written.
         context_plan: From :func:`plan_experiment`, for ``context/`` alone;
             nothing is written for the experiment's context without one.
+        signed: Who writes, and when (:data:`SIGNED`), added to each record
+            written and to the experiment's context when it is written. A
+            fit's record carries its own, and is given none.
 
     Returns:
         What was written, in order.
@@ -396,7 +409,8 @@ def push(
 
     try:
         writes = context_plan is not None and context_plan.writes
-        own = dict(context_plan.fields) if writes else None
+        mark = dict(signed or {})
+        own = {**context_plan.fields, **mark} if writes else None
         node, node_tags = remote.node, None
         if node is None:
             node_tags = _given(experiment, "The experiment's own node")
@@ -454,7 +468,7 @@ def push(
                 given = tags or _given(parent, f"{record.container}/")
                 parent.create_container(
                     record.key,
-                    metadata=dict(record.fields),
+                    metadata={**record.fields, **mark},
                     specs=[Spec(*record.spec)],
                     access_tags=given,
                 )
@@ -471,7 +485,7 @@ def push(
                     if getattr(spec, "name", None) != record.spec[0]
                 ]
                 there.replace_metadata(
-                    metadata={**dict(there.metadata), **record.fields},
+                    metadata={**dict(there.metadata), **record.fields, **mark},
                     specs=[Spec(*record.spec), *others],
                 )
             written.append(item)

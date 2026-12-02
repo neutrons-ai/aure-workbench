@@ -581,6 +581,7 @@ nrw experiment release Sample6
 | `experiment/runs.parquet` | One row per run: its sample, type, condition, good or not, its notes | Yes |
 | `experiment/samples.parquet` | One row per sample: its context | Yes |
 | `experiment/experiment.parquet` | One row, once written: the experiment's own context, its summary and notes | Yes |
+| `experiment/changes.jsonl` | One line per record each save changed: who, when, how, and each field before and after; and one per record each push wrote to Tiled | Yes |
 | `samples/<id>/data/sources.json` | What apply copied | Yes |
 | `nrw.toml` (`[beamtime]`, `[experiment.*]`) | The IPTS, where the data is, and how new runs are noticed | Yes |
 
@@ -591,7 +592,19 @@ Parquet is binary, which has two consequences:
 - **git cannot merge it.** If two people organize the same experiment on
   different branches, the merge leaves one side in place with no conflict
   markers: keep one side, and make the other's edits again on the page.
-- **A diff does not show what changed.** `nrw experiment status --json` does.
+- **A diff does not show what changed.** `nrw experiment status --json`
+  shows what the catalog holds, and `experiment/changes.jsonl` how it came
+  to: each save appends a line for each record it changed, with the login of
+  whoever saved it, when, how (`Experiment page`, `nrw experiment assign`,
+  `sample.md adopted` or `nrw tiled pull`), the record's revision, and each
+  changed field's value before and after. A line `nrw tiled pull` writes
+  also says who pushed the values it took from Tiled, and when. Each record
+  `nrw tiled push` writes to Tiled gets a line too, with the identity the
+  push authenticated as and where the record is. If a git merge stops on it
+  because two people both saved, keep both sides' lines. In `nrw serve`, the
+  clock beside the experiment, a sample's editor or a run's opens its history
+  in a new tab: the **History** page, newest first, each changed field
+  before and after, and, from this machine, **Show Tiled's versions**.
 
 A catalog file that exists but cannot be read is never treated as empty. The
 page shows it read-only, and nothing is saved over it until it is restored.

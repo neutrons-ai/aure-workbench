@@ -106,6 +106,7 @@ def test_a_record_that_differs_is_replaced_by_tileds_once_the_person_says_so(
     ParquetCatalogStore.for_project(colleague).update(
         runs=[RunChange(RunKey(234277), 0, {"sample_id": "S1", "condition": "dry"})],
         now=NOW,
+        how="test",
     )
 
     declined = CliRunner().invoke(
@@ -133,7 +134,7 @@ def test_a_record_only_here_is_left_and_counted(
     catalogued(project)
     pushed(project)
     ParquetCatalogStore.for_project(colleague).update(
-        runs=[RunChange(RunKey(234999), 0, {"sample_id": "S9"})], now=NOW
+        runs=[RunChange(RunKey(234999), 0, {"sample_id": "S9"})], now=NOW, how="test"
     )
 
     shown = pulled(colleague, "--context")
@@ -152,11 +153,14 @@ def test_a_save_made_while_the_person_is_asked_writes_nothing(
     store.update(
         runs=[RunChange(RunKey(234277), 0, {"sample_id": "S1", "condition": "dry"})],
         now=NOW,
+        how="test",
     )
 
     def meanwhile(*args, **kwargs) -> bool:
         # The page saves the run while the person reads the question.
-        store.update(runs=[RunChange(RunKey(234277), 1, {"note": "new"})], now=NOW)
+        store.update(
+            runs=[RunChange(RunKey(234277), 1, {"note": "new"})], now=NOW, how="test"
+        )
         return True
 
     monkeypatch.setattr(click, "confirm", meanwhile)

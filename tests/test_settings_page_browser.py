@@ -477,7 +477,7 @@ def test_a_change_the_server_wants_confirmed_is_asked_once_and_sent_again(
 
     save(fresh, {"ipts": "IPTS-34347"})
     Workspace(fresh).store.update(
-        runs=[RunChange(RunKey(234277), 0, {"sample_id": "Sample1"})]
+        runs=[RunChange(RunKey(234277), 0, {"sample_id": "Sample1"})], how="test"
     )
     open_settings(page, site)
     page.js("window.asked = []; window.confirm = m => (window.asked.push(m), false)")

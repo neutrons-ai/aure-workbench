@@ -44,8 +44,9 @@ body {
   background: var(--bs-border-color);
 }
 
-/* The fit page's History panel: one event per item, a line down the left;
-   an edit made outside nrw, and a copy found on Tiled, marked. */
+/* A History panel, on a fit's page and on the history page: one event per
+   item, a line down the left; an edit made outside nrw, and a copy found on
+   Tiled, marked. */
 .history {
   list-style: none;
   padding-left: 0;
@@ -87,6 +88,19 @@ body {
 .diff-hunk,
 .diff-file {
   color: var(--bs-secondary-color);
+}
+
+/* A clock beside a catalog record: its history, in a new tab. */
+.history-clock {
+  display: inline-flex;
+  vertical-align: -0.1em;
+  margin-left: 0.35rem;
+  color: var(--bs-secondary-color);
+}
+
+.history-clock:hover,
+.history-clock:focus-visible {
+  color: var(--bs-link-color);
 }
 
 /* A "?" that opens an explanation (static/help.js). */

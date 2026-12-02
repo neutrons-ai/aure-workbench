@@ -664,7 +664,6 @@ class ProjectData:
         """
         import hashlib
 
-        from nr_workbench.project.config import load_config
         from nr_workbench.provenance.changes import COPY_TILED, SNAPSHOTS, events_of
         from nr_workbench.tiled.analysis import ANALYSIS
         from nr_workbench.tiled.history import (
@@ -674,25 +673,10 @@ class ProjectData:
             signature,
             versions,
         )
-        from nr_workbench.tiled.server import (
-            TiledSyncError,
-            connect,
-            experiment_node,
-            server,
-        )
 
         resolved = str(self._resolve_fit(fit_id)["fit_id"])
-        ipts = load_config(self.root).ipts
-        if not ipts:
-            raise TiledSyncError("nrw.toml names no IPTS, so no experiment on Tiled.")
-        chosen = server(self.root)
-        experiment = experiment_node(connect(self.root), chosen.experiment_path(ipts))
-        if experiment is None:
-            raise TiledSyncError(
-                f"{chosen.experiment_path(ipts)} is not on {chosen.url}, or not "
-                "shared with this login."
-            )
-        where = f"{chosen.address(ipts)}/{ANALYSIS}"
+        address, experiment = self._experiment_on_tiled()
+        where = f"{address}/{ANALYSIS}"
         sample, key, node = find_fit(experiment, resolved, where)
         found = versions(node)
 
@@ -728,6 +712,112 @@ class ProjectData:
                 }
             )
         return {"where": f"{where}/{sample}/{key}", "versions": shown}
+
+    def catalog_history(self, record: str | None = None) -> dict[str, Any]:
+        """The catalog's history, newest first, for the history page
+        (:func:`nr_workbench.web.catalog_history.catalog_history`).
+
+        Every record the catalog holds is offered to choose from; a catalog
+        that cannot be read offers those the log names, and the page still
+        shows the log.
+
+        Args:
+            record: The one record to show; every record when ``None``.
+        """
+        from nr_workbench.experiment.changelog import run_record, sample_record
+        from nr_workbench.experiment.store import CatalogError, ParquetCatalogStore
+        from nr_workbench.web.catalog_history import catalog_history
+
+        try:
+            catalog = ParquetCatalogStore.for_project(self.root).load()
+        except CatalogError:
+            held: list[str] = []
+        else:
+            held = [sample_record(sample) for sample in catalog.samples] + [
+                run_record(key) for key in catalog.runs
+            ]
+        return catalog_history(self.root, self.layout.experiment_dir, record, held)
+
+    def record_tiled_history(self, record: str) -> dict[str, Any]:
+        """Tiled's versions of a catalog record, newest first, as
+        ``nrw tiled history`` reads them: who pushed each and when, when
+        Tiled replaced it, and which fields changed from the version before.
+
+        Each version's ``fields`` are what it changed: each changed field's
+        value before and after
+        (:func:`~nr_workbench.web.catalog_history.version_changes`).
+
+        Args:
+            record: ``experiment``, ``samples/<id>`` or ``runs/<run>-<kind>``.
+
+        Raises:
+            NoServer: The project names no Tiled server.
+            TiledSyncError: The server refused, or is not reachable.
+            RecordNotOnTiled: No such record in the experiment's ``context/``.
+        """
+        from nr_workbench.tiled.context import CONTEXT
+        from nr_workbench.tiled.history import (
+            changed_parts,
+            find_record,
+            pairs,
+            signature,
+            versions,
+        )
+        from nr_workbench.web.catalog_history import version_changes
+
+        address, experiment = self._experiment_on_tiled()
+        where = f"{address}/{CONTEXT}"
+        node, part = find_record(experiment, record, where)
+        shown = [
+            {
+                "number": version.number,
+                "current": version.current,
+                "signature": signature(version.record),
+                "replaced_at": version.replaced_at,
+                "changed": (
+                    changed_parts(before.record, version.record)
+                    if before is not None
+                    else None
+                ),
+                "fields": version_changes(
+                    before.record if before is not None else None, version.record
+                ),
+            }
+            for version, before in pairs(versions(node, part))
+        ]
+        return {
+            "where": f"{where}, its {record}" if part else f"{where}/{record}",
+            "versions": shown,
+        }
+
+    def _experiment_on_tiled(self) -> tuple[str, Any]:
+        """The experiment's address on Tiled, and its node, read with the
+        person's login.
+
+        Raises:
+            NoServer: The project names no Tiled server.
+            TiledSyncError: No IPTS, or the experiment is not there for this
+                login.
+        """
+        from nr_workbench.project.config import load_config
+        from nr_workbench.tiled.server import (
+            TiledSyncError,
+            connect,
+            experiment_node,
+            server,
+        )
+
+        ipts = load_config(self.root).ipts
+        if not ipts:
+            raise TiledSyncError("nrw.toml names no IPTS, so no experiment on Tiled.")
+        chosen = server(self.root)
+        experiment = experiment_node(connect(self.root), chosen.experiment_path(ipts))
+        if experiment is None:
+            raise TiledSyncError(
+                f"{chosen.experiment_path(ipts)} is not on {chosen.url}, or not "
+                "shared with this login."
+            )
+        return chosen.address(ipts), experiment
 
     def _notes_for(self, fit_id: str, sample: Any, directory: Path) -> dict[str, Any]:
         """The prose about one fit: its own note, and the reports citing it.

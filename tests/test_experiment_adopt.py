@@ -320,7 +320,11 @@ def test_adopt_a_run_the_catalog_gives_to_another_sample_is_refused(
 ) -> None:
     write_sample(project, HAND_WRITTEN)
     store = ParquetCatalogStore.for_project(project)
-    store.update(runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample7"})], now=NOW)
+    store.update(
+        runs=[RunChange(RunKey(218386), 0, {"sample_id": "Sample7"})],
+        now=NOW,
+        how="test",
+    )
 
     plan = plan_adopt(project, store.load(), "Sample6", context)
 
@@ -359,6 +363,7 @@ def test_pull_a_hand_edit_back_into_the_catalog(
         ],
         samples=[SampleChange("Sample6", 0, {"description": "Before."})],
         now=NOW,
+        how="test",
     )
     apply_scaffold(project, plan_sample(project, context, "Sample6"))
     path = project / "samples" / "Sample6" / "sample.md"
@@ -394,6 +399,7 @@ def test_pull_a_row_removed_by_hand_excludes_the_run(
             RunChange(RunKey(218393), 0, {"sample_id": "Sample6"}),
         ],
         now=NOW,
+        how="test",
     )
     apply_scaffold(project, plan_sample(project, context, "Sample6"))
     path = project / "samples" / "Sample6" / "sample.md"
@@ -416,6 +422,7 @@ def test_adopting_a_hand_written_file_keeps_the_runs_assigned_on_the_page(
             RunChange(RunKey(218393), 0, {"sample_id": "Sample6"}),
         ],
         now=NOW,
+        how="test",
     )
     write_sample(
         project,
@@ -562,6 +569,7 @@ def stored_notes(project: Path, context: RenderContext) -> ParquetCatalogStore:
             for entry in noted_catalog().runs.values()
         ],
         now=NOW,
+        how="test",
     )
     apply_scaffold(project, plan_sample(project, context, "Sample6"))
     return store
@@ -607,6 +615,7 @@ def test_a_hand_written_file_keeps_the_notes_it_never_listed(
             RunChange(RunKey(218386), 0, {"sample_id": "Sample6", "note": "Realigned."})
         ],
         now=NOW,
+        how="test",
     )
     write_sample(
         project,

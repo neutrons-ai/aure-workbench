@@ -28,12 +28,13 @@ and ``nrw --help`` must stay instant.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from nr_workbench.experiment import changelog
 from nr_workbench.experiment.model import (
     Catalog,
     ExperimentChange,
@@ -46,6 +47,7 @@ from nr_workbench.experiment.model import (
     apply_changes,
 )
 from nr_workbench.fsutil import advisory_lock, atomic_write_bytes
+from nr_workbench.provenance import curation
 
 #: Written into every table's metadata.
 SCHEMA_ID = "nrw-experiment/1"
@@ -138,8 +140,10 @@ class CatalogStore(Protocol):
         samples: Iterable[SampleChange] = (),
         experiment: ExperimentChange | None = None,
         now: str | None = None,
+        how: str,
     ) -> Catalog:
-        """Apply edits against the latest catalog and store the result."""
+        """Apply edits against the latest catalog, store the result, and log
+        each record it changed, saying *how*."""
         ...
 
 
@@ -273,14 +277,23 @@ class ParquetCatalogStore:
         samples: Iterable[SampleChange] = (),
         experiment: ExperimentChange | None = None,
         now: str | None = None,
+        how: str,
+        origins: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> Catalog:
         """Apply edits to the latest catalog, under the lock, and store it.
+
+        Each record it changes gets a line in ``changes.jsonl``
+        (:mod:`nr_workbench.experiment.changelog`).
 
         Args:
             runs: Edits to run records.
             samples: Edits to sample records.
             experiment: An edit to the experiment's context.
             now: Timestamp for changed records; the current UTC time if omitted.
+            how: What is saving them, for the log: a
+                :mod:`~nr_workbench.experiment.changelog` ``HOW_*`` name.
+            origins: By record name, fields added to its line in the log:
+                for a pull, who pushed the values taken from Tiled.
 
         Returns:
             The catalog as stored.
@@ -305,7 +318,25 @@ class ParquetCatalogStore:
             if _same(current, updated):
                 return current
             self._write(updated)
+            changelog.append(
+                self.directory,
+                changelog.lines_for(
+                    current,
+                    updated,
+                    at=stamp,
+                    who=curation.current_user(),
+                    how=how,
+                    origins=origins,
+                ),
+            )
             return updated
+
+    def note(self, lines: list[dict[str, Any]]) -> None:
+        """Append *lines* to the log, under the save's locks: for what happens
+        to records without changing them, such as a push to Tiled."""
+        with _thread_lock(self.directory), advisory_lock(self.cache_dir / "catalog"):
+            self.directory.mkdir(parents=True, exist_ok=True)
+            changelog.append(self.directory, lines)
 
     def _write(self, catalog: Catalog) -> None:
         """Replace each table, and remove an older nrw's digests of them."""
