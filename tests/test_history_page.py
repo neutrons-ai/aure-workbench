@@ -138,7 +138,62 @@ def test_a_record_chosen_shows_its_lines_alone_and_links_its_page(
     assert len(entries(sample)) == 1 and "samples/S1" in entries(sample)[0]
     assert '<a class="small" href="/s/S1">its page</a>' in sample
     assert '<option value="samples/S1" selected>' in sample
+    assert ">Show</button>" not in sample, "choosing a record is enough"
     assert '<a class="small" href="/experiment">its page</a>' in run
+
+
+def options(html: str) -> list[tuple[str, list[str]]]:
+    """The record picker's groups, each with its records, in order."""
+    picker = html[html.index('id="history-record"') : html.index("</select>")]
+    return [
+        (
+            group.split('"', 1)[0],
+            [part.split('"', 1)[0] for part in group.split('<option value="')[1:]],
+        )
+        for group in picker.split('<optgroup label="')[1:]
+    ]
+
+
+def test_every_record_the_catalog_holds_is_offered_grouped(project: Path) -> None:
+    save(
+        project,
+        "2026-12-02T09:00:00Z",
+        samples=[SampleChange("S2", 0, {}), SampleChange("S1", 0, {})],
+        runs=[
+            RunChange(RunKey(234277), 0, {"sample_id": "S1"}),
+            RunChange(RunKey(99999), 0, {"sample_id": "S2"}),
+        ],
+    )
+    (project / "experiment" / changelog.CHANGES_FILE).unlink()
+
+    html = rendered(project)
+
+    assert options(html) == [
+        ("The experiment", ["experiment"]),
+        ("Samples", ["samples/S1", "samples/S2"]),
+        ("Runs", ["runs/99999-steady", "runs/234277-steady"]),
+    ]
+
+
+def test_a_record_opened_with_no_lines_yet_is_the_one_chosen(project: Path) -> None:
+    html = rendered(project, "?record=runs/234277-steady")
+
+    assert '<option value="runs/234277-steady" selected>' in html
+    assert "Nothing recorded yet for runs/234277-steady" in html
+
+
+def test_a_catalog_that_cannot_be_read_still_shows_the_log(project: Path) -> None:
+    save(
+        project,
+        "2026-12-02T09:00:00Z",
+        samples=[SampleChange("S1", 0, {"title": "Cu"})],
+    )
+    (project / "experiment" / "runs.parquet").write_bytes(b"not parquet")
+
+    html = rendered(project)
+
+    assert len(entries(html)) == 1
+    assert ("Samples", ["samples/S1"]) in options(html)
 
 
 def test_text_on_several_lines_is_shown_as_what_changed(project: Path) -> None:

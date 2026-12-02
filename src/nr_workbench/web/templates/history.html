@@ -14,11 +14,14 @@
     <label class="small text-secondary" for="history-record">record</label>
     <select class="form-select form-select-sm" id="history-record" name="record">
       <option value=""{% if not history.record %} selected{% endif %}>every record</option>
-      {% for name in history.records %}
-      <option value="{{ name }}"{% if name == history.record %} selected{% endif %}>{{ name }}</option>
+      {% for group in history.groups %}
+      <optgroup label="{{ group.label }}">
+        {% for name in group.records %}
+        <option value="{{ name }}"{% if name == history.record %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </optgroup>
       {% endfor %}
     </select>
-    <button type="submit" class="btn btn-sm btn-outline-secondary">Show</button>
   </form>
 </div>
 <p class="small text-secondary">

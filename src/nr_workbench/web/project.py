@@ -717,12 +717,26 @@ class ProjectData:
         """The catalog's history, newest first, for the history page
         (:func:`nr_workbench.web.catalog_history.catalog_history`).
 
+        Every record the catalog holds is offered to choose from; a catalog
+        that cannot be read offers those the log names, and the page still
+        shows the log.
+
         Args:
             record: The one record to show; every record when ``None``.
         """
+        from nr_workbench.experiment.changelog import run_record, sample_record
+        from nr_workbench.experiment.store import CatalogError, ParquetCatalogStore
         from nr_workbench.web.catalog_history import catalog_history
 
-        return catalog_history(self.root, self.layout.experiment_dir, record)
+        try:
+            catalog = ParquetCatalogStore.for_project(self.root).load()
+        except CatalogError:
+            held: list[str] = []
+        else:
+            held = [sample_record(sample) for sample in catalog.samples] + [
+                run_record(key) for key in catalog.runs
+            ]
+        return catalog_history(self.root, self.layout.experiment_dir, record, held)
 
     def record_tiled_history(self, record: str) -> dict[str, Any]:
         """Tiled's versions of a catalog record, newest first, as

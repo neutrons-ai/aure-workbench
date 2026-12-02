@@ -13,7 +13,7 @@ on request (:meth:`nr_workbench.web.project.ProjectData.record_tiled_history`).
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +59,10 @@ def read_log(directory: Path) -> tuple[list[dict[str, Any]], int]:
 
 
 def catalog_history(
-    root: Path, directory: Path, record: str | None = None
+    root: Path,
+    directory: Path,
+    record: str | None = None,
+    held: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The history page's content.
 
@@ -67,15 +70,19 @@ def catalog_history(
         root: The project, for the links to each sample's page.
         directory: The catalog's directory.
         record: The one record to show; every record when ``None``.
+        held: The records the catalog holds, by their names in the log.
 
     Returns:
-        ``record``, its ``link`` (the page it is edited on), ``records``
-        (each named in the log, the experiment's context first, then
-        samples, then runs), ``entries`` (newest first) and ``unreadable``
-        (the lines that could not be read).
+        ``record``, its ``link`` (the page it is edited on), ``groups`` (the
+        records to choose from: the experiment's context, each sample and
+        each run the catalog holds or the log names, and the one shown,
+        grouped, as ``label`` and ``records``), ``entries`` (newest first)
+        and ``unreadable`` (the lines that could not be read).
     """
     lines, unreadable = read_log(directory)
-    records = sorted({line["record"] for line in lines}, key=_order)
+    named = {EXPERIMENT_RECORD, *held, *(line["record"] for line in lines)}
+    if record:
+        named.add(record)
     chosen = [line for line in lines if record is None or line["record"] == record]
     # Newest first: of two lines of one second, the one written later.
     ordered = [
@@ -89,16 +96,37 @@ def catalog_history(
     return {
         "record": record,
         "link": _link(root, record) if record else None,
-        "records": records,
+        "groups": _groups(named),
         "entries": [_entry(root, line) for line in ordered],
         "unreadable": unreadable,
     }
 
 
+def _groups(names: set[str]) -> list[dict[str, Any]]:
+    """*names* grouped for the record picker, in its order: the experiment's
+    context, samples by id, runs by number, and anything else."""
+
+    def group(name: str) -> int:
+        if name == EXPERIMENT_RECORD:
+            return 0
+        if name.startswith("samples/"):
+            return 1
+        return 2 if name.startswith("runs/") else 3
+
+    labels = ("The experiment", "Samples", "Runs", "Other")
+    return [
+        {"label": label, "records": mine}
+        for number, label in enumerate(labels)
+        if (mine := sorted((n for n in names if group(n) == number), key=_order))
+    ]
+
+
 def _order(name: str) -> tuple[int, str]:
-    if name == EXPERIMENT_RECORD:
-        return (0, "")
-    return (1 if name.startswith("samples/") else 2, name)
+    """Runs by number, then kind; anything else by name."""
+    run, _, kind = name.removeprefix("runs/").partition("-")
+    if name.startswith("runs/") and run.isdigit():
+        return (int(run), kind)
+    return (0, name)
 
 
 def _entry(root: Path, line: Mapping[str, Any]) -> dict[str, Any]:
