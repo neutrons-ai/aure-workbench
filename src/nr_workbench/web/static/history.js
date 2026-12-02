@@ -23,6 +23,34 @@
     return div;
   }
 
+  // One field a version changed: inline when short, its differences in a
+  // toggle when not. The first version says what it was made with.
+  function change(field, first) {
+    const name = document.createElement("span");
+    name.className = "mono";
+    name.textContent = field.name;
+    if (field.diff === null) {
+      const div = document.createElement("div");
+      div.className = "history-field";
+      div.append(name, first ? `: ${field.now}` : `: ${field.was} → ${field.now}`);
+      return div;
+    }
+    const details = document.createElement("details");
+    details.className = "history-version";
+    const summary = document.createElement("summary");
+    summary.append(name, first ? ": as made" : ": what changed");
+    const pre = document.createElement("pre");
+    pre.className = "diff";
+    for (const d of field.diff) {
+      const span = document.createElement("span");
+      span.className = `diff-line diff-${d.kind}`;
+      span.textContent = d.line;
+      pre.append(span);
+    }
+    details.append(summary, pre);
+    return details;
+  }
+
   function render(body) {
     out.replaceChildren(line(body.where, "mono text-secondary"));
     const list = document.createElement("ol");
@@ -42,6 +70,9 @@
           ? version.changed.join(", ")
           : "nothing but who pushed it and when";
         item.append(line(`changed: ${what}`));
+      }
+      for (const field of version.fields || []) {
+        item.append(change(field, version.changed === null));
       }
       for (const [file, seen] of Object.entries(version.notes || {})) {
         const badge = document.createElement("span");

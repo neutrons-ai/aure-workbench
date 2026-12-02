@@ -26,6 +26,7 @@ from nr_workbench.experiment.model import (
 from nr_workbench.experiment.store import ParquetCatalogStore
 from nr_workbench.provenance import curation
 
+from .test_settings_page_browser import browser, page  # noqa: F401 - fixtures
 from .test_tiled_analysis import experiment, pushed  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
     FakeNode,
@@ -46,7 +47,7 @@ def client(root: Path, *, writable: bool = True):
     return create_app(root, writable=writable, autostart=False).test_client()
 
 
-def page(root: Path, query: str = "", **kwargs: Any) -> str:
+def rendered(root: Path, query: str = "", **kwargs: Any) -> str:
     answer = client(root, **kwargs).get(f"/history{query}")
     assert answer.status_code == 200
     return answer.get_data(as_text=True)
@@ -88,7 +89,7 @@ def test_the_page_lists_each_change_newest_first_with_its_values(
         runs=[RunChange(RunKey(234277), 0, {"condition": "OCV"})],
     )
 
-    html = page(project)
+    html = rendered(project)
 
     first, second, third = entries(html)
     assert "2026-12-02T11:00:00Z" in first and "runs/234277-steady" in first
@@ -111,7 +112,7 @@ def test_of_two_saves_in_one_second_the_later_comes_first(project: Path) -> None
         samples=[SampleChange("S1", 1, {"title": "Pt"})],
     )
 
-    newer, older = entries(page(project))
+    newer, older = entries(rendered(project))
 
     assert "revision 1 → 2" in newer and "made" in older
 
@@ -131,8 +132,8 @@ def test_a_record_chosen_shows_its_lines_alone_and_links_its_page(
     )
     (project / "samples" / "S1").mkdir(parents=True, exist_ok=True)
 
-    sample = page(project, "?record=samples/S1")
-    run = page(project, "?record=runs/234277-steady")
+    sample = rendered(project, "?record=samples/S1")
+    run = rendered(project, "?record=runs/234277-steady")
 
     assert len(entries(sample)) == 1 and "samples/S1" in entries(sample)[0]
     assert '<a class="small" href="/s/S1">its page</a>' in sample
@@ -152,7 +153,7 @@ def test_text_on_several_lines_is_shown_as_what_changed(project: Path) -> None:
         experiment=ExperimentChange(1, {"notes": "The cell.\nLiPF6 in EC:DMC."}),
     )
 
-    html = page(project, "?record=experiment")
+    html = rendered(project, "?record=experiment")
 
     assert '<summary><span class="mono">notes</span>: what changed</summary>' in html
     assert '<span class="diff-line diff-add">+LiPF6 in EC:DMC.</span>' in html
@@ -191,8 +192,8 @@ def test_a_pull_says_who_pushed_on_tiled_and_a_push_where_it_wrote(
         ],
     )
 
-    pushed_line, pulled_line = entries(page(project))
-    html = page(project)
+    pushed_line, pulled_line = entries(rendered(project))
+    html = rendered(project)
 
     assert "nrw tiled push" in pushed_line and "(revision 2)" in pushed_line
     assert (
@@ -217,14 +218,14 @@ def test_lines_that_cannot_be_read_are_counted_and_the_rest_shown(
     with (project / "experiment" / changelog.CHANGES_FILE).open("a") as handle:
         handle.write("<<<<<<< HEAD\n")
 
-    html = page(project)
+    html = rendered(project)
 
     assert "1 line(s) of <code>experiment/changes.jsonl</code>" in html
     assert len(entries(html)) == 1
 
 
 def test_a_project_with_no_log_says_nothing_is_recorded(project: Path) -> None:
-    html = page(project)
+    html = rendered(project)
 
     assert "Nothing recorded yet" in html
     assert 'id="tiled-history-load"' not in html
@@ -247,7 +248,7 @@ def test_tileds_versions_of_a_record_say_who_pushed_each_and_what_changed(
     )
     pushed(project)
 
-    html = page(project, "?record=samples/S1")
+    html = rendered(project, "?record=samples/S1")
     answer = client(project).get("/api/history/tiled?record=samples/S1")
 
     assert 'data-url="/api/history/tiled?record=samples/S1"' in html
@@ -257,6 +258,36 @@ def test_tileds_versions_of_a_record_say_who_pushed_each_and_what_changed(
     newest, oldest = body["versions"]
     assert newest["current"] and newest["changed"] == ["title"]
     assert "by alice" in newest["signature"] and oldest["changed"] is None
+    assert newest["fields"] == [
+        {"name": "title", "was": "Cu/Pt", "now": "Cu/Pt, annealed", "diff": None}
+    ]
+    made = {field["name"]: field["now"] for field in oldest["fields"]}
+    assert made["title"] == "Cu/Pt" and made["sample_id"] == "S1"
+    assert "rev" not in made and "pushed_by" not in made
+
+
+def test_a_versions_text_on_several_lines_is_given_as_what_changed(
+    project: Path, tiled: FakeTiled, experiment: FakeNode
+) -> None:
+    save(
+        project,
+        "2026-12-02T09:00:00Z",
+        experiment=ExperimentChange(0, {"notes": "The cell.\nThe electrolyte."}),
+    )
+    pushed(project)
+    save(
+        project,
+        "2026-12-02T10:00:00Z",
+        experiment=ExperimentChange(1, {"notes": "The cell.\nLiPF6 in EC:DMC."}),
+    )
+    pushed(project)
+
+    body = client(project).get("/api/history/tiled?record=experiment").get_json()
+
+    (notes,) = body["versions"][0]["fields"]
+    lines = [(d["kind"], d["line"]) for d in notes["diff"]]
+    assert ("del", "-The electrolyte.") in lines
+    assert ("add", "+LiPF6 in EC:DMC.") in lines
 
 
 def test_tileds_versions_are_offered_and_read_only_from_this_machine(
@@ -264,7 +295,7 @@ def test_tileds_versions_are_offered_and_read_only_from_this_machine(
 ) -> None:
     catalogued(project)
 
-    html = page(project, "?record=samples/S1", writable=False)
+    html = rendered(project, "?record=samples/S1", writable=False)
     answer = client(project, writable=False).get("/api/history/tiled?record=samples/S1")
 
     assert 'id="tiled-history-load"' not in html
@@ -332,3 +363,46 @@ def test_each_catalog_record_has_a_clock_that_opens_its_history_in_a_new_tab(
     }
     (sample_clock,) = clocks(sample_page)
     assert 'href="/history?record=samples/S1"' in sample_clock
+
+
+# --------------------------------------------------------------------------
+# In a browser
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_in_a_browser_each_of_tileds_versions_shows_what_it_changed(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, page: Any
+) -> None:
+    from nr_workbench.web.app import create_app
+
+    from .test_fits_page_browser import serving
+
+    catalogued(project)
+    pushed(project)
+    save(
+        project,
+        "2026-12-02T10:00:00Z",
+        samples=[SampleChange("S1", 1, {"title": "Cu/Pt, annealed"})],
+    )
+    pushed(project)
+
+    with serving(create_app(project, autostart=False)) as served:
+        page.send("Page.navigate", url=f"{served.url}/history?record=samples/S1")
+        page.wait_for(
+            "document.getElementById('tiled-history-load') !== null"
+            " && document.readyState === 'complete'",
+            what="the history page",
+        )
+        page.js("document.getElementById('tiled-history-load').click()")
+        page.wait_for(
+            "document.querySelectorAll('#tiled-history li').length === 2",
+            what="Tiled's two versions",
+        )
+        newest = page.js("document.querySelector('#tiled-history li').textContent")
+        assert "title: Cu/Pt → Cu/Pt, annealed" in newest
+        oldest = page.js(
+            "document.querySelectorAll('#tiled-history li')[1].textContent"
+        )
+        assert "title: Cu/Pt" in oldest and "→" not in oldest
+        assert page.errors == []

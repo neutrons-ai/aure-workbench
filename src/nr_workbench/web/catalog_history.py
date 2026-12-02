@@ -138,15 +138,38 @@ def _entry(root: Path, line: Mapping[str, Any]) -> dict[str, Any]:
         "detail": detail,
         "revision": revision,
         "fields": [
-            _field(str(name), change)
+            field_change(str(name), change.get("was"), change.get("now"))
             for name, change in fields.items()
             if isinstance(change, Mapping)
         ],
     }
 
 
-def _field(name: str, change: Mapping[str, Any]) -> dict[str, Any]:
-    was, now = change.get("was"), change.get("now")
+def version_changes(
+    before: Mapping[str, Any] | None, record: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """What one of Tiled's versions of a catalog record changed from the
+    version *before* it: each changed field, as :func:`field_change` gives
+    it. The first version, with none before it, gives each field it was made
+    with."""
+    from nr_workbench.tiled.history import NOT_PARTS, changed_parts
+
+    if before is None:
+        return [
+            field_change(name, None, value)
+            for name, value in record.items()
+            if name not in NOT_PARTS and _text(value)
+        ]
+    return [
+        field_change(name, before.get(name), record.get(name))
+        for name in changed_parts(before, record)
+    ]
+
+
+def field_change(name: str, was: Any, now: Any) -> dict[str, Any]:
+    """One field's change: its ``name``, ``was`` and ``now`` as the page writes
+    them inline, and ``diff``, the differences between them when either is
+    long or on several lines, ``None`` otherwise."""
     shown: dict[str, Any] = {"name": name, "was": _shown(was), "now": _shown(now)}
     if _short(was) and _short(now):
         shown["diff"] = None
@@ -163,7 +186,13 @@ def _short(value: Any) -> bool:
 
 
 def _text(value: Any) -> str:
-    return "" if value is None else str(value)
+    """A value as text: a record's nested value, such as its links, as
+    formatted JSON, so that its differences read line by line."""
+    if value is None:
+        return ""
+    if isinstance(value, Mapping | list):
+        return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False)
+    return str(value)
 
 
 def _shown(value: Any) -> str:
@@ -172,7 +201,7 @@ def _shown(value: Any) -> str:
         return "—"
     if value == "":
         return "(empty)"
-    return str(value)
+    return _text(value)
 
 
 def _link(root: Path, record: str) -> str | None:

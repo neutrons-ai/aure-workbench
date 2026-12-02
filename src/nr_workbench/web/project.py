@@ -729,6 +729,10 @@ class ProjectData:
         ``nrw tiled history`` reads them: who pushed each and when, when
         Tiled replaced it, and which fields changed from the version before.
 
+        Each version's ``fields`` are what it changed: each changed field's
+        value before and after
+        (:func:`~nr_workbench.web.catalog_history.version_changes`).
+
         Args:
             record: ``experiment``, ``samples/<id>`` or ``runs/<run>-<kind>``.
 
@@ -745,6 +749,7 @@ class ProjectData:
             signature,
             versions,
         )
+        from nr_workbench.web.catalog_history import version_changes
 
         address, experiment = self._experiment_on_tiled()
         where = f"{address}/{CONTEXT}"
@@ -759,6 +764,9 @@ class ProjectData:
                     changed_parts(before.record, version.record)
                     if before is not None
                     else None
+                ),
+                "fields": version_changes(
+                    before.record if before is not None else None, version.record
                 ),
             }
             for version, before in pairs(versions(node, part))
