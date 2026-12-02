@@ -1,4 +1,5 @@
-"""The sample page in a real browser: the Measurements list drives the R(Q) plot.
+"""The sample page in a real browser: the Measurements list drives the R(Q) plot;
+and what the legends of the sample and fit pages call each curve.
 
 Skipped where there is no Chrome, as the other browser tests are.
 """
@@ -21,7 +22,13 @@ from .test_settings_page_browser import (  # noqa: F401 - fixtures
     browser,
     page,
 )
-from .test_web import _assess_with_evidence, two_fits, write_reduced  # noqa: F401
+from .test_web import (  # noqa: F401
+    _assess_with_evidence,
+    fit_record_reading,
+    two_fits,
+    write_exports,
+    write_reduced,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -58,14 +65,15 @@ def test_unticking_a_run_takes_it_off_the_plot_and_ticking_puts_it_back(
         "(document.getElementById('plot-refl') || {}).data !== undefined",
         what="the plot",
     )
-    assert shown(page) == ["100001#1", "100001#2", "100002 combined"]
+    everything = ["100001 · segment 1", "100001 · segment 2", "100002 · combined"]
+    assert shown(page) == everything
 
     page.js("document.querySelector('[data-run=\"100001\"]').click()")
     page.wait_for(
         "document.getElementById('plot-refl').data.some(t => t.visible === 'legendonly')",
         what="the run to be hidden",
     )
-    assert shown(page) == ["100002 combined"]
+    assert shown(page) == ["100002 · combined"]
     # The remaining run keeps its colour: every trace is still built.
     assert page.js("document.getElementById('plot-refl').data.length") == 3
 
@@ -74,7 +82,100 @@ def test_unticking_a_run_takes_it_off_the_plot_and_ticking_puts_it_back(
         "!document.getElementById('plot-refl').data.some(t => t.visible === 'legendonly')",
         what="the run to be back",
     )
-    assert shown(page) == ["100001#1", "100001#2", "100002 combined"]
+    assert shown(page) == everything
+
+
+@pytest.fixture
+def measured_site(project: Path) -> Iterator[Site]:
+    """Sample1 holding the reference runs, whose headers record each angle."""
+    from nr_workbench.web.app import create_app
+
+    from .experiment_fixtures import copy_reference
+
+    copy_reference(project / "samples" / "Sample1" / "data" / "steady")
+    with serving(create_app(project, autostart=False)) as served:
+        yield served
+
+
+def test_the_legend_names_each_curve_by_its_run_and_angle(
+    page: Page, measured_site: Site
+) -> None:
+    page.send("Page.navigate", url=f"{measured_site.url}/s/Sample1")
+    page.wait_for(
+        "document.readyState === 'complete' && "
+        "(document.getElementById('plot-refl') || {}).data !== undefined",
+        what="the plot",
+    )
+
+    assert shown(page) == [
+        f"{run} · {angle}°"
+        for run in (218386, 218393)
+        for angle in ("0.45", "1.20", "3.50")
+    ]
+    assert (
+        page.js("document.getElementById('plot-refl').layout.legend.title.text")
+        == "run · angle"
+    )
+
+
+FIT = "20260101-000000Z-0000aaaa"
+
+
+@pytest.fixture
+def fit_site(project: Path) -> Iterator[Site]:
+    """A fit of run 218386's three angles, whose exported profiles are one."""
+    import json
+
+    from nr_workbench.provenance.index import FitIndex
+    from nr_workbench.web.app import create_app
+
+    directory = fit_record_reading(project, (1, 2, 3), FIT)
+    names = ["ocv1#0", "ocv1#1", "ocv1#2"]
+    (directory / "manifest.json").write_text(
+        json.dumps(
+            {
+                "status": "ok",
+                "info": {
+                    "chisq": 1.1,
+                    "n_free": 1,
+                    "n_points": 30,
+                    "models": [{"index": i, "name": n} for i, n in enumerate(names, 1)],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_exports(directory / "fit", [4.0, 4.0, 4.0])
+    FitIndex(project / ".nrw" / "index.jsonl").append(
+        {"fit_id": FIT, "sample": "Sample1", "model": "m", "status": "ok"}
+    )
+    with serving(create_app(project, autostart=False)) as served:
+        yield served
+
+
+def test_a_fits_legends_name_each_angle_and_draw_the_states_profile_once(
+    page: Page, fit_site: Site
+) -> None:
+    page.send("Page.navigate", url=f"{fit_site.url}/f/{FIT}")
+    page.wait_for(
+        "document.readyState === 'complete' && "
+        "(document.getElementById('plot-sld') || {}).data !== undefined",
+        what="the plots",
+    )
+
+    in_legend = page.js(
+        "document.getElementById('plot-fit').data"
+        ".filter(t => t.showlegend !== false).map(t => t.name)"
+    )
+    assert in_legend == ["ocv1 · 0.45°", "ocv1 · 1.20°", "ocv1 · 3.50°"]
+    assert page.js("document.getElementById('plot-sld').data.map(t => t.name)") == [
+        "ocv1"
+    ]
+    titles = page.js(
+        "['plot-fit', 'plot-sld'].map(id => "
+        "document.getElementById(id).layout.legend.title.text)"
+    )
+    assert titles == ["state · angle", "state"]
 
 
 def _drag(page: Page, dx: float, *, clicks: int = 1) -> None:

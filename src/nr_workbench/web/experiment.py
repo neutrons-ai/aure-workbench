@@ -444,6 +444,8 @@ class ExperimentData:
                 continue
             payload = curve.as_dict()
             payload["run"] = key.run
+            if source_file.segment is not None:
+                payload["segment"] = source_file.segment
             if theta is not None:
                 payload["theta"] = theta
             curves.append(payload)
@@ -474,6 +476,8 @@ class ExperimentData:
                 continue
             payload = curve.as_dict()
             payload["run"] = run
+            if held.segments:
+                payload["segment"] = held.segments[index]
             if theta is not None:
                 payload["theta"] = theta
             curves.append(payload)

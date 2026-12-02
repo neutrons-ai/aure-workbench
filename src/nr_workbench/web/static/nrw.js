@@ -27,9 +27,11 @@ const NRW = (function () {
     modeBarButtonsToRemove: ["lasso2d", "select2d"],
   };
 
-  /* Qualitative palette, colour-blind safe (Okabe-Ito). Steady states are
-   * distinguished by colour and angle segments by marker, so a reader can tell
-   * "different state" from "different angle" without the legend. */
+  /* Qualitative palette, colour-blind safe (Okabe-Ito). On the data pages each
+   * run has a colour and each of its angles a marker, so a reader can tell
+   * "different run" from "different angle" without the legend. On a fit's
+   * page each fitted curve has a colour, and its SLD profile takes the same
+   * one. */
   const PALETTE = [
     "#0072b2",
     "#d55e00",
@@ -43,6 +45,69 @@ const NRW = (function () {
 
   function colourFor(index) {
     return PALETTE[index % PALETTE.length];
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Legend entries                                                      */
+  /* ------------------------------------------------------------------ */
+
+  /* What a curve or profile is called in a legend. A data page's curve is
+   * its run and its angle ("100001 · 0.45°"), or its segment when its file
+   * records no angle, or "combined". A fitted curve is its state and its
+   * angle, or a series slice's time ("tnr · 508 s"); a state's one SLD
+   * profile is the state alone. Anything else keeps its recorded label.
+   * `head` and `kind` say which of these it is, for the legend's title. */
+  function described(item) {
+    if (item.run !== undefined) {
+      if (item.theta != null) {
+        return { head: "run", kind: "angle", text: item.run + " · " + angleText(item.theta) };
+      }
+      if (item.segment != null) {
+        return { head: "run", kind: "segment", text: item.run + " · segment " + item.segment };
+      }
+      return { head: "run", kind: "combined", text: item.run + " · combined" };
+    }
+    if (item.state !== undefined) {
+      if (item.time != null) {
+        return { head: "state", kind: "time", text: item.state + " · " + item.time.toFixed(0) + " s" };
+      }
+      if (item.theta != null) {
+        return { head: "state", kind: "angle", text: item.state + " · " + angleText(item.theta) };
+      }
+      return { head: "state", kind: null, text: item.state };
+    }
+    return { head: null, kind: null, text: item.label };
+  }
+
+  /* The angle as the runs table shows it. */
+  function angleText(theta) {
+    return theta.toFixed(2) + "°";
+  }
+
+  function curveName(item) {
+    return described(item).text;
+  }
+
+  /* The legend's title: what its entries are, e.g. "run · angle". Undefined
+   * when they are only their recorded labels. */
+  function legendTitle(items) {
+    const heads = [];
+    const kinds = [];
+    items.forEach(function (item) {
+      const said = described(item);
+      if (said.head && heads.indexOf(said.head) === -1) heads.push(said.head);
+      if (said.kind && kinds.indexOf(said.kind) === -1) kinds.push(said.kind);
+    });
+    if (!heads.length) return undefined;
+    return heads.join(" or ") + (kinds.length ? " · " + kinds.join(" or ") : "");
+  }
+
+  /* A panel's legend, with its title when the entries have one. */
+  function legendFor(items) {
+    const legend = { font: { size: 10 }, x: 1.005, y: 1 };
+    const title = legendTitle(items);
+    if (title) legend.title = { text: title, font: { size: 10 } };
+    return legend;
   }
 
   /* ------------------------------------------------------------------ */
@@ -91,10 +156,10 @@ const NRW = (function () {
         error_y: dy ? { type: "data", array: dy, visible: true, width: 0, thickness: 0.6 } : undefined,
         mode: "markers",
         type: "scattergl",
-        name: curve.label,
+        name: curveName(curve),
         legendgroup: key,
         marker: { color: colour, symbol: symbol, size: 4 },
-        hovertemplate: curve.label + "<br>Q=%{x:.5f}<br>%{y:.4g}<extra></extra>",
+        hovertemplate: curveName(curve) + "<br>Q=%{x:.5f}<br>%{y:.4g}<extra></extra>",
       };
     });
   }
@@ -130,7 +195,7 @@ const NRW = (function () {
           exponentformat: "power",
         },
         showlegend: true,
-        legend: { font: { size: 10 }, orientation: "v", x: 1.005, y: 1 },
+        legend: Object.assign(legendFor(curves), { orientation: "v" }),
         hovermode: "closest",
         uirevision: "refl",
       };
@@ -428,8 +493,9 @@ const NRW = (function () {
   /* Fit detail                                                          */
   /* ------------------------------------------------------------------ */
 
-  /* Data and model per experiment, with a normalised-residual strip below.
-   * The residual is what shows a systematic misfit that a log-R plot hides. */
+  /* Data and model for each fitted curve -- one per angle file or series
+   * slice -- with a normalised-residual strip below. The residual is what
+   * shows a systematic misfit that a log-R plot hides. */
   function fitPanel(divId, residualId, curves) {
     if (!HAVE_PLOTLY) return;
 
@@ -437,6 +503,7 @@ const NRW = (function () {
     const residualTraces = [];
     curves.forEach(function (curve, i) {
       const colour = colourFor(i);
+      const name = curveName(curve);
       dataTraces.push({
         x: curve.q,
         y: curve.r,
@@ -445,10 +512,10 @@ const NRW = (function () {
           : undefined,
         mode: "markers",
         type: "scattergl",
-        name: curve.label,
+        name: name,
         legendgroup: curve.label,
         marker: { color: colour, size: 3.5 },
-        hovertemplate: curve.label + "<br>Q=%{x:.5f}<br>R=%{y:.4g}<extra></extra>",
+        hovertemplate: name + "<br>Q=%{x:.5f}<br>R=%{y:.4g}<extra></extra>",
       });
       if (curve.theory) {
         dataTraces.push({
@@ -456,7 +523,7 @@ const NRW = (function () {
           y: curve.theory,
           mode: "lines",
           type: "scattergl",
-          name: curve.label + " fit",
+          name: name + " fit",
           legendgroup: curve.label,
           showlegend: false,
           line: { color: colour, width: 1.4 },
@@ -471,11 +538,11 @@ const NRW = (function () {
           }),
           mode: "markers",
           type: "scattergl",
-          name: curve.label,
+          name: name,
           legendgroup: curve.label,
           showlegend: false,
           marker: { color: colour, size: 3 },
-          hovertemplate: curve.label + "<br>Q=%{x:.5f}<br>%{y:.2f}σ<extra></extra>",
+          hovertemplate: name + "<br>Q=%{x:.5f}<br>%{y:.2f}σ<extra></extra>",
         });
       }
     });
@@ -488,7 +555,7 @@ const NRW = (function () {
         font: FONT,
         xaxis: { type: "log", showticklabels: false, zeroline: false },
         yaxis: { title: { text: "R" }, type: "log", exponentformat: "power" },
-        legend: { font: { size: 10 }, x: 1.005, y: 1 },
+        legend: legendFor(curves),
         hovermode: "closest",
         uirevision: "fit",
       },
@@ -539,15 +606,20 @@ const NRW = (function () {
       return profile.z.map(function (z) { return z - d; });
     }
 
+    /* A state whose angles share one profile arrives as one entry, so this
+     * draws one line per state, and one per series slice. Each takes the
+     * colour of its first curve in the reflectivity panel. */
     const traces = profiles.map(function (profile, i) {
+      const name = curveName(profile);
+      const position = profile.index !== undefined ? profile.index - 1 : i;
       return {
         x: shifted(profile),
         y: profile.rho,
         mode: "lines",
         type: "scattergl",
-        name: profile.label,
-        line: { color: colourFor(i), width: 1.4 },
-        hovertemplate: profile.label + "<br>z=%{x:.1f} Å<br>ρ=%{y:.4g}<extra></extra>",
+        name: name,
+        line: { color: colourFor(position), width: 1.4 },
+        hovertemplate: name + "<br>z=%{x:.1f} Å<br>ρ=%{y:.4g}<extra></extra>",
       };
     });
     Plotly.newPlot(
@@ -562,7 +634,7 @@ const NRW = (function () {
           },
         },
         yaxis: { title: { text: "SLD (10⁻⁶ Å⁻²)" } },
-        legend: { font: { size: 10 }, x: 1.005, y: 1 },
+        legend: legendFor(profiles),
         uirevision: "sld",
       },
       CONFIG
