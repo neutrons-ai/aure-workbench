@@ -90,6 +90,15 @@ body {
   color: var(--bs-secondary-color);
 }
 
+/* A value in the conflict dialog: a fit's notes run long. */
+.expt-conflict-value {
+  display: block;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+}
+
 /* A clock beside a catalog record: its history, in a new tab. */
 .history-clock {
   display: inline-flex;

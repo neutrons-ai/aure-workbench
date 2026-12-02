@@ -43,6 +43,10 @@ nrw experiment apply               # shows what would be written; changes nothin
 nrw experiment apply --write       # writes it
 ```
 
+On the page, saving is the only step: what the commands record is written into
+`samples/` by `nrw experiment apply --write`, or by the page's next save of the
+sample.
+
 ## Settings
 
 The Settings page sets what the Experiment page watches. Everything it saves
@@ -166,7 +170,7 @@ doctor` names the folder and how many runs it holds.
 `samples/<id>/data/steady/` are listed too, as **in sample**, with the sample
 whose folder holds them, their segments and angles. They are organized like
 any other run: assign them, give them a type and a condition, fill in their
-sample's context, and apply. Their quick look reads the sample's own files.
+sample's context, and save. Their quick look reads the sample's own files.
 Until a run is assigned, its sample column names the folder, as `Cu (folder)`.
 Click the sample to fill in its context: it opens for editing although the
 catalog does not hold it yet, and its first save records it, with the runs its
@@ -192,9 +196,9 @@ page keeps showing what it last saw and says so, rather than hanging.
 **What has arrived is used.** A run's angle segments are reduced as each angle
 finishes measuring: in the reference experiment, run 218386's three segments
 landed 15 and then 52 minutes apart. Once a run's files have been unchanged for
-the settle time (`settle_seconds`), the run is complete and apply copies what
-is there. A segment that lands later is more data for the same run: the run is
-*arriving* again until it settles, and the next apply copies the new file
+the settle time (`settle_seconds`), the run is complete, and the page copies
+what is there into its sample. A segment that lands later is more data for the
+same run: the run is *arriving* again until it settles, and is then copied
 beside the others. When the header says how many segments were planned, the
 reason says how many are here so far ("2 of 3 planned segments so far"); it
 holds nothing back.
@@ -252,8 +256,8 @@ realigned after mounting`), so nobody has to guess later which measurement a
 note is about.
 
 A run switched to **excluded** (the bar's **Exclude** does the same for several
-at once) stays in its sample but out of its data: the next apply leaves it out
-of the table and moves its copy out of `data/steady/`. Say why in its notes.
+at once) stays in its sample but out of its data: saving it leaves it out of
+the table and moves its copy out of `data/steady/`. Say why in its notes.
 They stay in the catalog and on the page, but are not written into
 `sample.md`, whose readers would otherwise look for the run's data.
 
@@ -270,24 +274,27 @@ A run's notes may not hold `<!--`, `-->` or a table with a Run column either.
 A heading line in them is kept: sample.md indents a note's lines under its
 run, where no reader takes one for a heading.
 
-## Applying
+## What saving writes into samples/
 
-**Review** shows exactly what apply would do:
+Each **Save** writes the catalog and, at once, the samples it touched: a run
+saved in a sample is copied into it, one moved out of it or excluded is moved
+out, and `sample.md` is written again. The message says what was written. A
+run that is still arriving is copied when it settles, while the page is open.
 
-- **+ copy**: new files into `samples/<id>/data/steady/`. These are the files a
+- **copy**: new files into `samples/<id>/data/steady/`. These are the files a
   fit reads: each run's angle segments, which fits co-refine. A combined curve
   beside them stays at the source. A run that has only a combined curve is
   copied as that.
-- **− move-out**: copies of runs you have since excluded, or moved to another
+- **move-out**: copies of runs you have since excluded, or moved to another
   sample, go to `samples/<id>/data/excluded/<run>/`. They are moved back if you
   include the run again. They are never deleted.
-- **· in-place**: files a sample's `data/steady/` already holds, put there by
+- **in-place**: files a sample's `data/steady/` already holds, put there by
   hand, for a run assigned to it that the data folder does not list. They are
   where a fit reads them, so nothing is copied, and they are left as they are.
 - **sample.md**: created, updated, or left alone, with the reason.
 
-Nothing is ever overwritten. Each case below is shown and left alone for you to
-decide:
+Nothing is ever overwritten. The **samples/** panel lists each case below,
+left alone for you to decide:
 
 - **source-changed**: the facility's file was re-reduced after it was copied.
 - **local-edited**: the copy in the sample was edited.
@@ -295,7 +302,11 @@ decide:
 - **sample.md edited by hand**: kept as it is. The catalog's version goes
   beside it as `sample.md.nrw-new`.
 
-`samples/<id>/data/sources.json` records what apply copied and from which
+When a save cannot reach `samples/` (the data source does not answer, say),
+the save is still made, the message says why, and the panel names the samples
+not written yet, with **Write it now**.
+
+`samples/<id>/data/sources.json` records what was copied and from which
 version of the source file; it is how those cases are told apart.
 
 Only runs that are *complete* are copied. A run's files are copied together or
@@ -303,7 +314,7 @@ not at all.
 
 ## Models
 
-Once a sample has data, the **Models** panel below Apply writes a model spec
+Once a sample has data, the **Models** panel below **samples/** writes a model spec
 for it: give the model a name and click **New model**. The spec is exactly what
 `nrw model new <sample> --name <name> --from-notes` writes:
 
@@ -352,9 +363,9 @@ The description ends by saying which run the fit is of, and its files: the
 other runs the sample's text names are context. *Fits to perform* is not sent:
 it is the sample's plan, and often names runs a fit of one run is not given.
 
-AuRE reads `sample.md` as it is on disk. Edits saved on this page reach the
-file only when you **Apply**, and the Models panel says so when there are some
-it does not have yet.
+AuRE reads `sample.md` as it is on disk. Edits saved on this page reach it as
+they are saved; when one has not (a `sample.md` edited by hand, say), the Models
+panel says so.
 
 AuRE's own run is reconnaissance: the fit that counts is the one `nrw fit run`
 records. So the page goes on to import the spec AuRE proposed, generate its

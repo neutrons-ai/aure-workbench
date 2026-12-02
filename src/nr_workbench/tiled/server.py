@@ -53,6 +53,10 @@ class NoServer(TiledSyncError):
     """``TILED_URL`` is set nowhere: nrw has no server to ask."""
 
 
+class LoginNeeded(TiledSyncError):
+    """Not logged in to the server, or the login has run out."""
+
+
 #: What :class:`NoServer` says.
 NO_SERVER = (
     "No Tiled server is set: paste the `nrw join` line you were sent, or put "
@@ -307,7 +311,7 @@ def talking(url: str, tiled: Library) -> Iterator[None]:
     except http_errors() as exc:
         raise TiledSyncError(f"{url} did not answer as asked: {exc}") from None
     except tiled.CannotRefresh:
-        raise TiledSyncError(
+        raise LoginNeeded(
             f"The login for {url} has run out: run `nrw tiled login`."
         ) from None
 
@@ -341,7 +345,7 @@ def connect(
             providers = context.server_info.authentication.providers
             if chosen.key is None and providers and not context.use_cached_tokens():
                 if not login:
-                    raise TiledSyncError(
+                    raise LoginNeeded(
                         f"Not logged in to {chosen.url}: run `nrw tiled login`."
                     )
                 # What the client's own `authenticate` does, given the one

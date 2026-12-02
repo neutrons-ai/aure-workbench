@@ -154,7 +154,7 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
             if container == SAMPLES
             else changelog.run_record(change.key)
         )
-        plan.origins[name] = _signed(there)
+        plan.origins[name] = signed_fields(there)
         action = "create" if local is None else "replace"
         plan.records.append(Pulled(action, path, () if local is None else changed))
 
@@ -176,7 +176,7 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
                 plan.refused.append((EXPERIMENT_LABEL, str(exc)))
             else:
                 plan.experiment = edit
-                plan.origins[changelog.EXPERIMENT_RECORD] = _signed(there)
+                plan.origins[changelog.EXPERIMENT_RECORD] = signed_fields(there)
                 action = "replace" if catalog.experiment.rev else "create"
                 plan.records.append(Pulled(action, EXPERIMENT_LABEL, changed))
         else:
@@ -206,7 +206,7 @@ def _samples_first(item: tuple[tuple[str, str], Any]) -> tuple[int, str]:
     return (0 if container == SAMPLES else 1, key)
 
 
-def _signed(there: Mapping[str, Any]) -> dict[str, Any]:
+def signed_fields(there: Mapping[str, Any]) -> dict[str, Any]:
     """Who pushed Tiled's copy, and when, as far as it says."""
     return {name: there[name] for name in SIGNED if there.get(name) is not None}
 

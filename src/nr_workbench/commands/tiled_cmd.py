@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -236,6 +236,11 @@ def status(project: Path) -> dict[str, Any]:
     )
     context_plan = plan_experiment(catalog, remote) if remote is not None else None
     records, only_on_tiled = _compared(planned, remote)
+    found = (
+        _sync_states(project, chosen.address(ipts), catalog, remote, node)
+        if remote is not None and remote.node is not None
+        else []
+    )
     return {
         "server": chosen.url,
         "server_set_in": chosen.source,
@@ -256,6 +261,9 @@ def status(project: Path) -> dict[str, Any]:
         # Each of this project's records against Tiled's copy.
         "records": records,
         "only_on_tiled": only_on_tiled,
+        # Each record not the same on both sides, and which side changed it
+        # since both last agreed (nr_workbench.tiled.sync).
+        "sync": found,
         "others": list(remote.others) if remote is not None else [],
         # The experiment's own context against Tiled's copy, in context/'s
         # own metadata.
@@ -277,6 +285,41 @@ def status(project: Path) -> dict[str, Any]:
         # The reduced files there against the data folder: what a pull copies.
         "data": _data_status(node, project) if node is not None else None,
     }
+
+
+def _sync_states(
+    project: Path, address: str, catalog: Any, remote: Any, experiment: Any
+) -> list[dict[str, Any]]:
+    """Each record, and each fit, not the same here and on Tiled: its state
+    against what both last agreed, and the fields each side changed."""
+    from nr_workbench.tiled.analysis import ANALYSIS_TREE
+    from nr_workbench.tiled.context import CONTEXT, read_remote
+    from nr_workbench.tiled.fit_sync import base_of, fit_states, held_back
+    from nr_workbench.tiled.sync import SAME, SyncBase, states
+
+    base = SyncBase(project, f"{address}/{CONTEXT}")
+    fits_base = base_of(project, address)
+    fits = fit_states(project, read_remote(experiment, ANALYSIS_TREE), fits_base.load())
+    held = set(held_back(fits, fits_base))
+    found = states(catalog, remote, base.load(), base.revs()) + fits
+    return [
+        {
+            "name": state.name,
+            "state": state.state,
+            "changed_here": list(state.changed_here),
+            "changed_tiled": list(state.changed_tiled),
+            "conflicts": list(state.conflicts),
+            # Whether both sides had agreed on it before: without, a
+            # difference says nothing of which side made it.
+            "agreed": state.base is not None,
+            # A fit only Tiled holds, which a sync leaves for a pull.
+            "alone": _alone(state),
+            # A fit starred before this checkout began to sync: kept back.
+            "held": state.name in held,
+        }
+        for state in found
+        if state.state != SAME
+    ]
 
 
 def _compared(
@@ -399,12 +442,27 @@ def _echo_context(found: dict[str, Any]) -> None:
     }
     if context and context["state"] in shown:
         click.echo(f"            the experiment's context {shown[context['state']]}")
-    for path in records["replace"]:
-        click.echo(f"  ~ {path}")
-    for path in records["create"]:
-        click.echo(f"  + {path}")
-    for path in found["only_on_tiled"]:
-        click.echo(f"  = {path}  (Tiled's alone: a push leaves it)")
+    for state in found["sync"]:
+        if state["alone"]:
+            click.echo(
+                f"  + {state['name']}  (on Tiled alone: `nrw tiled pull --fits` "
+                "rebuilds it)"
+            )
+            continue
+        if state["held"]:
+            click.echo(_HELD.format(name=state["name"]))
+            continue
+        _echo_state(
+            state["name"],
+            state["state"],
+            state["conflicts"]
+            or list(dict.fromkeys(state["changed_here"] + state["changed_tiled"])),
+            _conflict_said(
+                state["state"],
+                state["agreed"],
+                bool(state["changed_here"] or state["changed_tiled"]),
+            ),
+        )
     if found["others"]:
         click.echo(f"  others: {', '.join(found['others'])}  (not nrw's)")
 
@@ -580,6 +638,8 @@ def run_push(
                 held.append("these fits")
             if held:
                 click.echo(f"Tiled already holds {' and '.join(held)}.")
+            if not dry_run and remote is not None and catalog is not None:
+                _agreed(project, f"{place}/{CONTEXT}", catalog, remote)
             return
         if dry_run:
             click.echo("Nothing written (--dry-run).")
@@ -603,6 +663,10 @@ def run_push(
                 pushed_as=pushed_as,
                 where=f"{place}/{CONTEXT}",
             )
+        elif remote is not None and catalog is not None:
+            # Only fits to write: the catalog's records were compared all the
+            # same.
+            _agreed(project, f"{place}/{CONTEXT}", catalog, remote)
         if writes_fits:
             written = push(
                 experiment,
@@ -621,6 +685,7 @@ def run_push(
                 f"{place}/{ANALYSIS}",
             )
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
+            _keep_fits_agreed(project, place, experiment)
 
 
 def run_history(
@@ -711,6 +776,56 @@ def run_history(
         click.echo(f"{diff} is the same in every version.")
 
 
+def _agreed(project: Path, where: str, catalog: Any, remote: Any) -> None:
+    """Keep as the base each record the two sides hold alike
+    (:mod:`nr_workbench.tiled.sync`)."""
+    from nr_workbench.tiled.sync import agreed, held, here_revs, states
+
+    _keep_base(
+        project,
+        where,
+        agreed(states(catalog, remote, {})),
+        held(catalog, remote),
+        here_revs(catalog),
+    )
+
+
+def _keep_fits_agreed(project: Path, place: str, experiment: Any) -> None:
+    """Keep as the fits' base each fit the two sides hold alike, saying so
+    when it cannot be kept."""
+    from nr_workbench.tiled.analysis import ANALYSIS_TREE
+    from nr_workbench.tiled.context import read_remote
+    from nr_workbench.tiled.fit_sync import keep_agreed
+
+    try:
+        keep_agreed(project, place, read_remote(experiment, ANALYSIS_TREE))
+    except OSError as exc:
+        click.echo(
+            f"What this project's fits and Tiled's hold alike could not be noted "
+            f"({exc}); the next push or pull notes it."
+        )
+
+
+def _keep_base(
+    project: Path,
+    where: str,
+    agreed: Mapping[str, Any],
+    held: set[str],
+    revs: Mapping[str, int],
+) -> None:
+    """Keep the base, saying so when it cannot be kept: what was pushed or
+    pulled is done, and the next push or pull keeps it."""
+    from nr_workbench.tiled.sync import SyncBase
+
+    try:
+        SyncBase(project, where).record(agreed, held, revs)
+    except OSError as exc:
+        click.echo(
+            f"What this project and Tiled now hold alike could not be noted ({exc}); "
+            "the next push or pull notes it."
+        )
+
+
 def _push_context(
     project: Path,
     experiment: Any,
@@ -726,32 +841,24 @@ def _push_context(
     where: str,
 ) -> None:
     """Write the catalog's records that differ to ``context/``, each signed
-    with who pushed it, and log each one written in the catalog's log."""
-    from datetime import UTC, datetime
+    with who pushed it, log each one written in the catalog's log, and keep
+    each as what both sides now hold."""
+    from nr_workbench.tiled.sync import held, here_revs, push_catalog
 
-    from nr_workbench.experiment.changelog import EXPERIMENT_RECORD, pushed_lines
-    from nr_workbench.experiment.store import ParquetCatalogStore
-    from nr_workbench.provenance.curation import current_user
-    from nr_workbench.tiled.context import push
-
-    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    who = current_user()
-    written = push(
+    written, alike = push_catalog(
+        project,
         experiment,
         remote,
         planned,
+        context_plan,
+        catalog,
         ipts=ipts,
         path=path,
         url=url,
-        context_plan=context_plan,
-        signed={"pushed_by": who, "pushed_at": at, "pushed_as": pushed_as},
+        pushed_as=pushed_as,
+        where=where,
     )
-    records = [(item.record.path, int(item.record.fields["rev"])) for item in written]
-    if context_plan.writes:
-        records.append((EXPERIMENT_RECORD, catalog.experiment.rev))
-    ParquetCatalogStore.for_project(project).note(
-        pushed_lines(records, at=at, who=who, pushed_as=pushed_as, where=where)
-    )
+    _keep_base(project, where, alike, held(catalog, remote), here_revs(catalog))
     also = " and the experiment's context" if context_plan.writes else ""
     click.echo(f"Pushed {len(written)} record(s){also}.")
 
@@ -765,6 +872,200 @@ def _fit_on_tiled(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]
         return find_fit(experiment, fit, where)
     except FitNotOnTiled as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def run_sync(
+    *, root: str | None = None, dry_run: bool = False, yes: bool = False
+) -> None:
+    """Push what changed here only, take what changed on Tiled only, write
+    what changed on both sides in different fields with both changes, and
+    stop on a conflict (:mod:`nr_workbench.tiled.catalog_sync`).
+
+    What is said after it is what was done, read again from Tiled: a record
+    changed there while the person was asked is not pushed, and is said as
+    the conflict it now is.
+    """
+    from nr_workbench.tiled.catalog_sync import (
+        CONFLICTS,
+        IN_SYNC,
+        UPDATES,
+        CatalogSync,
+        SyncRefused,
+    )
+    from nr_workbench.tiled.sync import BOTH, CONFLICT, SAME, THEIRS, YOURS
+
+    project = _project(root)
+    sync = CatalogSync(project, enabled=True, autostart=False)
+    with _asking(project):
+        try:
+            look = sync.look()
+        except SyncRefused as exc:
+            raise click.ClickException(str(exc)) from exc
+        if not look.shared:
+            click.echo(
+                f"{look.where} is not made yet: Tiled holds no catalog of this "
+                "experiment. `nrw tiled push` shares it, for everyone on it."
+            )
+            return
+        click.echo(look.where)
+        _echo_states(look.found, held=look.held)
+        yours = [
+            s.name for s in look.found if s.state == YOURS and s.name not in look.held
+        ]
+        taken = [s for s in look.found if s.state in (THEIRS, BOTH) and not _alone(s)]
+        conflicts = [s for s in look.found if s.state == CONFLICT]
+        if not yours and not taken:
+            click.echo(
+                "The catalog and Tiled say the same."
+                if all(s.state == SAME for s in look.found)
+                else "Nothing to push or take."
+            )
+            _stop_on(conflicts)
+            return
+        if dry_run:
+            click.echo("Nothing written (--dry-run).")
+            _stop_on(conflicts)
+            return
+        if not yes:
+            click.confirm(
+                f"Push {len(yours)} record(s) and take {len(taken)} from Tiled?",
+                abort=True,
+            )
+        checked = sync.check(force=True)
+        if checked["state"] not in (IN_SYNC, UPDATES, CONFLICTS):
+            raise click.ClickException(checked["message"])
+        pushed = [n for n in yours if checked["records"].get(n) == SAME]
+        try:
+            result = sync.pull({})
+        except SyncRefused as exc:
+            raise click.ClickException(str(exc)) from exc
+        after = sync.look()
+    click.echo(
+        f"Pushed {len(pushed)} record(s); took {len(result['pulled'])} from Tiled"
+        + (f", and pushed {len(result['pushed'])} merged" if result["pushed"] else "")
+        + "."
+    )
+    held_back = [n for n in yours if n not in pushed]
+    if held_back:
+        click.echo(f"Not pushed, changed on Tiled meanwhile: {', '.join(held_back)}.")
+    if result["samples"]:
+        from nr_workbench.commands.experiment_cmd import run_apply
+
+        run_apply(
+            samples=tuple(result["samples"]),
+            write=True,
+            root=str(project),
+            fail_on_attention=False,
+        )
+    if result["push_error"]:
+        click.secho(
+            "What was merged could not be pushed back: "
+            f"{result['push_error']} `nrw tiled sync` again pushes it.",
+            fg="yellow",
+        )
+    _stop_on(
+        [s for s in after.found if s.state == CONFLICT],
+        unpushed=bool(result["push_error"]),
+    )
+
+
+#: How `nrw tiled sync` and `status` mark each record's state.
+_MARKS = {
+    "yours": ("↑", "changed here"),
+    "theirs": ("↓", "changed on Tiled"),
+    "both": ("⇅", "changed on both sides, in different fields: merged"),
+    "conflict": ("!", "changed on both sides"),
+    "deleted": ("-", "deleted here; Tiled keeps it"),
+    "gone": ("-", "gone from Tiled; kept here"),
+}
+
+#: A fit starred before this checkout began to sync, not on Tiled yet.
+_HELD = (
+    "  ↑ {name}  (starred before this project synced, kept back: "
+    "`nrw tiled push --only fits`, or Share fits on the page, shares it)"
+)
+
+#: A conflict that is not two changes: no base says which side changed, or
+#: the record here went back (git, a restore) past what both last agreed.
+_UNKNOWN = "differs; nothing says which side changed it"
+_WENT_BACK = "went back here since both last agreed"
+
+
+def _alone(state: Any) -> bool:
+    """A fit only Tiled holds: rebuilt by ``nrw tiled pull --fits``, never by
+    a sync."""
+    from nr_workbench.tiled.fit_sync import PREFIX
+
+    return state.here is None and state.name.startswith(PREFIX)
+
+
+def _echo_states(found: list[Any], *, held: Collection[str] = ()) -> None:
+    """Each record not the same on both sides, with what changed where; a
+    fit in *held* said as kept back."""
+    for state in found:
+        if _alone(state):
+            click.echo(
+                f"  + {state.name}  (on Tiled alone: `nrw tiled pull --fits` "
+                "rebuilds it)"
+            )
+        elif state.name in held:
+            click.echo(_HELD.format(name=state.name))
+        elif state.state in _MARKS:
+            _echo_state(
+                state.name,
+                state.state,
+                [*state.conflicts]
+                or list(dict.fromkeys((*state.changed_here, *state.changed_tiled))),
+                _conflict_said(
+                    state.state,
+                    state.base is not None,
+                    bool(state.changed_here or state.changed_tiled),
+                ),
+            )
+
+
+def _conflict_said(state: str, agreed: bool, changed: bool) -> str | None:
+    """How a conflict is said, when it is not one field changed on both sides."""
+    if state != "conflict":
+        return None
+    if not agreed:
+        return _UNKNOWN
+    return None if changed else _WENT_BACK
+
+
+def _echo_state(
+    name: str, state: str, fields: list[str], said: str | None = None
+) -> None:
+    """One record's state, and the fields that make it so."""
+    mark, usual = _MARKS[state]
+    said = said or usual
+    click.echo(
+        f"  {mark} {name}  ({said}" + (f": {', '.join(fields)}" if fields else "") + ")"
+    )
+
+
+def _stop_on(conflicts: list[Any], *, unpushed: bool = False) -> None:
+    """End with exit code 1 when a conflict is left, saying how to resolve
+    it, or when what was merged is not on Tiled yet."""
+    if conflicts:
+        click.echo()
+        for state in conflicts:
+            click.echo(f"  {state.name}:")
+            for field in state.conflicts:
+                here = (state.here or {}).get(field)
+                there = (state.tiled or {}).get(field)
+                click.echo(f"    {field}: here {here!r}, on Tiled {there!r}")
+        raise click.ClickException(
+            f"{len(conflicts)} conflict(s) left as they are. Resolve each on the "
+            "Experiment page of `nrw serve` (Tiled panel, Resolve…); or keep this "
+            "project's with `nrw tiled push --only context`, or Tiled's with "
+            "`nrw tiled pull --context`, for every record at once."
+        )
+    if unpushed:
+        raise click.ClickException(
+            "What was merged here is not on Tiled yet: `nrw tiled sync` again "
+            "pushes it."
+        )
 
 
 def _changes(planned: list[Any]) -> list[Any]:
@@ -967,6 +1268,8 @@ def _pull_context(
         )
     if not plan.writes:
         click.echo("The catalog already holds what Tiled does.")
+        if not dry_run:
+            _agreed(project, f"{place}/{CONTEXT}", _catalog(project), remote)
         return
     if dry_run:
         click.echo("Nothing written (--dry-run).")
@@ -977,7 +1280,7 @@ def _pull_context(
             abort=True,
         )
     try:
-        ParquetCatalogStore.for_project(project).update(
+        stored = ParquetCatalogStore.for_project(project).update(
             runs=plan.runs,
             samples=plan.samples,
             experiment=plan.experiment,
@@ -992,6 +1295,9 @@ def _pull_context(
         raise click.ClickException(
             f"Nothing was written: the catalog's rules refuse what Tiled holds: {exc}"
         ) from exc
+    # Each record Tiled holds is now here as the catalog stored it: alike,
+    # unless the catalog's rules tidied what Tiled held.
+    _agreed(project, f"{place}/{CONTEXT}", stored, remote)
     click.echo(f"Pulled {len(changes)} record(s) into the catalog.")
 
 
@@ -1078,6 +1384,8 @@ def _pull_fits(
             click.echo(f"      {label}: {holder} holds it here, and keeps it")
         if fit.command:
             click.echo(f"      {fit.command}")
+    if not dry_run:
+        _keep_fits_agreed(project, place, experiment)
     for sample in sorted({fit.sample for fit in pulled if fit.script and not fit.here}):
         if not applying and not data_applied(project, sample):
             click.echo(

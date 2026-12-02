@@ -38,12 +38,12 @@
   function blocked(payload) {
     if (!payload.writable) return "This page is view-only.";
     if (!payload.exists) {
-      return "Apply first: it creates samples/" + payload.sample +
-        "/ and copies in the data a spec is built from.";
+      return "samples/" + payload.sample + "/ is not written yet: it is made, with " +
+        "the data a spec is built from, once a run assigned to it has settled.";
     }
     if (!payload.has_data) {
-      return "samples/" + payload.sample + "/data/ holds no data yet: apply the " +
-        "runs assigned to this sample first.";
+      return "samples/" + payload.sample + "/data/ holds no data yet: it is copied " +
+        "in as the runs assigned to this sample settle.";
     }
     return "";
   }
@@ -127,8 +127,8 @@
     if (payload.sample_md_pending) {
       list.append(el("p", {
         className: "text-warning-emphasis mb-0 mt-1 expt-md-pending",
-        text: "sample.md does not have the edits saved in the sample editor yet. A new model " +
-          "and a quick fit are written from sample.md, so Apply first.",
+        text: "sample.md does not have the edits saved in the sample editor yet (see " +
+          "samples/). A new model and a quick fit are written from sample.md.",
       }));
     }
     $("expt-model-name").disabled = Boolean(why);

@@ -85,16 +85,21 @@
 
     <div class="panel">
       <div class="panel-head">
-        <span>Apply</span>
-        <span class="hint">copy assigned, settled runs into samples/ and write each sample.md</span>
-        <button type="button" class="btn btn-sm btn-outline-primary ms-auto" id="expt-review">Review</button>
+        <span>samples/</span>
+        <span class="hint">written as you save, and as runs settle: each sample's data and sample.md; nothing is ever overwritten</span>
       </div>
       <div id="expt-plan" class="p-3 small">
-        <p class="text-secondary mb-0">
-          Review shows exactly what would be copied, moved or written. Nothing
-          is written until you apply, and nothing is ever overwritten.
-        </p>
+        <p class="text-secondary mb-0">Reading…</p>
       </div>
+    </div>
+
+    <div class="panel d-none" id="expt-sync">
+      <div class="panel-head">
+        <span>Tiled</span>
+        <span class="hint" id="expt-sync-state"></span>
+        <button type="button" class="btn btn-sm btn-primary ms-auto d-none" id="expt-sync-pull">Pull updates</button>
+      </div>
+      <div id="expt-sync-body" class="p-3 small"></div>
     </div>
 
     <div class="panel d-none" id="expt-models">
@@ -264,6 +269,22 @@
   </aside>
 </div>
 
+<dialog id="expt-conflict-dialog" class="expt-run-dialog" aria-labelledby="expt-conflict-title">
+  <form id="expt-conflict-form" class="small" novalidate>
+    <h2 class="h6 mb-1" id="expt-conflict-title">Changed here and on Tiled</h2>
+    <p class="text-secondary mb-2">
+      Choose, for each field, the value to keep. It is written here and pushed
+      to Tiled.
+    </p>
+    <div id="expt-conflict-fields"></div>
+    <div class="d-flex gap-2 align-items-center">
+      <button type="submit" class="btn btn-sm btn-primary" id="expt-conflict-use">Use these</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="expt-conflict-cancel">Cancel</button>
+    </div>
+    <p id="expt-conflict-status" class="small text-secondary mt-2 mb-0" aria-live="polite"></p>
+  </form>
+</dialog>
+
 <dialog id="expt-run-dialog" class="expt-run-dialog" aria-labelledby="expt-run-dialog-title">
   <form id="expt-run-form" class="small" novalidate>
     <h2 class="h6 mb-1"><span id="expt-run-dialog-title">Run</span>{{ clock(id="expt-run-clock") }}</h2>
@@ -299,7 +320,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
   window.NRW_EXPERIMENT = {{ payload|tojson }};
 </script>
 <script src="{{ url_for('static', filename='nrwpage.js') }}"></script>

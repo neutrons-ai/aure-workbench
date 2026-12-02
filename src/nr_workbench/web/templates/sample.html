@@ -224,7 +224,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   const curves = {{ curves|tojson }};
   const series = {{ (series or None)|tojson }};

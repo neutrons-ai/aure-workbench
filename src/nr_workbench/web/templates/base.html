@@ -21,6 +21,8 @@
       <a class="nav-link" href="{{ url_for('fits') }}">Fits</a>
       <a class="nav-link" href="{{ url_for('settings_page') }}">Settings</a>
     </div>
+    <a id="nrw-sync" class="nav-link small me-2 d-none" href="{{ url_for('experiment') }}#expt-sync"
+       data-writer="{{ 'true' if config['NRW_WRITABLE'] else 'false' }}"><span class="badge"></span></a>
     {% block navextra %}{% endblock %}
   </div>
 </nav>
@@ -38,7 +40,7 @@
 </main>
 
 {% block plotly_check %}
-<script>
+<script nonce="{{ csp_nonce }}">
   if (typeof Plotly === "undefined") {
     document.getElementById("offline-warning").classList.remove("d-none");
   }
@@ -47,6 +49,7 @@
 <script src="{{ url_for('static', filename='nrw.js') }}"></script>
 <script src="{{ url_for('static', filename='rail.js') }}"></script>
 <script src="{{ url_for('static', filename='help.js') }}"></script>
+<script src="{{ url_for('static', filename='sync.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

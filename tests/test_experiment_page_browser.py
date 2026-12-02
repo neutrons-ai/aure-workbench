@@ -588,10 +588,10 @@ def test_a_model_is_written_from_the_samples_data_once_it_has_some(
         "!document.getElementById('expt-models').classList.contains('d-none')",
         what="the models panel",
     )
-    assert "Apply first" in page.text("expt-models-list")
+    assert "is not written yet" in page.text("expt-models-list")
     assert page.js("document.getElementById('expt-model-create').disabled") is True
 
-    # What Apply copies in: the sample's data, on disk.
+    # What saving copies in once the run settles: the sample's data, on disk.
     write_partials(project / "samples" / "S1" / "data" / "steady", 234277)
     page.js(
         "Array.from(document.querySelectorAll('#expt-samples button'))"
@@ -1102,4 +1102,36 @@ def test_a_clock_opens_the_history_of_the_record_edited_and_a_diff_opens_there(
     page.js(f"{diff}.querySelector('summary').click()")
     assert page.js(f"{diff}.open") is True
     assert "+LiPF6 in EC:DMC." in page.js(f"{diff}.textContent")
+    assert page.errors == []
+
+
+def test_a_save_writes_its_sample_and_the_page_says_so(
+    page: Page, site: Site, project: Path
+) -> None:
+    page.goto(f"{site.url}/experiment")
+    page.wait_for(
+        "document.getElementById('expt-plan').textContent.includes('Not written yet: S1')",
+        what="the sample a command recorded, not written yet",
+    )
+    assert page.js("document.getElementById('expt-review')") is None, "no review step"
+
+    open_edit(page, 234277)
+    page.js("document.getElementById('expt-run-note').value = 'Realigned.'")
+    page.click("expt-run-save")
+    page.wait_for("!document.getElementById('expt-run-dialog').open", what="the save")
+
+    page.wait_for(
+        "document.getElementById('expt-message').textContent.includes('sample.md written for S1')",
+        what="the save's message",
+    )
+    said = page.text("expt-message")
+    assert "Saved run 234277." in said and "file(s) copied" in said
+    page.wait_for(
+        "document.getElementById('expt-plan').textContent"
+        ".includes('Everything here is written as the catalog says.')",
+        what="samples/ in step",
+    )
+    steady = project / "samples" / "S1" / "data" / "steady"
+    assert len(list(steady.glob("REFL_234277_*"))) == 3
+    assert "Realigned." in (project / "samples" / "S1" / "sample.md").read_text()
     assert page.errors == []

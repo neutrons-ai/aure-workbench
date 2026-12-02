@@ -23,9 +23,10 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,8 @@ from nr_workbench.experiment.views import (
 )
 from nr_workbench.problems import Problem
 from nr_workbench.project.layout import ProjectLayout
+
+_LOG = logging.getLogger(__name__)
 
 #: Reads of the data source that may be waiting at once, per configuration:
 #: quick looks, plan reviews and apply's own read.
@@ -193,6 +196,13 @@ class ExperimentData:
         self._config_problem: Problem | None = None
         self._lock = threading.Lock()
         self._headers = HeaderCache()
+        # What the poller last found complete, and the samples still to apply
+        # after a run of theirs settled: see _apply_settled.
+        self._settle_lock = threading.Lock()
+        self._complete: set[RunKey] | None = None
+        self._pending: set[str] = set()
+        #: Called after each save of the catalog: the sync with Tiled checks.
+        self.after_save: Callable[[], None] | None = None
 
     # ------------------------------------------------------------------
     # Wiring, lazily: `nrw serve` must not touch the data mount at start-up
@@ -263,12 +273,17 @@ class ExperimentData:
         reads = Bounded(
             slots=READ_SLOTS, timeout=SOURCE_TIMEOUT, name="nrw-source-read"
         )
+        live = workspace.live(clock=self._clock, autostart=self._autostart)
+        if self.writable:
+            live.after_poll = self._apply_settled
+        with self._settle_lock:
+            self._complete = None
         return _Wiring(
             stamp=stamp,
             revision=revision,
             workspace=workspace,
             source=_BoundedSource(workspace.source, reads.run),
-            live=workspace.live(clock=self._clock, autostart=self._autostart),
+            live=live,
             reads=reads,
         )
 
@@ -543,7 +558,11 @@ class ExperimentData:
             w.workspace.render_context(),
             samples=_sample_list(samples),
         )
-        return plan.as_dict()
+        return {
+            **plan.as_dict(),
+            "left": left_for_you(plan, catalog),
+            "to_write": still_to_write(plan),
+        }
 
     def adopt_plan(self, sample_id: str) -> dict[str, Any]:
         """What adopting (or pulling) a sample's sample.md would do."""
@@ -580,6 +599,7 @@ class ExperimentData:
         self._require_writable()
         if not isinstance(changes, list) or not changes:
             raise RequestError("expected a non-empty list of run changes")
+        before = self._catalog_or_raise(w)
         snapshot = w.live.snapshot()
         held = self._held()
         run_changes = []
@@ -608,12 +628,25 @@ class ExperimentData:
             # base_rev is checked where the catalog changes, not here as well.
             run_changes.append(RunChange(key, item.get("base_rev", 0), fields))
         catalog = w.workspace.store.update(runs=run_changes, how=HOW_PAGE)
+        self._saved()
+        # The sample each run was in, and the one it is in now.
+        applied = self._applied(
+            w,
+            [
+                entry.sample_id
+                for c in run_changes
+                for entry in (before.runs.get(c.key), catalog.runs.get(c.key))
+                if entry is not None
+            ],
+        )
+        held = self._held()
         return {
             "runs": [
                 self._row(c.key, snapshot.runs.get(c.key), catalog, held)
                 for c in run_changes
             ],
             "samples": self._samples(catalog, held),
+            "applied": applied,
             "catalog_version": self._catalog_version(w),
         }
 
@@ -654,8 +687,12 @@ class ExperimentData:
             else [],
             how=HOW_PAGE,
         )
+        self._saved()
+        applied = self._applied(w, [] if delete else [sample_id])
+        held = self._held()
         return {
             "samples": self._samples(catalog, held),
+            "applied": applied,
             "catalog_version": self._catalog_version(w),
         }
 
@@ -707,6 +744,7 @@ class ExperimentData:
             experiment=ExperimentChange(payload.get("base_rev", 0), fields),
             how=HOW_PAGE,
         )
+        self._saved()
         return {
             "experiment": experiment_card(catalog.experiment),
             "catalog_version": self._catalog_version(w),
@@ -767,11 +805,148 @@ class ExperimentData:
             rewrite=rewrite,
             expected_plan_id=plan_id,
         )
+        self._saved()
         return {
             "catalog_changes": report.catalog_changes,
             "rewritten": report.rewritten,
             "backup": report.backup,
+            "applied": self._applied(w, [sample_id]),
         }
+
+    # ------------------------------------------------------------------
+    # Applying, after a save and as runs settle
+    # ------------------------------------------------------------------
+
+    def _applied(self, w: _Wiring, samples: Iterable[str | None]) -> dict[str, Any]:
+        """Apply *samples* after a save, as the catalog is when this apply's
+        turn comes, after a fresh look at the source, and say what was written
+        and what is left.
+
+        The save is made whatever happens here, so nothing is raised: a
+        failure is said in ``error``; when the source did not answer, or
+        another apply held the samples, the poller tries again.
+
+        Returns:
+            ``samples`` applied, the report's ``done``, ``failed`` and
+            ``sample_md``, ``left`` (:func:`left_for_you`), and ``error``.
+        """
+        from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply_current
+        from nr_workbench.experiment.render import SampleRenderError
+        from nr_workbench.experiment.store import CatalogError
+        from nr_workbench.project.scaffold import LockProblemError
+
+        answer: dict[str, Any] = {
+            "samples": [],
+            "done": [],
+            "failed": [],
+            "sample_md": {},
+            "left": [],
+            "error": None,
+        }
+        chosen: list[str] = []
+        try:
+            catalog = self._catalog_or_raise(w)
+            chosen = sorted({s for s in samples if s and catalog.manages(s)})
+            answer["samples"] = chosen
+            if not chosen:
+                return answer
+            # A fresh poll, as for Apply: completeness is judged now.
+            snapshot = w.reads.run(w.live.scan_fresh, w.reads.timeout / 2)
+            runs, statuses = self._observed(snapshot)
+            context = w.workspace.render_context()
+            applied, plan, report = apply_current(
+                self.root,
+                w.workspace.store.load,
+                runs,
+                statuses,
+                w.source,
+                context,
+                samples=chosen,
+                wait=w.reads.timeout,
+            )
+        except (ApplyBusy, Busy, TimedOut) as exc:
+            # Nothing wrong with the samples: the poller applies them later.
+            with self._settle_lock:
+                self._pending.update(chosen)
+            answer["error"] = str(exc)
+            return answer
+        except (
+            ApplyError,
+            LockProblemError,
+            SampleRenderError,
+            CatalogError,
+            OSError,
+        ) as exc:
+            answer["error"] = str(exc)
+            return answer
+        except Exception as exc:  # noqa: BLE001 - the save is made: said, not raised
+            _LOG.exception("Applying %s after a save", ", ".join(chosen))
+            answer["error"] = f"{type(exc).__name__}: {exc}"
+            return answer
+        with self._settle_lock:
+            self._pending.difference_update(chosen)
+        answer.update(report.as_dict())
+        answer["left"] = left_for_you(plan, applied)
+        return answer
+
+    def apply_samples(self, samples: Iterable[str | None]) -> dict[str, Any]:
+        """Apply *samples* as a save does (:meth:`_applied`): after the
+        catalog changed some other way, such as a pull from Tiled."""
+        self._require_writable()
+        return self._applied(self._wired(), samples)
+
+    def queue_apply(self, samples: Iterable[str]) -> None:
+        """Have the poller apply *samples*: the catalog changed for them
+        some other way, and nothing else may write their samples/."""
+        if self.writable:
+            with self._settle_lock:
+                self._pending.update(s for s in samples if s)
+
+    def _saved(self) -> None:
+        if self.after_save is not None:
+            self.after_save()
+
+    def _apply_settled(self, snapshot: Any) -> None:
+        """After a background poll: apply each sample one of whose runs has
+        just become complete, and any a save could not apply.
+
+        Runs the poller first finds complete are only noted: a sample is
+        applied here when a run of it settles while the page is served, not
+        for whatever was left unapplied before. A sample stays to apply while
+        the source does not answer or another apply is running; one apply
+        refuses is left, and the page lists why.
+        """
+        from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply_current
+
+        w = self._wired()
+        catalog, _, readable = self._catalog(w)
+        complete = {key for key, view in snapshot.runs.items() if view.status.complete}
+        with self._settle_lock:
+            seen, self._complete = self._complete, complete
+            for key in complete - seen if seen is not None else ():
+                entry = catalog.runs.get(key)
+                if entry is not None and entry.sample_id:
+                    self._pending.add(entry.sample_id)
+            chosen = sorted(s for s in self._pending if catalog.manages(s))
+        if not readable or not chosen:
+            return
+        runs, statuses = self._observed(snapshot)
+        try:
+            apply_current(
+                self.root,
+                w.workspace.store.load,
+                runs,
+                statuses,
+                w.source,
+                w.workspace.render_context(),
+                samples=chosen,
+            )
+        except (ApplyBusy, Busy, TimedOut):
+            return
+        except ApplyError:
+            pass
+        with self._settle_lock:
+            self._pending.difference_update(chosen)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -868,3 +1043,85 @@ def _sample_list(samples: Any) -> list[str] | None:
     if not isinstance(samples, list) or not all(isinstance(s, str) for s in samples):
         raise RequestError("samples must be a list of sample ids")
     return [validate_sample_id(s) for s in samples]
+
+
+def left_for_you(plan: Any, catalog: Catalog) -> list[dict[str, str]]:
+    """What apply leaves for a person to decide, sample by sample: a problem
+    that stops a sample; a file it will not touch (re-reduced at the source,
+    edited here, a conflicting name, gone from the source); a file of a run
+    excluded here that nrw did not copy, which stays where fits read it; and
+    a ``sample.md`` edited by hand, or never written by nrw.
+
+    Each is ``{sample, name, action, detail}``.
+
+    Args:
+        plan: What apply would do, or did.
+        catalog: The catalog it was worked out from.
+    """
+    from nr_workbench.experiment.apply import (
+        ATTENTION_ACTIONS,
+        UNREACHABLE_SAMPLE_MD,
+        Action,
+    )
+
+    def excluded_here(sample_id: str, run: int) -> bool:
+        entry = catalog.runs.get(RunKey(run))
+        return entry is not None and entry.sample_id == sample_id
+
+    left = [
+        {"sample": "", "name": "", "action": "problem", "detail": p.message}
+        for p in plan.problems
+    ]
+    for sample in plan.samples:
+        left.extend(
+            {
+                "sample": sample.sample_id,
+                "name": "",
+                "action": "problem",
+                "detail": p.message,
+            }
+            for p in sample.problems
+        )
+        left.extend(
+            {
+                "sample": sample.sample_id,
+                "name": f.name,
+                "action": str(f.action),
+                "detail": f.detail,
+            }
+            for f in sample.files
+            if f.action in ATTENTION_ACTIONS
+            or (
+                f.action == Action.NOT_MANAGED
+                and excluded_here(sample.sample_id, f.run)
+            )
+        )
+        if sample.sample_md in UNREACHABLE_SAMPLE_MD:
+            left.append(
+                {
+                    "sample": sample.sample_id,
+                    "name": "sample.md",
+                    "action": str(sample.sample_md),
+                    "detail": sample.sample_md_detail,
+                }
+            )
+    return left
+
+
+def still_to_write(plan: Any) -> list[str]:
+    """The samples whose files are not yet as the catalog says: data to copy
+    or move, or a ``sample.md`` to write. One whose only difference is a
+    ``sample.md`` edited by hand is not: that is left for the person."""
+    from nr_workbench.experiment.apply import WRITING_ACTIONS
+    from nr_workbench.project.scaffold import Outcome
+
+    return [
+        sample.sample_id
+        for sample in plan.samples
+        if not sample.problems
+        and (
+            sample.creates
+            or any(f.action in WRITING_ACTIONS for f in sample.files)
+            or sample.sample_md in (Outcome.CREATE, Outcome.UPGRADE)
+        )
+    ]

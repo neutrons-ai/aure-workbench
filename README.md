@@ -106,7 +106,7 @@ nr-workbench replaces that with:
 | [Install](docs/install.md) | What the installer does, its options, upgrading, uninstalling, and installing by hand |
 | [Getting started](docs/getting-started.md) | One analysis end to end on real data, from an empty folder to a promoted fit |
 | [The Experiment page](docs/experiment.md) | Organizing a beamtime's runs into samples, then fitting and curating fits in `nrw serve` |
-| [Sharing through Tiled](docs/experiment-sources.md#tiled-pushed-and-pulled-by-a-person) | `nrw tiled push`, `status` and `pull` |
+| [Sharing through Tiled](docs/experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled) | `nrw tiled push`, `status`, `sync` and `pull`; the catalog kept in step by `nrw serve` |
 | [Linking an existing project to Tiled](docs/tiled-existing-project.md) | A project started before its data was on Tiled, joined to the experiment's node |
 | [Your first fit](docs/first-fit.md) | A first model from AuRE, when you have data and no layer stack yet |
 | [Fitting options](docs/fitting.md) | Choosing a fitter and its settings, for nrw's fits and for AuRE's |

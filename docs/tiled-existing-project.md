@@ -74,5 +74,5 @@ two differ. While the experiment on Tiled holds only `autoreduction/`, there is
 nothing to replace. Once colleagues push to the same experiment, push your
 changes first, then pull theirs.
 
-See [Tiled: pushed and pulled, by a person](experiment-sources.md#tiled-pushed-and-pulled-by-a-person)
+See [Tiled: kept in step](experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled)
 for everything `nrw tiled` does.

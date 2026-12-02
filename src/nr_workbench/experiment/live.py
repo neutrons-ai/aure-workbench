@@ -20,6 +20,7 @@ resyncs instead of silently missing everything that changed in between.
 
 from __future__ import annotations
 
+import logging
 import secrets
 import threading
 import time
@@ -37,6 +38,8 @@ from nr_workbench.experiment.inventory import (
 from nr_workbench.experiment.model import RunKey
 from nr_workbench.experiment.status import RunStatus, judge
 from nr_workbench.problems import Problem
+
+_LOG = logging.getLogger(__name__)
 
 #: Stop polling after this long without a request.
 DEFAULT_IDLE_AFTER = 600.0
@@ -180,6 +183,9 @@ class LiveInventory:
         self._closed = False
         self._thread: threading.Thread | None = None
         self._thread_lock = threading.Lock()
+        #: Called with each snapshot the background loop polls: what is done
+        #: when a run settles. A failure of it is logged, and polling goes on.
+        self.after_poll: Callable[[Snapshot], None] | None = None
 
     # ------------------------------------------------------------------
     # Reading
@@ -433,7 +439,12 @@ class LiveInventory:
                     self._resume.wait()
                     self._idle.clear()
                 continue
-            self.scan_once()
+            snapshot = self.scan_once()
+            if self.after_poll is not None:
+                try:
+                    self.after_poll(snapshot)
+                except Exception:  # noqa: BLE001 - one failed hook must not end polling
+                    _LOG.exception("After a poll of the data source")
             self._stop.wait(self.poll_seconds)
 
 

@@ -88,7 +88,7 @@ the container `projects/isaac/IPTS-<n>/`, which another process makes
 `autoreduction/` holds the reduced files as flat `bytes` nodes, named as the
 files in `new_reduction/`, which carry no metadata. A Tiled *source* is not
 planned: the folder stays the source, and away from the mount `nrw tiled pull
---data` copies those files into it ([Tiled](#tiled-pushed-and-pulled-by-a-person),
+--data` copies those files into it ([Tiled](#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled),
 below). Nor is a Tiled feed: nothing the poller runs talks to Tiled.
 
 The in-memory source in `tests/experiment_fixtures.py` is the second
@@ -152,7 +152,7 @@ The catalog is kept in the project, and committed with it. It is shared the
 way the project is, through git, and with everyone on the experiment and other
 programs by `nrw tiled push`, which publishes a copy that `nrw tiled pull
 --context` brings into a colleague's project (see
-[Tiled](#tiled-pushed-and-pulled-by-a-person), below). No other kind of store
+[Tiled](#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled), below). No other kind of store
 is planned: one that every member's project read and wrote as it went was
 built and withdrawn twice, on 2026-09-28 and 2026-10-27.
 
@@ -180,20 +180,72 @@ carry a nullable `sample_id`, and samples are their own table. Columns a store
 does not know must survive a save. A newer schema version must be refused, not
 read partially.
 
-## Tiled: pushed and pulled, by a person
+## Tiled: kept in step by `nrw serve`, and by `nrw tiled`
 
-Tiled is reached only by `nrw tiled` commands a person runs, through the
-official client, which is installed with nrw. Nothing `nrw serve`, the poller
-or an agent runs
-talks to Tiled, and the guard refuses every `nrw tiled` command, and Tiled's
-own command line, to an agent.
+Tiled is reached through the official client, which is installed with nrw,
+with the person's own login: by the `nrw tiled` commands a person runs, and by
+`nrw serve` on a server bound to this machine, which keeps the catalog in step
+(below). Nothing the poller or an agent runs talks to Tiled, and the guard
+refuses every `nrw tiled` command, and Tiled's own command line, to an agent.
+
+**`nrw serve` keeps the catalog in step.** With a Tiled server and an IPTS
+set, and the server bound to this machine, `nrw serve` checks the
+experiment's `context/` every minute while a page is open, soon after each
+save, and when a page comes back into view. An experiment whose catalog
+Tiled does not hold yet is shared only when asked: **Share on Tiled**, on the
+Experiment page, makes every record readable by everyone on the experiment.
+After that, what was changed here only is pushed at once, signed and logged,
+as `nrw tiled push` would, unless the record changed on Tiled in the moment
+since it was read: the next check then shows it as a conflict. What was
+changed on Tiled is offered, not taken: the nav bar says how many updates or
+conflicts there are, the Experiment page's **Tiled** panel lists them, and
+marks each such sample and run. **Pull updates** takes every update; a record
+changed on both sides in different fields is written with both changes, here
+and on Tiled. A conflict -- one field changed on both sides -- waits for
+**Resolve…**, which shows the two values, and the one both last had, field by
+field; the value chosen is written here and pushed, for that record alone, and
+only if Tiled's value is still the one shown. A record that went back here,
+by `git` or a restore, is a conflict too: nothing older is pushed over Tiled
+unasked. What a pull changes in a
+sample is written into `samples/` as a save writes it. When Tiled cannot be
+reached, or the login has lapsed (`nrw tiled login`), the nav bar says so,
+and what is saved here is pushed once it can be. `nrw tiled sync` does the
+same from the command line, and stops on a conflict.
+
+**Starred and final fits are kept in step the same way.** After a fit has
+run, only what is said and written of it can change: its star, its labels
+with their reasons, whether it is set aside or its files deleted, its
+`NOTES.md` and `model.md`, and its assessment. A fit starred or finalized here
+is pushed whole by the next check; a change to one already on Tiled is pushed
+as it is made. A fit no longer starred or final is compared, and pushed, by
+its curation alone, as a push writes it. The fits that were starred or final,
+and not on Tiled, when the project began to sync wait for **Share fits** on
+the Tiled panel (or `nrw tiled push --only fits`). A change made on Tiled is
+offered as an update: taken, its notes and assessment are written over this
+project's, each version they replace kept in the sample's `history/` and
+logged; a star is given; a fit is set aside; a label is taken as it was given
+there, with its reason, who gave it and when, from the fit of the same sample
+that held it -- unless the fit's inputs changed here since it ran, when a
+person decides. Nothing is taken away here: not a file Tiled's copy lacks,
+not a label Tiled no longer gives, not the files of a fit deleted there. Parts
+changed on each side merge; one part changed on both is a conflict. A fit only
+Tiled holds is listed, not pulled: **Rebuild here**, on the Tiled panel, or
+`nrw tiled pull --fits`, rebuilds it, with its data and its model.
+
+**A note's HTML is shown, not run.** A note, a report or a `sample.md` is
+rendered from its markdown alone: HTML written into it, here or taken from
+Tiled, shows as the text it is. Every page of `nrw serve` also says, by its
+Content-Security-Policy, that only its own scripts run. Other commands that change the catalog, such as
+`nrw experiment assign`, only save: the next sync, from `nrw serve` or
+`nrw tiled sync`, pushes what they saved.
 
 | Command | What it does |
 |---|---|
 | `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` and `TILED_EXPERIMENT_PATH` into `~/.nrw`, pulls as `nrw tiled pull --ipts` does, and serves the project, opening its Experiment page |
 | `nrw tiled login`, `logout` | Tiled's device-code login through Globus (the facility's server first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
-| `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
+| `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, each record not the same on both sides marked with the side that changed it since both last agreed (↑ here, ↓ on Tiled, ⇅ both, merged, ! a conflict), whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
 | `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>`, whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
+| `nrw tiled sync` | pushes each catalog record changed here only, takes each changed on Tiled only, writes one changed on both sides in different fields with both changes, then applies the catalog to `samples/`; a conflict (one field changed on both sides) is left, said with both values, and ends with exit code 1, as does a merge it could not push back; what it says after is what it did, read again from Tiled; `--dry-run` says what it would do. The command form of what `nrw serve` does, starred and final fits included; a fit only on Tiled is listed for `pull --fits` |
 | `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one |
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |
@@ -282,6 +334,18 @@ lists a record's versions, and what changed between them. Each record a push
 writes says who wrote it: `pushed_by` (the login), `pushed_at`, and
 `pushed_as`, the identity the push authenticated as; for the experiment's
 context they are inside `context/`'s `experiment`.
+
+**What each side last agreed.** Each push and each `pull --context` keeps,
+for every record the two sides then hold alike, its fields as both have them:
+this checkout's *base*, in `.nrw/cache/tiled-base.json`, for this experiment
+on this server. Against it, a record is *the same* on both sides, *yours*
+(changed here since), *theirs* (changed on Tiled since), changed on *both*
+in different fields, which merge, or a *conflict*: one field changed on both
+sides to different values, for a person to choose. A record with no base yet
+that the two sides hold differently is a conflict too. A record both last
+held that is gone from one side since is *deleted* here or *gone* from Tiled,
+and neither a push nor a pull brings it back unasked. A value the catalog's
+rules tidied as a pull took it (spaces trimmed, say) is not noted as agreed.
 
 **Nothing untagged.** Whatever a push makes takes its parent's access tags,
 and a parent with none is refused: under Tiled's tag policy, a node made

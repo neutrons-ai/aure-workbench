@@ -754,10 +754,13 @@ def test_markdown_renders_the_measurement_table() -> None:
     assert "<td>full Q</td>" in rendered
 
 
-def test_markdown_renders_html_written_into_it() -> None:
-    rendered = render("Hello <b>there</b>")
+def test_markdown_shows_html_written_into_it_as_text() -> None:
+    """A note may come from Tiled, written by someone else: its HTML is
+    shown, never rendered."""
+    rendered = render('Hello <b>there</b> <img src="x" onerror="alert(1)">')
 
-    assert "<b>there</b>" in rendered
+    assert "&lt;b&gt;there&lt;/b&gt;" in rendered
+    assert "<b>" not in rendered and "<img" not in rendered
 
 
 def test_strip_comments_handles_multiline_blocks() -> None:

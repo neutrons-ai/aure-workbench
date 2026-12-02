@@ -180,12 +180,14 @@ class Remote:
 
     Attributes:
         node: Its container; ``None`` when it is not made yet.
+        metadata: Its container's own metadata, as read.
         containers: The containers in it, by name.
         records: Each record's metadata there, by container and key.
         others: What else the tree holds, which nrw neither reads nor writes.
     """
 
     node: Any = None
+    metadata: dict[str, Any] = field(default_factory=dict)
     containers: dict[str, Any] = field(default_factory=dict)
     records: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     others: list[str] = field(default_factory=list)
@@ -316,7 +318,7 @@ def read_remote(experiment: Any, tree: Tree = CONTEXT_TREE) -> Remote:
         node = experiment[tree.name]
     except KeyError:
         return Remote()
-    remote = Remote(node=node)
+    remote = Remote(node=node, metadata=dict(node.metadata))
     for name, container in node.items():
         if (tree.fixed and name not in tree.fixed) or (
             tree.part_spec and not _says(container, tree.part_spec)
@@ -363,6 +365,7 @@ def push(
     tree: Tree = CONTEXT_TREE,
     context_plan: ExperimentPlan | None = None,
     signed: Mapping[str, Any] | None = None,
+    unless_moved: bool = False,
 ) -> list[Planned]:
     """Write what *planned* changes, in its order; make what it is written in.
 
@@ -384,6 +387,10 @@ def push(
         signed: Who writes, and when (:data:`SIGNED`), added to each record
             written and to the experiment's context when it is written. A
             fit's record carries its own, and is given none.
+        unless_moved: Leave a record whose copy on Tiled is no longer as
+            *remote* read it: written over, a change made there since would
+            be lost unseen. Tiled cannot write a record only if it is
+            unchanged, so this narrows the window to the moment of the write.
 
     Returns:
         What was written, in order.
@@ -465,6 +472,8 @@ def push(
             parent, tags = container(record.container)
             where = record.path
             if item.action == "create":
+                if unless_moved and record.key in parent:
+                    continue
                 given = tags or _given(parent, f"{record.container}/")
                 parent.create_container(
                     record.key,
@@ -475,6 +484,10 @@ def push(
                 check(parent, record.key, given)
             else:
                 there = parent[record.key]
+                if unless_moved and dict(there.metadata) != remote.records.get(
+                    (record.container, record.key)
+                ):
+                    continue
                 # Fields another program keeps on it stay; nrw's are written
                 # over theirs. It says what it is now in the record's spec,
                 # which replaces any version of it; another program's specs
