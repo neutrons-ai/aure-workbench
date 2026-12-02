@@ -1,4 +1,5 @@
-"""The catalog kept in step with Tiled while ``nrw serve`` runs.
+"""The catalog kept in step with Tiled: by ``nrw serve`` while it runs, and
+by ``nrw tiled sync``.
 
 A check reads the experiment's ``context/`` on Tiled, and works out where
 each catalog record stands (:mod:`nr_workbench.tiled.sync`). What changed
@@ -121,8 +122,32 @@ class CatalogSync:
         self._wake.set()
 
     # ------------------------------------------------------------------
-    # A check
+    # A look, and a check
     # ------------------------------------------------------------------
+
+    def look(self) -> Look:
+        """Where each record stands against Tiled, read without writing
+        anything, here or there.
+
+        Raises:
+            NotSetUp: No IPTS.
+            TiledSyncError: Tiled could not be read.
+        """
+        from nr_workbench.experiment.store import ParquetCatalogStore
+        from nr_workbench.tiled.context import read_remote
+        from nr_workbench.tiled.server import library, talking
+        from nr_workbench.tiled.sync import SyncBase, states
+
+        tiled = self._connect()
+        with talking(tiled.url, library()):
+            remote = read_remote(tiled.experiment)
+        catalog = ParquetCatalogStore.for_project(self.root).load()
+        base = SyncBase(self.root, tiled.where)
+        return Look(
+            where=tiled.where,
+            shared=remote.node is not None,
+            found=states(catalog, remote, base.load(), base.revs()),
+        )
 
     def check(self, *, force: bool = False) -> dict[str, Any]:
         """Read Tiled, push what changed here only, and say where each
@@ -366,6 +391,21 @@ class CatalogSync:
             where=f"{chosen.address(ipts)}/{CONTEXT}",
             pushed_as=pushed_as,
         )
+
+
+@dataclass(frozen=True)
+class Look:
+    """Where each record stands, as one read of Tiled found it.
+
+    Attributes:
+        where: ``context/``'s address.
+        shared: Whether Tiled holds a catalog of this experiment at all.
+        found: Each record's state (:func:`nr_workbench.tiled.sync.states`).
+    """
+
+    where: str
+    shared: bool
+    found: list[Any]
 
 
 @dataclass(frozen=True)

@@ -21,7 +21,7 @@ import pytest
 from nr_workbench.experiment.model import RunChange, RunKey, SampleChange
 from nr_workbench.experiment.store import ParquetCatalogStore
 from nr_workbench.provenance import curation
-from nr_workbench.web.sync import (
+from nr_workbench.tiled.catalog_sync import (
     CONFLICTS,
     IN_SYNC,
     LOGIN,
@@ -54,7 +54,7 @@ def alice(monkeypatch) -> None:
 def every_check_fresh(monkeypatch) -> None:
     """A check here follows the last in the same second: it reads Tiled
     again, as one would a few seconds later."""
-    from nr_workbench.web import sync as sync_module
+    from nr_workbench.tiled import catalog_sync as sync_module
 
     monkeypatch.setattr(sync_module, "FRESH_SECONDS", 0.0)
 

@@ -1066,6 +1066,24 @@ def tiled_push_command(**kwargs: object) -> None:
     run_push(**kwargs)  # type: ignore[arg-type]
 
 
+@tiled_group.command("sync")
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option("--dry-run", is_flag=True, help="Say what would be done; write nothing.")
+@click.option("--yes", is_flag=True, help="Skip the confirmation.")
+def tiled_sync_command(**kwargs: object) -> None:
+    """Keep the catalog and Tiled's copy in step: push what changed here,
+    take what changed there.
+
+    A record changed on both sides in different fields is written with both
+    changes. One field changed on both sides is a conflict: nothing is written
+    for it, and the command ends with exit code 1, saying how to resolve it.
+    Fits are pushed by `nrw tiled push`.
+    """
+    from nr_workbench.commands.tiled_cmd import run_sync
+
+    run_sync(**kwargs)  # type: ignore[arg-type]
+
+
 @tiled_group.command("pull")
 @click.option(
     "--ipts",

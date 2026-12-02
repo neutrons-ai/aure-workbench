@@ -207,6 +207,7 @@ def status(project: Path) -> dict[str, Any]:
             only inside :func:`_asking`).
     """
     from nr_workbench.tiled.context import (
+        CONTEXT,
         plan_experiment,
         plan_push,
         read_remote,
@@ -236,6 +237,11 @@ def status(project: Path) -> dict[str, Any]:
     )
     context_plan = plan_experiment(catalog, remote) if remote is not None else None
     records, only_on_tiled = _compared(planned, remote)
+    found = (
+        _sync_states(project, f"{chosen.address(ipts)}/{CONTEXT}", catalog, remote)
+        if remote is not None and remote.node is not None
+        else []
+    )
     return {
         "server": chosen.url,
         "server_set_in": chosen.source,
@@ -256,6 +262,9 @@ def status(project: Path) -> dict[str, Any]:
         # Each of this project's records against Tiled's copy.
         "records": records,
         "only_on_tiled": only_on_tiled,
+        # Each record not the same on both sides, and which side changed it
+        # since both last agreed (nr_workbench.tiled.sync).
+        "sync": found,
         "others": list(remote.others) if remote is not None else [],
         # The experiment's own context against Tiled's copy, in context/'s
         # own metadata.
@@ -277,6 +286,30 @@ def status(project: Path) -> dict[str, Any]:
         # The reduced files there against the data folder: what a pull copies.
         "data": _data_status(node, project) if node is not None else None,
     }
+
+
+def _sync_states(
+    project: Path, where: str, catalog: Any, remote: Any
+) -> list[dict[str, Any]]:
+    """Each record not the same here and on Tiled: its state against what
+    both last agreed, and the fields each side changed."""
+    from nr_workbench.tiled.sync import SAME, SyncBase, states
+
+    base = SyncBase(project, where)
+    return [
+        {
+            "name": state.name,
+            "state": state.state,
+            "changed_here": list(state.changed_here),
+            "changed_tiled": list(state.changed_tiled),
+            "conflicts": list(state.conflicts),
+            # Whether both sides had agreed on it before: without, a
+            # difference says nothing of which side made it.
+            "agreed": state.base is not None,
+        }
+        for state in states(catalog, remote, base.load(), base.revs())
+        if state.state != SAME
+    ]
 
 
 def _compared(
@@ -399,12 +432,18 @@ def _echo_context(found: dict[str, Any]) -> None:
     }
     if context and context["state"] in shown:
         click.echo(f"            the experiment's context {shown[context['state']]}")
-    for path in records["replace"]:
-        click.echo(f"  ~ {path}")
-    for path in records["create"]:
-        click.echo(f"  + {path}")
-    for path in found["only_on_tiled"]:
-        click.echo(f"  = {path}  (Tiled's alone: a push leaves it)")
+    for state in found["sync"]:
+        _echo_state(
+            state["name"],
+            state["state"],
+            state["conflicts"]
+            or list(dict.fromkeys(state["changed_here"] + state["changed_tiled"])),
+            _conflict_said(
+                state["state"],
+                state["agreed"],
+                bool(state["changed_here"] or state["changed_tiled"]),
+            ),
+        )
     if found["others"]:
         click.echo(f"  others: {', '.join(found['others'])}  (not nrw's)")
 
@@ -797,6 +836,176 @@ def _fit_on_tiled(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]
         return find_fit(experiment, fit, where)
     except FitNotOnTiled as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def run_sync(
+    *, root: str | None = None, dry_run: bool = False, yes: bool = False
+) -> None:
+    """Push what changed here only, take what changed on Tiled only, write
+    what changed on both sides in different fields with both changes, and
+    stop on a conflict (:mod:`nr_workbench.tiled.catalog_sync`).
+
+    What is said after it is what was done, read again from Tiled: a record
+    changed there while the person was asked is not pushed, and is said as
+    the conflict it now is.
+    """
+    from nr_workbench.tiled.catalog_sync import (
+        CONFLICTS,
+        IN_SYNC,
+        UPDATES,
+        CatalogSync,
+        SyncRefused,
+    )
+    from nr_workbench.tiled.sync import BOTH, CONFLICT, SAME, THEIRS, YOURS
+
+    project = _project(root)
+    sync = CatalogSync(project, enabled=True, autostart=False)
+    with _asking(project):
+        try:
+            look = sync.look()
+        except SyncRefused as exc:
+            raise click.ClickException(str(exc)) from exc
+        if not look.shared:
+            click.echo(
+                f"{look.where} is not made yet: Tiled holds no catalog of this "
+                "experiment. `nrw tiled push` shares it, for everyone on it."
+            )
+            return
+        click.echo(look.where)
+        _echo_states(look.found)
+        yours = [s.name for s in look.found if s.state == YOURS]
+        taken = [s for s in look.found if s.state in (THEIRS, BOTH)]
+        conflicts = [s for s in look.found if s.state == CONFLICT]
+        if not yours and not taken:
+            click.echo(
+                "The catalog and Tiled say the same."
+                if all(s.state == SAME for s in look.found)
+                else "Nothing to push or take."
+            )
+            _stop_on(conflicts)
+            return
+        if dry_run:
+            click.echo("Nothing written (--dry-run).")
+            _stop_on(conflicts)
+            return
+        if not yes:
+            click.confirm(
+                f"Push {len(yours)} record(s) and take {len(taken)} from Tiled?",
+                abort=True,
+            )
+        checked = sync.check(force=True)
+        if checked["state"] not in (IN_SYNC, UPDATES, CONFLICTS):
+            raise click.ClickException(checked["message"])
+        pushed = [n for n in yours if checked["records"].get(n) == SAME]
+        try:
+            result = sync.pull({})
+        except SyncRefused as exc:
+            raise click.ClickException(str(exc)) from exc
+        after = sync.look()
+    click.echo(
+        f"Pushed {len(pushed)} record(s); took {len(result['pulled'])} from Tiled"
+        + (f", and pushed {len(result['pushed'])} merged" if result["pushed"] else "")
+        + "."
+    )
+    held_back = [n for n in yours if n not in pushed]
+    if held_back:
+        click.echo(f"Not pushed, changed on Tiled meanwhile: {', '.join(held_back)}.")
+    if result["samples"]:
+        from nr_workbench.commands.experiment_cmd import run_apply
+
+        run_apply(
+            samples=tuple(result["samples"]),
+            write=True,
+            root=str(project),
+            fail_on_attention=False,
+        )
+    if result["push_error"]:
+        click.secho(
+            "What was merged could not be pushed back: "
+            f"{result['push_error']} `nrw tiled sync` again pushes it.",
+            fg="yellow",
+        )
+    _stop_on(
+        [s for s in after.found if s.state == CONFLICT],
+        unpushed=bool(result["push_error"]),
+    )
+
+
+#: How `nrw tiled sync` and `status` mark each record's state.
+_MARKS = {
+    "yours": ("↑", "changed here"),
+    "theirs": ("↓", "changed on Tiled"),
+    "both": ("⇅", "changed on both sides, in different fields: merged"),
+    "conflict": ("!", "changed on both sides"),
+    "deleted": ("-", "deleted here; Tiled keeps it"),
+    "gone": ("-", "gone from Tiled; kept here"),
+}
+
+#: A conflict that is not two changes: no base says which side changed, or
+#: the record here went back (git, a restore) past what both last agreed.
+_UNKNOWN = "differs; nothing says which side changed it"
+_WENT_BACK = "went back here since both last agreed"
+
+
+def _echo_states(found: list[Any]) -> None:
+    """Each record not the same on both sides, with what changed where."""
+    for state in found:
+        if state.state in _MARKS:
+            _echo_state(
+                state.name,
+                state.state,
+                [*state.conflicts]
+                or list(dict.fromkeys((*state.changed_here, *state.changed_tiled))),
+                _conflict_said(
+                    state.state,
+                    state.base is not None,
+                    bool(state.changed_here or state.changed_tiled),
+                ),
+            )
+
+
+def _conflict_said(state: str, agreed: bool, changed: bool) -> str | None:
+    """How a conflict is said, when it is not one field changed on both sides."""
+    if state != "conflict":
+        return None
+    if not agreed:
+        return _UNKNOWN
+    return None if changed else _WENT_BACK
+
+
+def _echo_state(
+    name: str, state: str, fields: list[str], said: str | None = None
+) -> None:
+    """One record's state, and the fields that make it so."""
+    mark, usual = _MARKS[state]
+    said = said or usual
+    click.echo(
+        f"  {mark} {name}  ({said}" + (f": {', '.join(fields)}" if fields else "") + ")"
+    )
+
+
+def _stop_on(conflicts: list[Any], *, unpushed: bool = False) -> None:
+    """End with exit code 1 when a conflict is left, saying how to resolve
+    it, or when what was merged is not on Tiled yet."""
+    if conflicts:
+        click.echo()
+        for state in conflicts:
+            click.echo(f"  {state.name}:")
+            for field in state.conflicts:
+                here = (state.here or {}).get(field)
+                there = (state.tiled or {}).get(field)
+                click.echo(f"    {field}: here {here!r}, on Tiled {there!r}")
+        raise click.ClickException(
+            f"{len(conflicts)} conflict(s) left as they are. Resolve each on the "
+            "Experiment page of `nrw serve` (Tiled panel, Resolve…); or keep this "
+            "project's with `nrw tiled push --only context`, or Tiled's with "
+            "`nrw tiled pull --context`, for every record at once."
+        )
+    if unpushed:
+        raise click.ClickException(
+            "What was merged here is not on Tiled yet: `nrw tiled sync` again "
+            "pushes it."
+        )
 
 
 def _changes(planned: list[Any]) -> list[Any]:

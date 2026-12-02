@@ -88,7 +88,7 @@ the container `projects/isaac/IPTS-<n>/`, which another process makes
 `autoreduction/` holds the reduced files as flat `bytes` nodes, named as the
 files in `new_reduction/`, which carry no metadata. A Tiled *source* is not
 planned: the folder stays the source, and away from the mount `nrw tiled pull
---data` copies those files into it ([Tiled](#tiled-pushed-and-pulled-by-a-person),
+--data` copies those files into it ([Tiled](#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled),
 below). Nor is a Tiled feed: nothing the poller runs talks to Tiled.
 
 The in-memory source in `tests/experiment_fixtures.py` is the second
@@ -152,7 +152,7 @@ The catalog is kept in the project, and committed with it. It is shared the
 way the project is, through git, and with everyone on the experiment and other
 programs by `nrw tiled push`, which publishes a copy that `nrw tiled pull
 --context` brings into a colleague's project (see
-[Tiled](#tiled-pushed-and-pulled-by-a-person), below). No other kind of store
+[Tiled](#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled), below). No other kind of store
 is planned: one that every member's project read and wrote as it went was
 built and withdrawn twice, on 2026-09-28 and 2026-10-27.
 
@@ -210,14 +210,18 @@ unasked. What a pull changes in a
 sample is written into `samples/` as a save writes it. When Tiled cannot be
 reached, or the login has lapsed (`nrw tiled login`), the nav bar says so,
 and what is saved here is pushed once it can be. Fits are pushed by
-`nrw tiled push` alone.
+`nrw tiled push` alone. `nrw tiled sync` does the same from the command line,
+and stops on a conflict. Other commands that change the catalog, such as
+`nrw experiment assign`, only save: the next sync, from `nrw serve` or
+`nrw tiled sync`, pushes what they saved.
 
 | Command | What it does |
 |---|---|
 | `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` and `TILED_EXPERIMENT_PATH` into `~/.nrw`, pulls as `nrw tiled pull --ipts` does, and serves the project, opening its Experiment page |
 | `nrw tiled login`, `logout` | Tiled's device-code login through Globus (the facility's server first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
-| `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
+| `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, each record not the same on both sides marked with the side that changed it since both last agreed (↑ here, ↓ on Tiled, ⇅ both, merged, ! a conflict), whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
 | `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>`, whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
+| `nrw tiled sync` | pushes each catalog record changed here only, takes each changed on Tiled only, writes one changed on both sides in different fields with both changes, then applies the catalog to `samples/`; a conflict (one field changed on both sides) is left, said with both values, and ends with exit code 1, as does a merge it could not push back; what it says after is what it did, read again from Tiled; `--dry-run` says what it would do. The command form of what `nrw serve` does; fits are pushed by `push` |
 | `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one |
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |

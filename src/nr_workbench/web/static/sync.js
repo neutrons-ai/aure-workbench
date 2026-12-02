@@ -2,7 +2,7 @@
  * kept up to date, and NRWSync for a page that shows more of it.
  *
  * The server checks Tiled in the background while a page is open
- * (web/sync.py). This asks for its last answer every half minute, and has it
+ * (tiled/catalog_sync.py). This asks for its last answer every half minute, and has it
  * check again when the page comes back into view. Every value is set as text.
  */
 "use strict";

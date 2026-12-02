@@ -76,7 +76,7 @@ def create_app(
         autostart=autostart,
     )
     app.config["NRW_EXPERIMENT"] = experiment
-    from nr_workbench.web.sync import CatalogSync
+    from nr_workbench.tiled.catalog_sync import CatalogSync
 
     sync = CatalogSync(
         root,

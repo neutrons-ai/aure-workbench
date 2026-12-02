@@ -170,8 +170,8 @@ def sync_pull() -> Any:
     "only": [record]}``; then write samples/ as a save does. 409 when the
     pull is refused or Tiled is not set up, 502 when Tiled refuses, 503/504
     when it does not answer."""
+    from nr_workbench.tiled.catalog_sync import SyncRefused
     from nr_workbench.tiled.server import NoServer, TiledSyncError
-    from nr_workbench.web.sync import SyncRefused
 
     refused = _read_only() or _not_json()
     if refused is not None:
