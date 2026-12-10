@@ -196,10 +196,11 @@ class ExperimentData:
         self._config_problem: Problem | None = None
         self._lock = threading.Lock()
         self._headers = HeaderCache()
-        # What the poller last found complete, and the samples still to apply
-        # after a run of theirs settled: see _apply_settled.
-        self._settle_lock = threading.Lock()
-        self._complete: set[RunKey] | None = None
+        # What the poller last found complete, by each run's file fingerprint,
+        # and the samples still to apply after a run of theirs became complete
+        # or gained files: see _apply_complete.
+        self._apply_lock = threading.Lock()
+        self._complete: dict[RunKey, str] | None = None
         self._pending: set[str] = set()
         #: Called after each save of the catalog: the sync with Tiled checks.
         self.after_save: Callable[[], None] | None = None
@@ -275,8 +276,8 @@ class ExperimentData:
         )
         live = workspace.live(clock=self._clock, autostart=self._autostart)
         if self.writable:
-            live.after_poll = self._apply_settled
-        with self._settle_lock:
+            live.after_poll = self._apply_complete
+        with self._apply_lock:
             self._complete = None
         return _Wiring(
             stamp=stamp,
@@ -814,7 +815,7 @@ class ExperimentData:
         }
 
     # ------------------------------------------------------------------
-    # Applying, after a save and as runs settle
+    # Applying, after a save and as runs become complete
     # ------------------------------------------------------------------
 
     def _applied(self, w: _Wiring, samples: Iterable[str | None]) -> dict[str, Any]:
@@ -866,7 +867,7 @@ class ExperimentData:
             )
         except (ApplyBusy, Busy, TimedOut) as exc:
             # Nothing wrong with the samples: the poller applies them later.
-            with self._settle_lock:
+            with self._apply_lock:
                 self._pending.update(chosen)
             answer["error"] = str(exc)
             return answer
@@ -883,7 +884,7 @@ class ExperimentData:
             _LOG.exception("Applying %s after a save", ", ".join(chosen))
             answer["error"] = f"{type(exc).__name__}: {exc}"
             return answer
-        with self._settle_lock:
+        with self._apply_lock:
             self._pending.difference_update(chosen)
         answer.update(report.as_dict())
         answer["left"] = left_for_you(plan, applied)
@@ -899,31 +900,45 @@ class ExperimentData:
         """Have the poller apply *samples*: the catalog changed for them
         some other way, and nothing else may write their samples/."""
         if self.writable:
-            with self._settle_lock:
+            with self._apply_lock:
                 self._pending.update(s for s in samples if s)
 
     def _saved(self) -> None:
         if self.after_save is not None:
             self.after_save()
 
-    def _apply_settled(self, snapshot: Any) -> None:
+    def _apply_complete(self, snapshot: Any) -> None:
         """After a background poll: apply each sample one of whose runs has
-        just become complete, and any a save could not apply.
+        just become complete, or whose files changed since the last poll, and
+        any a save could not apply.
 
         Runs the poller first finds complete are only noted: a sample is
-        applied here when a run of it settles while the page is served, not
-        for whatever was left unapplied before. A sample stays to apply while
-        the source does not answer or another apply is running; one apply
-        refuses is left, and the page lists why.
+        applied here when a run of it becomes complete or its files change
+        while the page is served, not for whatever was left unapplied before.
+        A sample stays to apply while the source does not answer or another
+        apply is running; one apply refuses is left, and the page lists why.
         """
         from nr_workbench.experiment.apply import ApplyBusy, ApplyError, apply_current
 
         w = self._wired()
         catalog, _, readable = self._catalog(w)
-        complete = {key for key, view in snapshot.runs.items() if view.status.complete}
-        with self._settle_lock:
+        complete = {
+            key: view.source.fingerprint
+            for key, view in snapshot.runs.items()
+            if view.status.complete and view.source is not None
+        }
+        with self._apply_lock:
             seen, self._complete = self._complete, complete
-            for key in complete - seen if seen is not None else ():
+            changed = (
+                [
+                    key
+                    for key, fingerprint in complete.items()
+                    if seen.get(key) != fingerprint
+                ]
+                if seen is not None
+                else []
+            )
+            for key in changed:
                 entry = catalog.runs.get(key)
                 if entry is not None and entry.sample_id:
                     self._pending.add(entry.sample_id)
@@ -945,7 +960,7 @@ class ExperimentData:
             return
         except ApplyError:
             pass
-        with self._settle_lock:
+        with self._apply_lock:
             self._pending.difference_update(chosen)
 
     # ------------------------------------------------------------------

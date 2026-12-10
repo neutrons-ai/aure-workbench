@@ -68,7 +68,7 @@
 <text x="238" y="431" font-size="11" fill="#334155"><tspan font-weight="700" fill="#0f172a">file you have edited.</tspan></text>
 <rect x="517" y="334" width="279" height="150" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
 <text x="529" y="356" font-size="11" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw serve</tspan> watches the data folder and</text>
-<text x="529" y="371" font-size="11" fill="#334155">copies only runs that finished arriving.</text>
+<text x="529" y="371" font-size="11" fill="#334155">copies each run as its files appear.</text>
 <text x="529" y="401" font-size="11" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw data check</tspan> and <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw data overlap</tspan></text>
 <text x="529" y="416" font-size="11" fill="#334155">find normalisation errors before you</text>
 <text x="529" y="431" font-size="11" fill="#334155">model them. <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw tnr assess</tspan> says if a</text>
@@ -158,8 +158,8 @@
 <rect x="1099" y="662" width="279" height="136" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5" filter="url(#shadow)"/>
 <text x="1111" y="684" font-size="11" fill="#334155"><tspan font-weight="700" fill="#0f172a">refl1d + bumps</tspan> do the fitting.</text>
 <text x="1111" y="714" font-size="11" fill="#334155"><tspan font-weight="700" fill="#0f172a">Unattended, during a beamtime:</tspan></text>
-<text x="1111" y="729" font-size="11" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw agent watch</tspan> hands each settled</text>
-<text x="1111" y="744" font-size="11" fill="#334155">measurement to Claude Code or OpenCode,</text>
+<text x="1111" y="729" font-size="11" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw agent run</tspan> hands a sample's</text>
+<text x="1111" y="744" font-size="11" fill="#334155">data to Claude Code or OpenCode,</text>
 <text x="1111" y="759" font-size="11" fill="#334155">held by limits it cannot talk past. It</text>
 <text x="1111" y="774" font-size="11" fill="#334155">fits only what your notes ask for.</text>
 <rect x="1390" y="662" width="279" height="136" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5" filter="url(#shadow)"/>

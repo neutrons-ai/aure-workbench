@@ -171,8 +171,6 @@ def observe(root: Path, sample: str) -> list[str]:
     blocks: list[str] = []
 
     for render in (
-        _observe_arriving,
-        _observe_quarantine,
         _observe_data,
         _observe_specs,
         _observe_fits,
@@ -197,70 +195,6 @@ def quoted(value: Any) -> str:
     if len(text) > QUOTED_FIELD_CHARS:
         text = text[: QUOTED_FIELD_CHARS - 1] + "\u2026"
     return text
-
-
-def _observe_arriving(root: Path, sample: str) -> str:
-    """Measurements whose files have not stopped changing.
-
-    `nrw agent watch` will not start a session over these at all. But a person
-    running `nrw agent run` by hand during a beamtime is very often doing it
-    *because* a measurement just finished, and a steady-state measurement is
-    three angle segments written minutes apart --- so the third can still be
-    on its way. Fitting two segments of three gives a perfectly plausible
-    answer from two-thirds of the data.
-
-    This warns rather than refuses. The person asked for the session, and they
-    may well know something the mtimes do not.
-    """
-    from nr_workbench.agent.watch import DEFAULT_SETTLE_SECONDS, WatchState, assess
-
-    unsettled = [
-        v
-        for v in assess(
-            root, sample, WatchState(), settle_seconds=DEFAULT_SETTLE_SECONDS
-        )
-        if v.state in {"arriving", "settling"}
-    ]
-    if not unsettled:
-        return ""
-
-    lines = [f"  run {v.run} ({v.kind}): {v.reason}" for v in unsettled]
-    return (
-        "STILL ARRIVING. These measurements' files changed recently, so what "
-        "is on disk may not be all of it --- a steady-state run is three angle "
-        "segments written minutes apart. Fitting a partial measurement returns "
-        "a plausible number, not an error. Prefer the measurements that are "
-        "complete, and say in ESCALATIONS.md if the task needs one of "
-        "these:\n" + "\n".join(lines)
-    )
-
-
-def _observe_quarantine(root: Path, sample: str) -> str:
-    """Runs that must not be fitted at all.
-
-    The same check `nrw agent watch` uses to decide what to start. It runs here
-    too, because a session is per-sample while the quarantine is per-run: the
-    daemon can hold one measurement back and still start a session over the
-    sample containing it, and the agent has to be told which run to leave
-    alone. Somebody running `nrw agent run` by hand gets it for the same
-    reason.
-    """
-    from nr_workbench.agent.watch import quarantine_reason
-    from nr_workbench.project.scan import scan_sample
-
-    scan = scan_sample(root, sample)
-    held = [
-        f"  run {run}: {reason}"
-        for run in sorted(scan.steady)
-        if (reason := quarantine_reason(scan, run))
-    ]
-    if not held:
-        return ""
-    return (
-        "DO NOT FIT these runs. Their files are inconsistent in a way that "
-        "needs a person; say so in ESCALATIONS.md and work on the rest:\n"
-        + "\n".join(held)
-    )
 
 
 def _observe_data(root: Path, sample: str) -> str:
@@ -1034,6 +968,7 @@ def harness_invocation(
     turns: int = DEFAULT_TURNS,
     model: str | None = None,
     harness: str | None = None,
+    root: Path | None = None,
 ) -> Invocation:
     """The headless invocation for one harness, launcher included.
 
@@ -1042,6 +977,8 @@ def harness_invocation(
         turns: Cap on agent turns, where the harness has one.
         model: Model name to pass through, or ``None`` for the default.
         harness: Which harness to build for. Defaults to Claude Code.
+        root: The directory the session works in; the working directory
+            when None.
 
     Returns:
         The invocation, with the resolved launcher already at the front of
@@ -1065,7 +1002,9 @@ def harness_invocation(
         )
 
     assert entry.build_argv is not None  # guaranteed by drives_sessions
-    built = entry.build_argv(prompt_file, turns=turns, model=model, launcher=launcher)
+    built = entry.build_argv(
+        prompt_file, turns=turns, model=model, launcher=launcher, root=root
+    )
     return Invocation(
         argv=[*launcher, *built.argv],
         prompt_on_stdin=built.prompt_on_stdin,
@@ -1079,6 +1018,7 @@ def harness_command(
     turns: int = DEFAULT_TURNS,
     model: str | None = None,
     harness: str | None = None,
+    root: Path | None = None,
 ) -> list[str]:
     """The headless harness invocation as a bare argv.
 
@@ -1091,6 +1031,8 @@ def harness_command(
         turns: Cap on agent turns.
         model: Model name to pass through, or ``None`` for the default.
         harness: Which harness to build for. Defaults to Claude Code.
+        root: The directory the session works in; the working directory
+            when None.
 
     Returns:
         The command line.
@@ -1099,8 +1041,57 @@ def harness_command(
         SessionError: If the harness is not installed or cannot be driven.
     """
     return harness_invocation(
-        prompt_file, turns=turns, model=model, harness=harness
+        prompt_file, turns=turns, model=model, harness=harness, root=root
     ).argv
+
+
+#: Caches a session's fits write, relative to the project, by the variable
+#: that moves each. Their own places are beside bumps' installed source
+#: (numba's) and in ``~/.matplotlib``, where a sandboxed session cannot write.
+CACHES = {
+    "NUMBA_CACHE_DIR": Path(".nrw") / "cache" / "numba",
+    "MPLCONFIGDIR": Path(".nrw") / "cache" / "matplotlib",
+}
+
+#: How a site's proxy is named to any harness. Kept in a session's
+#: environment even when nrw's settings files name it.
+PROXY_VARS = frozenset(
+    {
+        *("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY"),
+        *("https_proxy", "http_proxy", "no_proxy", "all_proxy"),
+    }
+)
+
+
+def session_environment(
+    root: Path, environ: dict[str, str], *, keep: tuple[str, ...] = ()
+) -> dict[str, str]:
+    """The environment a session starts with: *environ* without nrw's secrets.
+
+    Drops every variable the project ``.env``, ``~/.nrw`` or ``~/.aure`` names,
+    and the keys in :data:`nr_workbench.env.SECRET_VARS`, wherever their values
+    came from. The sandbox keeps a session from reading those files, and this
+    keeps it from finding their values in its own environment. Nothing the
+    session does needs them: nrw steps aside from its language model when a
+    harness drives it.
+
+    Args:
+        root: The project, for its ``.env``.
+        environ: The environment to start from.
+        keep: Prefixes of the variables the harness reads to reach its own
+            model, kept whatever the files name.
+
+    Returns:
+        A new mapping; *environ* is not changed.
+    """
+    from nr_workbench.env import SECRET_VARS, named_in_files
+
+    secret = named_in_files(root) | SECRET_VARS
+    return {
+        name: value
+        for name, value in environ.items()
+        if name not in secret or name in PROXY_VARS or name.startswith(keep)
+    }
 
 
 def run(
@@ -1146,7 +1137,7 @@ def run(
     # A harness with no turn cap is bounded only by the clock, and a session
     # nobody bounded is one that can run all night. Said once, plainly, rather
     # than left for someone to infer from --turns having no effect.
-    if not entry.build_argv(Path(), turns=turns, model=model).turn_cap:
+    if not entry.build_argv(Path(), turns=turns, model=model, root=root).turn_cap:
         if timeout is None:
             raise SessionError(
                 f"{entry.title} has no turn cap, so --turns does nothing here "
@@ -1168,20 +1159,24 @@ def run(
     prompt_file.write_text(session.prompt, encoding="utf-8")
     transcript = directory / f"{stamp}-{sample}.jsonl"
 
+    environment = session_environment(
+        Path(root), dict(os.environ), keep=entry.provider_env
+    )
     # NRW_AGENT tells nrw that a harness is driving it (`agent_is_driving`).
     # Set here rather than left to the user's shell: a session started by the
     # daemon has no shell.
-    environment = dict(os.environ)
     environment[AGENT_ENV] = "1"
-    # The person's Tiled login is theirs alone. A session is given no key in
-    # its environment and a token cache of its own, empty, so Tiled's own
-    # command or a line of Python finds no login to act with. `nrw tiled`
-    # still reads a key set in nrw's settings files; the hook refuses it.
-    environment.pop("TILED_API_KEY", None)
+    # Without its numba cache a fit fails to load; without matplotlib's, each
+    # fit rebuilds a font cache in a temporary folder.
+    for name, cache in CACHES.items():
+        environment[name] = str(Path(root).resolve() / cache)
 
     invocation = harness_invocation(
-        prompt_file, turns=turns, model=model, harness=harness
+        prompt_file, turns=turns, model=model, harness=harness, root=Path(root)
     )
+    # The person's Tiled login is theirs alone: a session gets a token cache
+    # of its own, empty, so Tiled's own command or a line of Python finds no
+    # login to act with.
     with tempfile.TemporaryDirectory(prefix="nrw-agent-tiled-") as no_login:
         environment["TILED_CACHE_DIR"] = no_login
         returncode, timed_out = _stream(

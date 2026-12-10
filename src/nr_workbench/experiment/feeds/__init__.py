@@ -8,7 +8,7 @@ their data source. A run a feed announces with no files yet is *awaiting
 reduction* -- a state the folder alone can never show.
 
 **An announcement says nothing about any run's files.** A run is used once
-its own files have settled (see :mod:`nr_workbench.experiment.status`); a feed
+its own files are listed (see :mod:`nr_workbench.experiment.status`); a feed
 only adds the runs that have no files yet.
 
 A feed returns a snapshot of every run it currently knows, not a delta:

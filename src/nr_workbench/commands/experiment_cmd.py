@@ -527,7 +527,6 @@ def run_settings(
     label: str | None = None,
     location: str | None = None,
     default_location: bool = False,
-    settle: float | None = None,
     poll: float | None = None,
     check: bool = False,
     confirm_ipts_change: bool = False,
@@ -556,7 +555,6 @@ def run_settings(
         ("ipts", ipts),
         ("label", label),
         ("source.location", location),
-        ("source.settle_seconds", settle),
         ("feed.poll_seconds", poll),
     ):
         if value is not None:
@@ -672,7 +670,6 @@ def _echo_settings(view: dict[str, Any]) -> None:
     click.echo(f"  location   {shown('source.location')}")
     effective = view["effective"]
     click.echo(f"             -> {effective['path'] or 'cannot be worked out yet'}")
-    click.echo(f"  settle     {shown('source.settle_seconds', ' s')}")
     click.echo(f"  watcher    {shown('feed.kind')}")
     click.echo(f"  poll       {shown('feed.poll_seconds', ' s')}")
     click.echo(f"  catalog    {effective['catalog_kind']}")

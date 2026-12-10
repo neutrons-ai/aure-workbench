@@ -42,7 +42,7 @@ around the harness is four things: **observations** it reads before it starts,
 
 > **Want the walkthrough instead?**
 > [docs/getting-started-with-agent.md](getting-started-with-agent.md) does the
-> setup step by step on real data — one sample first, then the overnight case.
+> setup step by step on real data, for one sample.
 > This page is the reference.
 
 ## Setting it up
@@ -120,20 +120,9 @@ Session finished (exit 0); transcript .nrw/agent/20260810-231402Z-Sample4.jsonl
   ! ESCALATIONS.md exists -- read it before promoting anything
 ```
 
-This is one session over one sample, and it exits. It does not wait for
-anything — if a measurement's files are still arriving, it says so in the
-prompt and lets the agent work around it rather than refusing, because you
-asked for the session and may know something the timestamps do not.
-
-If you want the waiting *and* a single session — the usual beamtime shape,
-"analyse this one as soon as it is complete, then stop":
-
-```bash
-nrw agent watch Sample4 --max-sessions 1
-```
-
-That polls until the measurement has settled, runs one session, and returns
-immediately afterwards rather than sitting out another poll interval.
+This is one session over one sample, and it exits. Deciding when to start
+one, and over which sample, is nr-watcher's job: it starts `nrw agent run` for
+each measurement it has finished writing.
 
 The prompt and the full transcript are kept under `.nrw/agent/`. Options:
 
@@ -237,91 +226,6 @@ errors that cost the most time were visible in the file headers **before the
 first fit ran** — a run written up as OCV that was not, which sent five fits
 down the wrong path, and a 27.6% segment normalisation difference. Nothing was
 looking at them. These checks help whoever is driving, agent or not.
-
----
-
-## Running all night: `nrw agent watch`
-
-`nrw agent run` is one session. The watcher decides *when* to start one and
-over what, and nothing else — it is a scheduler, not a second decision-maker.
-
-```bash
-nrw agent watch                     # every sample
-nrw agent watch Sample4 Sample7     # or a few
-nrw agent watch --dry-run           # what each measurement is waiting for
-```
-
-The dry run is the one to look at first. On the reference experiment:
-
-```
-expt11
-    run 218386 (steady)  done         already fitted
-    run 218389 (steady)  quarantined  run 218389 appears as both a steady-state
-                                      measurement and a time-resolved series.
-                                      One of the two is a filing accident, and
-                                      which one is a question for a person.
-    run 218393 (steady)  done         already fitted
-    run 218397 (steady)  done         already fitted
-    run 218389 (series)  done         already fitted
-```
-
-That is a finished experiment: nothing to do, and one run held back. Note run
-218389 appearing twice — the real 130-slice series *and* a stray whole-run
-reduction of it that was filed under `data/steady/`. The watcher reports both,
-because the pair is itself the fingerprint.
-
-Quiet time is read from the files' own modification times, so a single poll
-tells the truth. A `--dry-run` that had to watch for changes across polls would
-report everything as "arriving" no matter how old it was.
-
-### Three questions, and only three
-
-**Has it finished arriving?** A steady-state measurement is three angle
-segments written minutes apart. A daemon reacting to file *creation* fits the
-first segment alone and gets a perfectly plausible answer out of a third of the
-data. So a run is started only once its files have been unchanged for
-`--settle` seconds (default 300). Polling, not `watchdog`: these land on NFS,
-and reduction takes minutes anyway.
-
-For a time-resolved series, counting slices says nothing — they arrive one at a
-time across the whole electrochemistry. The reduction sidecar is the only thing
-that knows how many to expect, so the series is complete when every interval it
-names has a file.
-
-**Is it trustworthy?** Any one of three fingerprints quarantines a run:
-
-- it appears as both a steady-state measurement and a time-resolved series;
-- its angle segments are not contiguous from 1;
-- a segment's subrun is not `run + segment - 1`.
-
-The asymmetry is deliberate. A run wrongly held back costs one question in the
-morning; a run wrongly fitted costs a night. The third fingerprint is why the
-watcher parses filenames rather than counting files —
-`REFL_218386_2_218387_partial.txt` is the second angle segment of run 218386,
-and a program that never reads that string cannot notice when it is wrong.
-
-A quarantined run is also named in the session prompt, since a session is
-per-sample while the quarantine is per-run: the watcher can hold one
-measurement back and still start a session over the sample containing it.
-
-**Has anybody looked at it yet?** Read off the recorded fits, not a state file.
-A state file is a second source of truth that goes stale the moment you fit
-something by hand, and then the daemon repeats work you already did.
-
-### Options
-
-| | |
-|---|---|
-| `--dry-run` | Report what each measurement is waiting for; start nothing |
-| `--settle N` | Seconds files must be unchanged (default 300) |
-| `--poll N` | Seconds between polls (default 60) |
-| `--max-sessions N` | Stop after N sessions (default: until interrupted) |
-| `--session-timeout N` | Kill one session after N seconds (default 7200) |
-| `--turns N`, `--model NAME` | Passed through to each session |
-
-One session at a time, and never a second for a sample whose first is still
-running. Concurrency buys nothing here — the beam is slower than the fits — and
-costs the thing that matters, which is a transcript you can follow.
 
 ---
 
@@ -536,8 +440,8 @@ purpose: an undeployed model pin is precisely the failure being looked for.
 Claude Code's own `/status`, typed in an interactive session, reports the same
 provider and resource without making a call.
 
-> **A daemon has no shell profile.** `nrw agent watch` started from systemd,
-> launchd or cron does not read `.bashrc` or `.zshrc`, so provider variables
+> **A daemon has no shell profile.** A session started by a daemon (nr-watcher
+> under launchd, systemd or cron) does not read `.bashrc` or `.zshrc`, so provider variables
 > set there are invisible to it. Put them in the unit file, the plist, or a
 > wrapper script named by `NRW_HARNESS`. This is the most likely reason an
 > agent that works by hand does nothing overnight.
@@ -575,7 +479,7 @@ is tested against. The contract your command has to meet is:
 
 ```
 <harness> -p --max-turns N --output-format stream-json --verbose
-          --permission-mode bypassPermissions [--model M]   < prompt
+          --permission-mode dontAsk --settings '<json>' [--model M]   < prompt
 ```
 
 …reading the prompt from stdin as UTF-8, and emitting Claude Code's
@@ -634,9 +538,9 @@ nrw agent run Sample4 --harness opencode --timeout 7200 \
 `tool.execute.before` and shells out to `nrw agent guard`, so every bash command
 is judged before it runs by the same code the Claude Code hook calls — no
 refusal logic is duplicated in JavaScript. The deny rules in `opencode.json` are
-the second. That is one more than Claude Code gets, because `--auto`
-auto-approves only what is *not* explicitly denied, whereas
-`--permission-mode bypassPermissions` drops the deny list entirely.
+the second: `--auto` auto-approves only what is *not* explicitly denied.
+OpenCode has no sandbox, so neither limit stops a line of Python reading a
+file or reaching the network, as Claude Code's does.
 
 Measured against opencode 1.18.18, not assumed: a `--force` command that the
 deny rules do **not** match was refused by the plugin under `--auto`, and with
@@ -684,7 +588,7 @@ own script should not add it.
 (If what you have is Claude Code and no endpoint, the reverse also works —
 see [The harness can be the endpoint](#the-harness-can-be-the-endpoint).)
 
-Everything except `nrw agent run` and `nrw agent watch` works exactly as
+Everything except `nrw agent run` works exactly as
 documented, by hand — and the endpoint powers `nrw assess`'s judgement,
 `nrw model new --from-notes`, and `nrw isaac export`'s condition sentences,
 since those only step aside when a harness is driving.
@@ -692,28 +596,65 @@ since those only step aside when a harness is driving.
 
 ---
 
-## Permissions, and why the hook still holds
+## Permissions and the sandbox
 
-The harness runs with `--permission-mode bypassPermissions`. That is not a
-shortcut; without it an unattended session accomplishes nothing.
+A Claude Code session runs with `--permission-mode dontAsk` and, through
+`--settings`, inside Claude Code's sandbox. Headless has nobody to approve a
+prompt: a 45-turn run with only a `deny` list spent every turn being told
+**"This command requires approval"**, then tried to write itself a
+`.claude/settings.local.json` to get out. `dontAsk` refuses whatever is not
+allowed instead of waiting, and the sandbox is what lets a command run.
 
-Measured: a 45-turn run with only a `deny` list configured spent every turn
-being told **"This command requires approval"** — headless mode has nobody to
-approve — and then tried to write itself a `.claude/settings.local.json` to
-get out. Not one `nrw` command ran.
+Inside the sandbox, a command:
 
-Bypassing turns off Claude Code's permission layer, including the `deny` rules
-in `.claude/settings.json`. It does **not** turn off the hook, which was
-verified under that exact flag:
+- cannot read `~/.nrw`, `~/.aure`, the project's `.env`, or a Tiled login
+  (`~/.cache/tiled`, `~/Library/Caches/tiled`);
+- cannot write the project's `.claude/settings.json` or
+  `.claude/settings.local.json`, where its own limits are;
+- has no network.
+
+A fit in a session runs on one CPU: bumps' worker pool cannot start inside the
+sandbox, and `nrw fit run` falls back, saying so. Allowing the pool's Unix
+socket is not enough, measured: each worker then fails to lower its own
+priority, and a DREAM fit waits forever.
+
+numba's compile cache, which it would otherwise keep beside bumps' installed
+source, goes in the project's `.nrw/cache/numba`, and matplotlib's in
+`.nrw/cache/matplotlib`.
+
+Claude Code's sandbox also keeps a command from writing `.claude/agents/`, so
+`nrw skills add` in a session installs each skill without its dispatchers and
+says so. The session reads the `SKILL.md`; the same command run by you adds
+the dispatchers.
+
+The Read, Edit and Write tools are outside the sandbox and get the same
+paths as permission rules, and edits only inside the project. These add to
+the project's `.claude/settings.json`, so its `deny` list and the
+`nrw agent guard` hook still refuse what they refuse:
 
 ```
 CALL:   Bash {"command": "nrw promote abc123 --reason test"}
 RESULT: PreToolUse:Bash hook error: Refused by nr-workbench (promote): …
 ```
 
-Hooks are independent of permissions. The `deny` list is the weaker of the
-two layers, and the only one that needs a person at a keyboard to mean
-anything.
+Measured with claude 2.1.273, by a session told to try each of these: without
+the sandbox, `python3 -c` read `~/.aure` past a deny rule on it, `curl`
+reached the internet, and the session wrote its own
+`.claude/settings.local.json`. With it, all three were refused, and a real
+session ran its fit and wrote its report.
+
+A session's environment leaves out what those files hold: every variable
+`.env`, `~/.nrw` or `~/.aure` names, and nrw's own keys, wherever their values
+came from. It keeps the harness's own provider settings (`ANTHROPIC_*`,
+`CLAUDE_CODE_*`, `AWS_*` and the like) and a site's proxy. Nothing a session
+does needs nrw's keys: nrw steps aside from its language model when a harness
+drives it.
+
+**On Linux, the sandbox needs `bubblewrap` and `socat`** (for example
+`sudo apt install bubblewrap socat`). Without them a session fails to start
+rather than run unconfined; `nrw check-llm` shows the same failure. Native
+Windows has no sandbox (WSL2 does), so `nrw agent run` cannot drive Claude
+Code there.
 
 ---
 
@@ -760,22 +701,13 @@ wrote through nrw's own editor, as nr-watcher does.
 
 ## When it goes wrong at 3am
 
-The watcher is the only part designed to run for eight hours with nobody
-watching, so its failure handling is deliberate rather than incidental:
+A session runs with nobody watching, so how it ends is deliberate:
 
-- A **poll that raises** — a sample directory removed mid-run, an NFS `stat`
-  that failed — is reported and retried. It does not end the night.
-- A **measurement that cannot be assessed** is quarantined with the exception
-  in its reason, not skipped silently and not fatal to the other samples.
-- A **session that hangs** is killed at `--session-timeout`, and killed as a
-  process group, so the `refl1d` fit it started dies with it rather than
-  carrying on writing into the project.
-- A **session that fails** for any other reason is reported and the loop moves
-  to the next sample.
-
-What is *not* handled that way: a run whose files look incoherent. That stops
-being fitted entirely and waits for you. A false quarantine costs one question
-in the morning; a false pass costs the night.
+- A **session that hangs** is killed at `--timeout`, and killed as a process
+  group, so the `refl1d` fit it started dies with it rather than carrying on
+  writing into the project.
+- A **session that fails** for any other reason is reported, and its
+  transcript under `.nrw/agent/` says what it did up to then.
 
 ---
 

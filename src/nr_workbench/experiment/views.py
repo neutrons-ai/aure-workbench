@@ -36,7 +36,7 @@ IN_SAMPLE = "in sample"
 def run_row(
     key: RunKey, view: Any, entry: RunEntry | None, held: HeldRun | None = None
 ) -> dict[str, Any]:
-    """One run: what the source lists, how far it has arrived, what was decided.
+    """One run: what the source lists, its state, what was decided.
 
     Args:
         key: Which run.
@@ -307,7 +307,6 @@ def settings_view(root: Path, *, catalogued_runs: int | None = 0) -> dict[str, A
             "catalog": [dataclasses.asdict(o) for o in project.CATALOG_OPTIONS],
         },
         "ranges": {
-            "source.settle_seconds": list(project.SETTLE_RANGE),
             "feed.poll_seconds": list(project.POLL_RANGE),
         },
         "suggested_ipts": ipts_in_path(Path(root)),

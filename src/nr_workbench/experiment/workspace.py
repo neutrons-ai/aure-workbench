@@ -126,17 +126,12 @@ class Workspace:
         return LiveInventory(
             self.source,
             self.feed,
-            settle_seconds=self.config.source.settle_seconds,
             poll_seconds=self.config.feed.poll_seconds,
             **kwargs,
         )
 
     def observe(self) -> Snapshot:
-        """Poll once, now, and return what was seen. For the command line.
-
-        A single poll can still judge settling correctly: quiet time is read
-        from the files' own modification times, not from earlier polls.
-        """
+        """Poll once, now, and return what was seen. For the command line."""
         return self.live(clock=time.time, autostart=False).scan_once()
 
     def render_context(self) -> Any:

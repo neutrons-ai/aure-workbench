@@ -388,48 +388,6 @@ def test_every_command_the_prompt_names_exists(tmp_path: Path) -> None:
             assert second in command.commands, f"nrw {first} {second}"
 
 
-def test_a_one_shot_session_is_warned_about_data_still_arriving(
-    tmp_path: Path,
-) -> None:
-    """`nrw agent run` is most often typed because a measurement just
-    finished --- and a steady-state measurement is three angle segments
-    written minutes apart, so the third can still be on its way. The watcher
-    would not start here at all; a person may, so they are told.
-    """
-    import os
-    import time
-
-    sample = tmp_path / "samples" / "S1"
-    (sample / "data" / "steady").mkdir(parents=True)
-    (sample / "sample.md").write_text(NOTES_WITH_TASK, encoding="utf-8")
-    fresh = sample / "data" / "steady" / "REFL_218386_1_218386_partial.txt"
-    fresh.write_text("# Meta:\n#    theta=0.3\n# Q R dR dQ\n0.01 1 0.01 1e-4\n")
-    now = time.time()
-    os.utime(fresh, (now, now))
-
-    composed = session.compose(tmp_path, "S1")
-
-    arriving = [b for b in composed.observations if "STILL ARRIVING" in b]
-    assert arriving, composed.observations
-    assert "218386" in arriving[0]
-
-
-def test_a_settled_measurement_produces_no_arriving_warning(tmp_path: Path) -> None:
-    """A warning that fires on every session is one nobody reads."""
-    import os
-
-    sample = tmp_path / "samples" / "S1"
-    (sample / "data" / "steady").mkdir(parents=True)
-    (sample / "sample.md").write_text(NOTES_WITH_TASK, encoding="utf-8")
-    old = sample / "data" / "steady" / "REFL_218386_1_218386_partial.txt"
-    old.write_text("# Meta:\n#    theta=0.3\n# Q R dR dQ\n0.01 1 0.01 1e-4\n")
-    os.utime(old, (1000.0, 1000.0))
-
-    composed = session.compose(tmp_path, "S1")
-
-    assert not [b for b in composed.observations if "STILL ARRIVING" in b]
-
-
 def test_a_broken_check_does_not_stop_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -647,15 +605,65 @@ def test_the_turn_cap_is_reported_as_itself() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_the_harness_runs_without_waiting_for_approval(tmp_path: Path) -> None:
-    """Measured, not assumed: without this a 45-turn session spent all of it
-    being told "This command requires approval", then tried to write itself a
-    settings.local.json to escape. Headless has nobody to approve.
+def test_the_harness_runs_without_waiting_for_approval_inside_a_sandbox(
+    tmp_path: Path,
+) -> None:
+    """Headless has nobody to approve. Measured: a 45-turn session with only a
+    deny list spent all of it being told "This command requires approval".
+    `dontAsk` refuses rather than waits, and the sandbox is what lets a
+    command run: confined, with no network and no way to run outside it.
     """
-    argv = session.harness_command(tmp_path / "p.md")
+    argv = session.harness_command(tmp_path / "p.md", root=tmp_path)
 
-    assert "--permission-mode" in argv
-    assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    sandbox = json.loads(argv[argv.index("--settings") + 1])["sandbox"]
+    assert sandbox["enabled"] is True
+    assert sandbox["autoAllowBashIfSandboxed"] is True
+    assert sandbox["failIfUnavailable"] is True, "never run without one"
+    assert sandbox["allowUnsandboxedCommands"] is False, "no way out of it"
+    assert sandbox["network"]["allowedDomains"] == []
+
+
+def test_a_sessions_settings_keep_it_from_nrws_secrets(tmp_path: Path) -> None:
+    """The sandbox confines commands; the Read, Edit and Write tools are
+    outside it and need the same paths as permission rules. Measured: a deny
+    rule alone left `python3 -c` free to read ``~/.aure``.
+
+    A rule's path is absolute only as ``//path``; a single slash is read
+    relative to the settings file, and would deny nothing.
+    """
+    from nr_workbench import env as env_module
+    from nr_workbench.harness.driver import claude_settings
+
+    root = tmp_path / "project"
+    root.mkdir()
+
+    settings = claude_settings(root)
+
+    real = root.resolve()
+    unreadable = settings["sandbox"]["filesystem"]["denyRead"]
+    rules = settings["permissions"]["deny"]
+    secrets = [
+        real / ".env",
+        env_module.USER_ENV_PATH.resolve(),
+        env_module.AURE_ENV_PATH.resolve(),
+    ]
+    for secret in secrets:
+        assert str(secret) in unreadable, f"{secret} readable by a command"
+        assert f"Read(/{secret})" in rules, f"{secret} readable by the Read tool"
+    for login in (".cache/tiled", "Library/Caches/tiled"):
+        tiled = Path.home().resolve() / login
+        assert str(tiled) in unreadable and f"Read(/{tiled}/**)" in rules
+    for limits in ("settings.json", "settings.local.json"):
+        own = real / ".claude" / limits
+        assert str(own) in settings["sandbox"]["filesystem"]["denyWrite"]
+        assert {f"Edit(/{own})", f"Write(/{own})"} <= set(rules)
+    allowed = settings["permissions"]["allow"]
+    assert allowed == ["Bash", f"Edit(/{real}/**)", f"Write(/{real}/**)"], (
+        "any command, all of them sandboxed; edits inside the project only"
+    )
+    for rule in [*rules, *allowed[1:]]:
+        assert rule.split("(", 1)[1].startswith("//"), rule
 
 
 def test_claude_argv_prompt_goes_on_stdin_not_as_a_file_reference() -> None:
@@ -879,12 +887,10 @@ def test_provider_variables_reach_the_harness(
 ) -> None:
     """Claude Code selects its provider from the environment --
     CLAUDE_CODE_USE_FOUNDRY, CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX
-    and their credentials. The session inherits the whole environment, which
-    is what makes third-party providers work with no support from us.
-
-    Pinned because the obvious future tidy-up -- passing a scrubbed, minimal
-    env to the subprocess -- would cut every non-default provider off, and the
-    failure would look like an authentication problem at the far end.
+    and their credentials. The session inherits the environment, nrw's own
+    secrets aside, which is what makes third-party providers work with no
+    support from us. Cut off, the failure would look like an authentication
+    problem at the far end.
     """
     seen: dict[str, str] = {}
 
@@ -939,6 +945,76 @@ def test_a_session_is_given_no_tiled_login(
     assert cache_held == [], "a cache of its own, holding no login"
     assert not Path(seen["TILED_CACHE_DIR"]).exists(), "and gone with the session"
     assert os.environ["TILED_API_KEY"] == "the-persons-own", "the person's is kept"
+
+
+def test_a_session_is_not_given_what_nrws_settings_files_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sandbox keeps a session from reading ``~/.nrw``, ``~/.aure`` and
+    the project's ``.env``; the same values in its environment would hand them
+    over anyway. They get there: nr-watcher starts sessions with ``~/.nrw``
+    loaded. The harness's own provider settings and a site proxy stay, or the
+    session could not reach its model.
+    """
+    from nr_workbench import env as env_module
+
+    seen: dict[str, str] = {}
+
+    def capture(argv, *, root, environment, transcript, timeout, on_progress, **_):
+        seen.update(environment)
+        transcript.write_text("", encoding="utf-8")
+        return 0, False
+
+    ready_to_run(tmp_path)
+    env_module.USER_ENV_PATH.write_text(
+        "CLIENT_SECRET=from-nrw\nHTTPS_PROXY=http://proxy:3128\n", encoding="utf-8"
+    )
+    env_module.AURE_ENV_PATH.write_text(
+        "LLM_API_KEY=from-aure\nANTHROPIC_API_KEY=from-aure\n", encoding="utf-8"
+    )
+    (tmp_path / ".env").write_text("PROJECT_TOKEN=from-env\n", encoding="utf-8")
+    for name in ("CLIENT_SECRET", "HTTPS_PROXY", "LLM_API_KEY", "PROJECT_TOKEN"):
+        monkeypatch.setenv(name, "loaded")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-harness-key")
+    monkeypatch.setenv("ISAAC_KEY", "set in the shell alone")
+    monkeypatch.setattr(session, "_stream", capture)
+
+    session.run(tmp_path, "S1")
+
+    for secret in ("CLIENT_SECRET", "LLM_API_KEY", "PROJECT_TOKEN", "ISAAC_KEY"):
+        assert secret not in seen, f"{secret} reached the session"
+    assert seen["ANTHROPIC_API_KEY"] == "the-harness-key", "its own provider's"
+    assert seen["HTTPS_PROXY"] == "loaded", "the site's proxy"
+    assert "PATH" in seen
+    assert os.environ["CLIENT_SECRET"] == "loaded", "nrw's own is untouched"
+
+
+def test_a_session_keeps_its_fits_caches_in_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """numba caches bumps' compiled kernels beside bumps' source, and
+    matplotlib in ``~/.matplotlib``; the sandbox lets a session write neither.
+    Measured: a session's first model build failed with "cannot cache function
+    'draw': no locator available", and matplotlib rebuilt its font cache in a
+    temporary folder for each fit.
+    """
+    seen: dict[str, str] = {}
+
+    def capture(argv, *, root, environment, transcript, timeout, on_progress, **_):
+        seen.update(environment)
+        transcript.write_text("", encoding="utf-8")
+        return 0, False
+
+    ready_to_run(tmp_path)
+    monkeypatch.setenv("NUMBA_CACHE_DIR", "/somewhere/outside")
+    monkeypatch.setenv("MPLCONFIGDIR", "/somewhere/outside")
+    monkeypatch.setattr(session, "_stream", capture)
+
+    session.run(tmp_path, "S1")
+
+    for name in ("NUMBA_CACHE_DIR", "MPLCONFIGDIR"):
+        cache = Path(seen[name])
+        assert cache.is_relative_to(tmp_path.resolve() / ".nrw"), (name, cache)
 
 
 # --------------------------------------------------------------------------

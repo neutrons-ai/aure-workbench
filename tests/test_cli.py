@@ -166,6 +166,50 @@ def test_skills_over_a_conflicted_lock_say_why_and_change_nothing(
     assert lock.read_bytes() == conflicted
 
 
+def test_skills_add_in_a_session_writes_the_skill_and_leaves_its_dispatchers(
+    project, monkeypatch
+) -> None:
+    """Claude Code's sandbox does not let a session write `.claude/agents/`.
+    Measured: `nrw skills add` wrote one SKILL.md, then crashed on its
+    dispatcher, and never reached the second skill. The folder is made
+    unwritable here as the sandbox makes it.
+    """
+    agents = project / ".claude" / "agents"
+    agents.chmod(0o555)
+    monkeypatch.setenv("NRW_AGENT", "1")
+    monkeypatch.chdir(project)
+    try:
+        result = CliRunner().invoke(
+            main, ["skills", "add", "metal-oxide-interfaces", "polymer-films"]
+        )
+    finally:
+        agents.chmod(0o755)
+
+    assert result.exit_code == 0, result.output
+    for name in ("metal-oxide-interfaces", "polymer-films"):
+        assert (project / "skills" / "reflectometry" / name / "SKILL.md").is_file()
+        assert not (agents / f"{name}.md").exists()
+        assert not (project / ".github" / "agents" / f"{name}.md").exists()
+    assert "Not written: .claude/agents/metal-oxide-interfaces.md" in result.output
+    assert "run by a person adds them" in result.output
+
+
+def test_skills_add_by_a_person_writes_the_dispatchers_too(
+    project, monkeypatch
+) -> None:
+    """The same command outside a session adds what a session left out."""
+    monkeypatch.setenv("NRW_AGENT", "1")
+    monkeypatch.chdir(project)
+    CliRunner().invoke(main, ["skills", "add", "polymer-films"])
+    monkeypatch.delenv("NRW_AGENT")
+
+    result = CliRunner().invoke(main, ["skills", "add", "polymer-films"])
+
+    assert result.exit_code == 0, result.output
+    assert (project / ".claude" / "agents" / "polymer-films.md").is_file()
+    assert "Not written" not in result.output
+
+
 def test_skills_path_prints_an_existing_directory() -> None:
     from pathlib import Path
 

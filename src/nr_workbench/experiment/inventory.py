@@ -74,7 +74,6 @@ class SourceRun:
             missing one cannot shift the rest onto the wrong segment.
         n_segments: How many segments the header says were planned, or
             ``None`` when it does not say.
-        changed_at: When any of its files last changed (file server clock).
         fingerprint: Digest of the file listing, to notice a rewrite between
             polls even on a filesystem with coarse timestamps.
         problems: Why these files should not be trusted as one measurement.
@@ -88,7 +87,6 @@ class SourceRun:
     experiment: str | None = None
     thetas: tuple[float | None, ...] = ()
     n_segments: int | None = None
-    changed_at: float | None = None
     fingerprint: str = ""
     problems: tuple[str, ...] = ()
 
@@ -104,11 +102,6 @@ class SourceRun:
 
         keep = set(fitting_names(f.name for f in self.files))
         return tuple(f for f in self.files if f.name in keep)
-
-    @property
-    def last_subrun(self) -> int:
-        """The highest run number any of its files came from."""
-        return max([self.key.run, *(f.subrun for f in self.files if f.subrun)])
 
 
 @dataclass(frozen=True)

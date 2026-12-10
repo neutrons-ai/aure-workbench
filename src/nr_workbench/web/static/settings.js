@@ -107,7 +107,7 @@
     $("s-default").checked = !custom;
     $("s-custom").checked = custom;
     $("s-location").value = custom ? values["source.location"] : "";
-    [["s-settle", "source.settle_seconds"], ["s-poll", "feed.poll_seconds"]].forEach(
+    [["s-poll", "feed.poll_seconds"]].forEach(
       function ([id, name]) {
         const input = $(id);
         input.value = isSet(values[name]) ? values[name] : "";
@@ -130,7 +130,7 @@
           : "nrw.toml cannot be edited from here; the notes below say why."
       );
     }
-    ["s-ipts", "s-label", "s-default", "s-custom", "s-location", "s-settle",
+    ["s-ipts", "s-label", "s-default", "s-custom", "s-location",
       "s-poll", "s-check", "s-save"].forEach(function (id) {
       $(id).disabled = !writable();
     });
@@ -169,7 +169,6 @@
       const location = $("s-location").value.trim();
       if (location !== values["source.location"]) out["source.location"] = location;
     }
-    number("s-settle", "source.settle_seconds", out);
     const feed = checked("s-feed");
     if (feed && feed !== effective("feed.kind")) out["feed.kind"] = feed;
     number("s-poll", "feed.poll_seconds", out);

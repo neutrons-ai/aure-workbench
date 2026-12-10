@@ -19,16 +19,13 @@
 
   const STATE_BADGE = {
     complete: "text-bg-success",
-    arriving: "text-bg-info",
-    settling: "text-bg-info",
     awaiting: "text-bg-secondary",
     quarantined: "text-bg-danger",
-    "clock-skew": "text-bg-danger",
     "not listed": "text-bg-light",
     "in sample": "text-bg-primary",
   };
-  /* sample.md is written as its sample is saved, and as its runs settle:
-   * say when it is not yet. */
+  /* sample.md is written as its sample is saved, and as its runs become
+   * complete: say when it is not yet. */
   const MD_STATE = {
     create: ["not written yet", "text-bg-info"],
     unchanged: ["in step", "text-bg-success"],
@@ -201,10 +198,9 @@
     return Array.from(state.rows.values())
       .filter(function (row) {
         if (state.filter === "unassigned" && row.sample) return false;
-        if (state.filter === "arriving" &&
-            ["arriving", "settling", "awaiting"].indexOf(row.state) === -1) return false;
+        if (state.filter === "awaiting" && row.state !== "awaiting") return false;
         if (state.filter === "attention" &&
-            ["quarantined", "clock-skew", "not listed"].indexOf(row.state) === -1) {
+            ["quarantined", "not listed"].indexOf(row.state) === -1) {
           return false;
         }
         if (!needle) return true;
@@ -874,7 +870,7 @@
       box.append(el("p", {
         className: "mb-1",
         text: "Not written yet: " + plan.to_write.join(", ") +
-          ". It is written when one of its runs settles, or now:",
+          ". It is written when one of its runs is complete, or now:",
       }));
       if (state.writable) {
         const button = el("button", {

@@ -1315,110 +1315,6 @@ def agent_run_command(
         )
 
 
-@agent_group.command("watch")
-@click.argument("samples", nargs=-1)
-@click.option(
-    "--dry-run",
-    is_flag=True,
-    help="Report what each measurement is waiting for; start nothing.",
-)
-@click.option(
-    "--settle",
-    default=None,
-    type=int,
-    help="Seconds a measurement's files must be unchanged [default: 300].",
-)
-@click.option(
-    "--poll", default=None, type=int, help="Seconds between polls [default: 60]."
-)
-@click.option(
-    "--max-sessions",
-    default=None,
-    type=int,
-    help="Stop after this many sessions [default: run until interrupted].",
-)
-@click.option(
-    "--session-timeout",
-    default=None,
-    type=int,
-    help="Seconds before one session is killed [default: 7200].",
-)
-@click.option("--turns", default=None, type=int, help="Cap on turns per session.")
-@click.option("--model", default=None, help="Model to run [default: the harness's].")
-@click.option(
-    "--harness",
-    default=None,
-    help="Which harness to drive [default: claude].",
-)
-def agent_watch_command(
-    samples: tuple[str, ...],
-    dry_run: bool,
-    settle: int | None,
-    poll: int | None,
-    max_sessions: int | None,
-    session_timeout: int | None,
-    turns: int | None,
-    model: str | None,
-    harness: str | None,
-) -> None:
-    """Watch SAMPLES for settled measurements and analyse each once.
-
-    A scheduler, not a second decision-maker: it decides *when* a session
-    starts and over what, and `nrw agent run` does the rest. A measurement is
-    started only when its files have stopped changing, its segments are
-    coherent, and nothing has fitted it yet.
-
-    With no SAMPLES, every sample in the project is watched.
-    """
-    from nr_workbench.agent import watch as watcher
-    from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
-
-    try:
-        layout = ProjectLayout.discover()
-    except ProjectNotFoundError as exc:
-        raise click.ClickException(str(exc)) from exc
-
-    chosen = list(samples) or layout.list_samples()
-    if not chosen:
-        raise click.ClickException("No samples yet; run `nrw sample new <ID>`.")
-
-    settle_seconds = watcher.DEFAULT_SETTLE_SECONDS if settle is None else settle
-
-    if dry_run:
-        found = watcher.once(
-            layout.root, chosen, watcher.WatchState(), settle_seconds=settle_seconds
-        )
-        for sample, verdicts in found.items():
-            click.echo(sample)
-            for verdict in verdicts:
-                mark = "\u2192" if verdict.ready else " "
-                click.echo(
-                    f"  {mark} run {verdict.run} ({verdict.kind})  "
-                    f"{verdict.state:<12} {verdict.reason}"
-                )
-        return
-
-    # Ctrl-C is handled inside watch(), which returns what it managed rather
-    # than raising over the last session's output.
-    started = watcher.watch(
-        layout.root,
-        chosen,
-        settle_seconds=settle_seconds,
-        poll_seconds=watcher.DEFAULT_POLL_SECONDS if poll is None else poll,
-        max_sessions=max_sessions,
-        session_timeout=(
-            watcher.DEFAULT_SESSION_TIMEOUT
-            if session_timeout is None
-            else session_timeout
-        ),
-        turns=turns,
-        model=model,
-        harness=harness,
-        on_event=click.echo,
-    )
-    click.echo(f"{started} session(s) run.")
-
-
 @main.command("assess")
 @click.argument("fit_id")
 @click.option(
@@ -1797,12 +1693,6 @@ def experiment_status_command(**kwargs: object) -> None:
     "--default-location",
     is_flag=True,
     help="Follow nrw's default data location again: incoming/, in the project.",
-)
-@click.option(
-    "--settle",
-    type=float,
-    default=None,
-    help="Seconds a run's files must be unchanged.",
 )
 @click.option(
     "--poll", type=float, default=None, help="Seconds between looks at the data folder."

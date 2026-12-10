@@ -1,23 +1,22 @@
 """Apply: project the catalog into ``samples/<id>/``, where the workflow reads it.
 
 Nothing downstream knows the catalog exists. ``nrw model new``, ``nrw data
-reconcile``, ``nrw agent watch`` and the rest read ``samples/<id>/data/`` and
+reconcile``, ``nrw agent run`` and the rest read ``samples/<id>/data/`` and
 ``sample.md`` exactly as before; apply is the one step that writes them from
 what the experimenter decided. It is explicit -- planned, shown, then done --
 because it writes into a directory people and agents are working in.
 
 The rules, each of which exists because the obvious version fails quietly:
 
-**Only complete runs are copied.** A run is complete once its files have
-settled (see :mod:`~nr_workbench.experiment.status`); an arriving, quarantined
-or clock-skewed one is not copied. A segment that lands after its run was
-copied is more data for that run, and the next apply copies it beside the
-others.
+**Only complete runs are copied.** A run is complete once its files are
+listed and nothing is wrong with them (see
+:mod:`~nr_workbench.experiment.status`); a quarantined one is not copied. A
+segment that lands after its run was copied is more data for that run, and the
+next apply copies it beside the others.
 
 **A run's files are copied together or not at all.** They are staged under
 names no reader looks for, checked, and only then renamed into ``data/steady``
-in one burst. They get a fresh modification time, not the source's: a copy dated
-hours ago would look settled to ``nrw agent watch`` the moment it landed.
+in one burst.
 
 **Nothing is overwritten.** ``data/sources.json`` records the digest of every
 file nrw copied, so a later apply can tell "the facility re-reduced it" from
@@ -856,9 +855,9 @@ def apply_current(
 ) -> tuple[Catalog, ApplyPlan, ApplyReport]:
     """Apply *samples* as the catalog is when this apply's turn comes.
 
-    For the applies a save sets off, and a run settling: nobody reviewed a
-    plan, so none is checked. The catalog is read once the locks are held,
-    so of two applies the later always writes the newer catalog, whichever
+    For the applies a save sets off, and a run becoming complete: nobody
+    reviewed a plan, so none is checked. The catalog is read once the locks are
+    held, so of two applies the later always writes the newer catalog, whichever
     asked first. A sample the catalog no longer manages is left out.
 
     Args:

@@ -166,20 +166,6 @@ def test_applied_reference_sample_md_every_reader_agrees(
     assert 218393 in flagged and 218386 not in flagged
 
 
-def test_watch_sees_the_rendered_sample_as_it_sees_a_hand_written_one(
-    project: Path, context: RenderContext
-) -> None:
-    from nr_workbench.agent import watch
-
-    render_into(project, context, reference_catalog())
-
-    verdicts = watch.assess(
-        project, "Sample6", watch.WatchState(), settle_seconds=0, now=4e9
-    )
-
-    assert {v.run for v in verdicts if v.ready} == {218386, 218393}
-
-
 def test_render_empty_condition_from_table_not_type(
     project: Path, context: RenderContext
 ) -> None:

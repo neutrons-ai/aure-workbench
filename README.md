@@ -114,7 +114,7 @@ nr-workbench replaces that with:
 | [Comparing models](docs/evidence.md) | BIC and the evidence ln Z: what each number is, and when ln Z can be trusted |
 | [Settings](docs/settings.md) | Which file holds which setting, and what is sent to a language model |
 | [Provenance](docs/provenance.md) | What each fit records, tracing a figure to its fit, and packing a fit for a collaborator |
-| [Running unattended](docs/getting-started-with-agent.md) | Letting an assistant analyse measurements as they arrive |
+| [Running unattended](docs/getting-started-with-agent.md) | Letting an assistant analyse a sample by itself |
 | [The unattended agent, in full](docs/agent.md) | Its limits, what it reads, and [choosing an assistant](docs/agent.md#choosing-an-assistant) |
 | [Contributing](CONTRIBUTING.md) | The development setup |
 

@@ -12,7 +12,6 @@ three settled runs, 234283 with one of its three segments so far.
 
 from __future__ import annotations
 
-import os
 import time
 from pathlib import Path
 
@@ -155,7 +154,7 @@ def test_a_save_that_cannot_reach_samples_is_kept_said_and_written_later(
     assert steady(expt) == []
     assert writer.get("/api/experiment/apply").get_json()["to_write"] == ["Sample6"]
 
-    data._apply_settled(data.live.scan_once())  # the poller, once it answers
+    data._apply_complete(data.live.scan_once())  # the poller, once it answers
 
     assert len(steady(expt)) == 3
 
@@ -174,34 +173,33 @@ def test_a_command_s_assignment_is_left_for_write_it_now(
 
 
 # --------------------------------------------------------------------------
-# A run that settles later
+# A segment that lands later
 # --------------------------------------------------------------------------
 
 
-def test_a_run_assigned_while_arriving_is_copied_when_it_settles(
+def test_a_segment_landing_after_its_run_was_copied_is_copied_by_the_poller(
     app, writer, expt: Path
 ) -> None:
+    """The run is complete before and after; its files changing is what the
+    poller applies on."""
     from nr_workbench.project.config import load_config
 
     folder = Path(load_config(expt).raw["experiment"]["source"]["location"])
-    files = write_autoreduced(folder, 234290, [1, 2], planned=2)  # just landed
+    first = write_autoreduced(folder, 234290, [1, 2], planned=3)  # just landed
     data = app.config["NRW_EXPERIMENT"]
-    data._apply_settled(data.live.scan_once())  # the poller's first look
+    data._apply_complete(data.live.scan_once())  # the poller's first look
 
     response = assign(writer, app, run=234290)
 
     assert response.status_code == 200, response.get_json()
-    assert steady(expt) == [], "still arriving: nothing copied yet"
-    settled = time.time() - 3600
-    for path in files:
-        os.utime(path, (settled, settled))
-    data.live.scan_once()
-    data._apply_settled(data.live.scan_once())
+    assert steady(expt) == [p.name for p in sorted(first)], "copied on save"
+    third = write_autoreduced(folder, 234290, [3], planned=3)
+    data._apply_complete(data.live.scan_once())
 
-    assert steady(expt) == [p.name for p in sorted(files)]
+    assert steady(expt) == [p.name for p in sorted(first + third)]
 
 
-def test_a_run_the_poller_first_finds_settled_is_only_noted(
+def test_a_run_the_poller_first_finds_complete_is_only_noted(
     app, writer, expt: Path
 ) -> None:
     """What was left unapplied before the page was served is not written by
@@ -209,12 +207,12 @@ def test_a_run_the_poller_first_finds_settled_is_only_noted(
     recorded(expt)
     data = app.config["NRW_EXPERIMENT"]
 
-    data._apply_settled(data.live.scan_once())
+    data._apply_complete(data.live.scan_once())
 
     assert steady(expt) == []
 
 
-def test_a_read_only_server_writes_nothing_as_runs_settle(expt: Path) -> None:
+def test_a_read_only_server_writes_nothing_as_runs_become_complete(expt: Path) -> None:
     app = make_app(expt, writable=False)
 
     assert app.config["NRW_EXPERIMENT"].live.after_poll is None
