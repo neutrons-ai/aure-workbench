@@ -146,7 +146,7 @@ def test_front_reflection_notes_do_not_set_back_reflection(phrase: str) -> None:
 @pytest.mark.parametrize(
     "phrase",
     [
-        # Written by nr-watcher's assessment for every sample of a beamtime of
+        # Written by an assessment for every sample of a beamtime of
         # films in air; each one's setup came out in back reflection.
         "Ambient medium is air, SLD 0, no deuteration. The beam enters from the "
         "air side, not through the substrate.",

@@ -54,10 +54,10 @@ long script runs is recorded as the script's output.
 
 ## Retire nrw's watching: `nrw agent watch`, and settling in `nrw experiment`
 
-The person's call (2026-11-19, narrowed 2026-11-30): nr-watcher now watches
-for settled measurements and starts the sessions, so nrw drops its own
+The person's call (2026-11-19, narrowed 2026-11-30): watching for settled
+measurements and starting sessions is done outside nrw, so nrw drops its own
 watcher. `nrw agent run` and its harness options (`--harness claude|opencode`,
-limits, `--task-file`) stay -- nr-watcher calls `nrw agent run` -- and so do
+limits, `--task-file`) stay -- they are how a session is started -- and so do
 `status` and `stop`, which manage the sessions `run` starts, and `guard`.
 Arrival is not nrw's concern anywhere: `nrw experiment` stops judging
 settling too, and copies a run whose segments do not fit together rather

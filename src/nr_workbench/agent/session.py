@@ -540,8 +540,8 @@ def compose(
         sample: Sample identifier.
         again: Proceed even when the sample already has a written report.
         task: The session's task, given by whoever starts it (``nrw agent run
-            --task-file``), in place of ``## Fits to perform``. A watcher that
-            plans the whole experiment has a task for every sample it plans,
+            --task-file``), in place of ``## Fits to perform``. Whoever plans
+            the whole experiment has a task for every sample it plans,
             whether or not the sample's ``sample.md`` holds it yet.
 
     Returns:

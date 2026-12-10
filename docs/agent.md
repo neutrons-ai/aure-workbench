@@ -86,9 +86,9 @@ tell me which the data supports.
 
 Whoever starts a session can give it its task instead, with `nrw agent run
 <sample> --task-file <file>`; the session is told it takes the place of `##
-Fits to perform`. nr-watcher does this for the samples its plan names, since it
-plans the whole experiment and has a task for each of them whether or not their
-`sample.md` holds it yet. The task is still words a person or a planner wrote,
+Fits to perform`. Whoever plans the whole experiment does this, since they
+have a task for each sample whether or not its `sample.md` holds it yet. The
+task is still words a person or a planner wrote,
 never one the session chooses.
 
 Everything in `sample.md` matters here, not just this section — the
@@ -121,8 +121,8 @@ Session finished (exit 0); transcript .nrw/agent/20260810-231402Z-Sample4.jsonl
 ```
 
 This is one session over one sample, and it exits. Deciding when to start
-one, and over which sample, is nr-watcher's job: it starts `nrw agent run` for
-each measurement it has finished writing.
+one, and over which sample, is left to whoever runs it: a person, or another
+program that starts `nrw agent run` when a measurement is ready.
 
 The prompt and the full transcript are kept under `.nrw/agent/`. Options:
 
@@ -440,8 +440,8 @@ purpose: an undeployed model pin is precisely the failure being looked for.
 Claude Code's own `/status`, typed in an interactive session, reports the same
 provider and resource without making a call.
 
-> **A daemon has no shell profile.** A session started by a daemon (nr-watcher
-> under launchd, systemd or cron) does not read `.bashrc` or `.zshrc`, so provider variables
+> **A daemon has no shell profile.** A session started by a daemon (under
+> launchd, systemd or cron) does not read `.bashrc` or `.zshrc`, so provider variables
 > set there are invisible to it. Put them in the unit file, the plist, or a
 > wrapper script named by `NRW_HARNESS`. This is the most likely reason an
 > agent that works by hand does nothing overnight.
@@ -694,8 +694,8 @@ never are. The check is inside `nrw`, so it holds whichever harness is
 driving.
 
 `nrw init` keeps the table, and `[fit]` with it. It never re-renders a file a
-person has edited, and it renders the values back into a file that a tool
-wrote through nrw's own editor, as nr-watcher does.
+person has edited, and it renders the values back into a file that another
+program wrote through nrw's own editor.
 
 ---
 

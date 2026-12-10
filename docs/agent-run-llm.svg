@@ -100,7 +100,7 @@
     <rect y="22" width="400" height="10" fill="#db2777"/>
     <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff">the task</text>
     <text x="14" y="52" font-size="11" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">--task-file &lt;file&gt;</text>
-    <text x="24" y="66" font-size="10" fill="#64748b">whoever starts the session wrote it (nr-watcher does)</text>
+    <text x="24" y="66" font-size="10" fill="#64748b">whoever starts the session wrote it</text>
     <text x="14" y="80" font-size="11" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">else ## Fits to perform in sample.md</text>
     <text x="24" y="94" font-size="10" fill="#64748b">the scientist's words, never the session's choice</text>
   </g>
@@ -226,15 +226,15 @@
   <rect x="40" y="1126" width="1600" height="152" rx="12" fill="#faf5ff" stroke="#7c3aed" stroke-width="2" filter="url(#shadow)"/>
   <text x="60" y="1154" font-size="14" font-weight="700" letter-spacing="1" fill="#6d28d9">THE SAME SESSION, STARTED OTHER WAYS</text>
   <rect x="60" y="1170" width="419" height="94" rx="6" fill="#f5f3ff" stroke="#c4b5fd"/>
-    <text x="72" y="1188" font-size="11" font-weight="700" fill="#6d28d9">nr-watcher</text>
-    <text x="72" y="1202" font-size="10" fill="#64748b">Watches the instrument for finished measurements, writes</text>
-    <text x="72" y="1216" font-size="10" fill="#64748b">them into the project, and runs nrw agent run for each</text>
-    <text x="72" y="1230" font-size="10" fill="#64748b">sample its plan names, one session at a time.</text>
+    <text x="72" y="1188" font-size="11" font-weight="700" fill="#6d28d9">another program</text>
+    <text x="72" y="1202" font-size="10" fill="#64748b">Anything that can run a command can start a session:</text>
+    <text x="72" y="1216" font-size="10" fill="#64748b">for example, one that runs nrw agent run for each</text>
+    <text x="72" y="1230" font-size="10" fill="#64748b">measurement as it is ready, one session at a time.</text>
   <rect x="495" y="1170" width="364.3" height="94" rx="6" fill="#f5f3ff" stroke="#c4b5fd"/>
     <text x="507" y="1188" font-size="11" font-weight="700" fill="#6d28d9">--task-file</text>
     <text x="507" y="1202" font-size="10" fill="#64748b">The task is given, not read from sample.md: the</text>
     <text x="507" y="1216" font-size="10" fill="#64748b">prompt says it takes the place of ## Fits to perform.</text>
-    <text x="507" y="1230" font-size="10" fill="#64748b">nr-watcher plans each sample's task this way.</text>
+    <text x="507" y="1230" font-size="10" fill="#64748b">A plan for the whole experiment is given this way.</text>
   <rect x="875.3" y="1170" width="364.3" height="94" rx="6" fill="#f5f3ff" stroke="#c4b5fd"/>
     <text x="887.3" y="1188" font-size="11" font-weight="700" fill="#6d28d9">--again</text>
     <text x="887.3" y="1202" font-size="10" fill="#64748b">A second pass over a task that already has a</text>

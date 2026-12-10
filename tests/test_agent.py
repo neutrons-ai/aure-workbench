@@ -952,8 +952,8 @@ def test_a_session_is_not_given_what_nrws_settings_files_hold(
 ) -> None:
     """The sandbox keeps a session from reading ``~/.nrw``, ``~/.aure`` and
     the project's ``.env``; the same values in its environment would hand them
-    over anyway. They get there: nr-watcher starts sessions with ``~/.nrw``
-    loaded. The harness's own provider settings and a site proxy stay, or the
+    over anyway. They get there: a program that starts sessions may have
+    ``~/.nrw`` loaded. The harness's own provider settings and a site proxy stay, or the
     session could not reach its model.
     """
     from nr_workbench import env as env_module
@@ -1212,7 +1212,7 @@ def test_the_turn_cap_leaves_room_for_the_analysis() -> None:
 def test_a_task_given_to_the_session_takes_the_place_of_the_declared_one(
     tmp_path: Path,
 ) -> None:
-    """A watcher plans the whole experiment, and has a task for every sample
+    """Whoever plans the whole experiment has a task for every sample
     it plans whether or not that sample's sample.md holds it yet: a sample
     with an empty `## Fits to perform`, or one whose record the scientist
     made, would otherwise wait for ever."""

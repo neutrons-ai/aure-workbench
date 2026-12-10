@@ -111,7 +111,7 @@
     <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>one session  ·  up to 200 turns on Claude Code  ·  the prompt on stdin</text>
     <text x="14" y="66" font-size="10" fill="#64748b">does the task the scientist declared under ## Fits to perform, or the</text>
     <text x="14" y="80" font-size="10" fill="#64748b">one --task-file gives: fits, notes, a three-tier report, ESCALATIONS.md</text>
-    <text x="14" y="94" font-size="10" fill="#64748b">nr-watcher starts it for each measurement it has finished writing</text>
+    <text x="14" y="94" font-size="10" fill="#64748b">started by a person, or by another program as each measurement is ready</text>
     <text x="14" y="114" font-size="10.5" fill="#334155"><tspan fill="#64748b">how the prompt is built  →  </tspan><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0369a1">agent-run-llm.svg</tspan></text>
   </g>
   <g transform="translate(920, 378)">

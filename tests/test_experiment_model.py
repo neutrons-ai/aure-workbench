@@ -553,7 +553,7 @@ def test_experiment_config_reports_a_key_that_changes_nothing() -> None:
 def test_experiment_config_a_settle_time_from_an_older_nrw_is_reported_not_fatal() -> (
     None
 ):
-    """Projects nr-watcher made carry ``settle_seconds = 10``; they still load."""
+    """Projects set up by an older nrw carry ``settle_seconds``; they still load."""
     config = experiment_config(
         _Project(
             ipts="1",

@@ -296,8 +296,8 @@ def written_settings(
 
     What ``nrw init`` writes back when it renders the file again. The template
     holds these tables as commented examples, so a value set in them through
-    nrw's editor (``write_as_nrw``) -- an unattended run's limits, as
-    nr-watcher writes them -- would otherwise be gone after the next
+    nrw's editor (``write_as_nrw``) -- an unattended run's limits, say --
+    would otherwise be gone after the next
     ``nrw init``. Tables are named as an edit names them
     (``"agent.limits.dream"``), and only plain values are carried: nothing else
     in these tables is a setting.

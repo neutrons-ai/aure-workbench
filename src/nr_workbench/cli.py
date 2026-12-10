@@ -1261,10 +1261,9 @@ def agent_run_command(
     """Run one unattended analysis session over SAMPLE.
 
     The task comes from `## Fits to perform` in the sample's notes, or from
-    --task-file when whoever starts the session has planned it (nr-watcher
-    does, for the whole experiment). With neither this refuses to start,
-    because deciding what is worth fitting is the one thing an unattended
-    session must not do.
+    --task-file when whoever starts the session has planned it. With neither
+    this refuses to start, because deciding what is worth fitting is the one
+    thing an unattended session must not do.
 
     It also refuses when the sample already has a written report, since the task
     text does not change when the work is finished. Say what is left under
