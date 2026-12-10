@@ -550,14 +550,20 @@ def test_experiment_config_reports_a_key_that_changes_nothing() -> None:
     assert "'watch'" in messages
 
 
-@pytest.mark.parametrize("value", [True, -1, 0, "300"])
-def test_experiment_config_settle_seconds_must_be_positive_seconds(value) -> None:
+def test_experiment_config_a_settle_time_from_an_older_nrw_is_reported_not_fatal() -> (
+    None
+):
+    """Projects nr-watcher made carry ``settle_seconds = 10``; they still load."""
     config = experiment_config(
-        _Project(ipts="1", raw={"experiment": {"source": {"settle_seconds": value}}})
+        _Project(
+            ipts="1",
+            raw={"experiment": {"source": {"location": "/d", "settle_seconds": 10}}},
+        )
     )
 
-    assert config.source.settle_seconds == 300.0
-    assert any("settle_seconds" in p.message for p in config.problems)
+    assert config.source.location == "/d"
+    [problem] = [p for p in config.problems if "settle_seconds" in p.message]
+    assert "is not a setting and changes nothing" in problem.message
 
 
 def test_experiment_config_keeps_an_unknown_kind_for_the_registry_to_refuse() -> None:

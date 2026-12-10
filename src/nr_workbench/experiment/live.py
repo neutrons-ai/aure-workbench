@@ -53,7 +53,7 @@ class RunView:
         key: Which run.
         source: What the data source lists, or ``None`` if nothing yet.
         announcement: What the feed says, or ``None``.
-        status: Its arrival state.
+        status: Its state.
         changed: The generation in which any of the above last changed.
     """
 
@@ -139,10 +139,8 @@ class LiveInventory:
     Args:
         source: A :class:`~nr_workbench.experiment.sources.DataSource`.
         feed: A :class:`~nr_workbench.experiment.feeds.RunFeed`.
-        settle_seconds: How long files must be unchanged to count as settled.
         poll_seconds: Seconds between polls while someone is watching.
-        clock: Wall clock, injectable for tests. It is compared with file
-            modification times, so it must be a real timestamp.
+        clock: Wall clock, injectable for tests.
         idle_after: Stop polling after this long without a request.
         stuck_after: Call a poll stuck after this long. Defaults to three poll
             intervals, and never less than a minute.
@@ -155,7 +153,6 @@ class LiveInventory:
         source: Any,
         feed: Any,
         *,
-        settle_seconds: float,
         poll_seconds: float,
         clock: Callable[[], float] = time.time,
         idle_after: float = DEFAULT_IDLE_AFTER,
@@ -164,7 +161,6 @@ class LiveInventory:
     ) -> None:
         self.source = source
         self.feed = feed
-        self.settle_seconds = settle_seconds
         self.poll_seconds = poll_seconds
         self.clock = clock
         self.idle_after = idle_after
@@ -172,7 +168,6 @@ class LiveInventory:
         self.autostart = autostart
 
         self._snapshot = Snapshot(epoch=secrets.token_hex(4))
-        self._fingerprints: dict[RunKey, str] = {}
         self._lock = threading.Lock()
         self._scan_lock = threading.Lock()
         self._scan_started: float | None = None
@@ -184,7 +179,7 @@ class LiveInventory:
         self._thread: threading.Thread | None = None
         self._thread_lock = threading.Lock()
         #: Called with each snapshot the background loop polls: what is done
-        #: when a run settles. A failure of it is logged, and polling goes on.
+        #: when a run is complete. A failure of it is logged, and polling goes on.
         self.after_poll: Callable[[Snapshot], None] | None = None
 
     # ------------------------------------------------------------------
@@ -346,14 +341,7 @@ class LiveInventory:
         changed = False
         for key in sorted(keys):
             run = inventory.runs.get(key)
-            status = judge(
-                run,
-                previous_fingerprint=self._fingerprints.get(key),
-                now=now,
-                settle_seconds=self.settle_seconds,
-            )
-            if run is not None:
-                self._fingerprints[key] = run.fingerprint
+            status = judge(run)
             view = RunView(key, run, announced.get(key.run), status, generation)
             old = previous.runs.get(key)
             if old is not None and old.signature() == view.signature():
@@ -372,7 +360,6 @@ class LiveInventory:
         removed = dict(previous.removed)
         for key in set(previous.runs) - set(views):
             removed[key] = generation
-            self._fingerprints.pop(key, None)
             changed = True
         for key in views:
             removed.pop(key, None)

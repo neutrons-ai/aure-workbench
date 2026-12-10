@@ -105,13 +105,13 @@ def test_a_set_key_writes_its_table_out_and_keeps_the_rest_as_placeholders() -> 
     block = experiment_block({"experiment.source": {"location": "/data/x"}})
 
     assert tomllib.loads(block) == {"experiment": {"source": {"location": "/data/x"}}}
-    assert "# settle_seconds = 300" in block
+    assert '# kind = "local"' in block
     assert "# [experiment.feed]" in block
 
 
 def test_every_managed_key_reads_back_as_written() -> None:
     chosen = {
-        "experiment.source": {"kind": "local", "location": "/d", "settle_seconds": 60},
+        "experiment.source": {"kind": "local", "location": "/d"},
         "experiment.feed": {"kind": "directory", "poll_seconds": 15},
     }
 
@@ -248,9 +248,9 @@ def test_after_each_save_of_a_mixed_sequence_init_check_reports_nothing_to_do(
     steps = [
         {"ipts": "34347"},
         {"source.location": "/data/{ipts}/new_reduction"},
-        {"feed.poll_seconds": 15, "source.settle_seconds": 120},
+        {"feed.poll_seconds": 15, "source.location": "/data/x"},
         {"label": "april 2026"},
-        {"source.location": None, "feed.poll_seconds": None},
+        {"feed.kind": None, "feed.poll_seconds": None},
     ]
     for step in steps:
         result = save(project, step)
@@ -260,7 +260,7 @@ def test_after_each_save_of_a_mixed_sequence_init_check_reports_nothing_to_do(
         assert checked.exit_code == 0, (step, checked.output)
     config = load_config(project)
     assert config.ipts == "IPTS-34347"
-    assert config.raw["experiment"]["source"] == {"settle_seconds": 120}
+    assert config.raw["experiment"]["source"] == {"location": "/data/x"}
 
 
 def test_a_save_changes_no_byte_outside_the_managed_lines(project: Path) -> None:
@@ -536,12 +536,10 @@ def test_an_ipts_is_saved_in_one_form(project: Path, value, expected: str) -> No
         ("source.location", "/data/\x00x", "one line"),
         ("source.location", "/" + "d" * 1024, "longer than"),
         ("source.location", "", "empty"),
-        ("source.settle_seconds", 5, "from 10 to 3600"),
-        ("source.settle_seconds", 9.9, "from 10 to 3600"),
-        ("source.settle_seconds", 3601, "from 10 to 3600"),
         ("feed.poll_seconds", 4.9, "from 5 to 600"),
         ("feed.poll_seconds", 601, "from 5 to 600"),
-        ("source.settle_seconds", True, "number of seconds"),
+        ("feed.poll_seconds", True, "number of seconds"),
+        ("source.settle_seconds", 60, "not a setting"),
         ("feed.poll_seconds", float("nan"), "number of seconds"),
         ("feed.poll_seconds", "30", "number of seconds"),
         ("feed.kind", "monitor", "not available yet"),
@@ -564,8 +562,6 @@ def test_a_value_that_is_not_allowed_is_refused_with_the_reason(
     [
         ("label", "x" * 100),
         ("source.location", "/" + "d" * 1023),
-        ("source.settle_seconds", 10),
-        ("source.settle_seconds", 3600),
         ("feed.poll_seconds", 5),
         ("feed.poll_seconds", 600),
         ("feed.poll_seconds", 7.5),
@@ -581,7 +577,6 @@ def test_a_value_at_the_edge_of_what_is_allowed_is_saved_as_given(
     table, key = {
         "label": ("beamtime", "label"),
         "source.location": ("experiment.source", "location"),
-        "source.settle_seconds": ("experiment.source", "settle_seconds"),
         "feed.poll_seconds": ("experiment.feed", "poll_seconds"),
     }[name]
     assert edits[table][key].value == value
@@ -1033,7 +1028,7 @@ def test_a_commented_value_under_a_table_that_is_written_out_is_named(
     toml = project / "nrw.toml"
     toml.write_text(
         toml.read_text(encoding="utf-8").replace(
-            "# settle_seconds = 300", "# settle_seconds = 120"
+            '# kind = "local"', '# kind = "elsewhere"'
         ),
         encoding="utf-8",
     )
@@ -1043,7 +1038,7 @@ def test_a_commented_value_under_a_table_that_is_written_out_is_named(
         for p in experiment_config_for(project).problems
         if "in a comment" in p.message
     ]
-    assert "gives `settle_seconds` in a comment" in problem.message
+    assert "gives `kind` in a comment" in problem.message
     assert "remove the `#` from that line --" in problem.message
 
 

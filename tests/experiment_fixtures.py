@@ -261,7 +261,6 @@ class InMemorySource:
                 files=tuple(files),
                 title=f"S1_air-{run}-1.",
                 n_segments=self.planned.get(run),
-                changed_at=max(f.mtime for f in files),
                 fingerprint=fingerprint_entries(
                     [(f.name, f.size, int(f.mtime * 1e9)) for f in files]
                 ),

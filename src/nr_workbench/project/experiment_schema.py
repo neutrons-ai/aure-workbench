@@ -17,7 +17,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from nr_workbench.arrival import DEFAULT_SETTLE_SECONDS
 from nr_workbench.project.config import (
     DEFAULT_CATALOG_KIND,
     DEFAULT_EXPERIMENT_LOCATION,
@@ -105,7 +104,6 @@ EXPERIMENT_KEYS: dict[str, dict[str, Value]] = {
     "experiment.source": {
         "kind": DEFAULT_SOURCE_KIND,
         "location": DEFAULT_EXPERIMENT_LOCATION,
-        "settle_seconds": DEFAULT_SETTLE_SECONDS,
     },
     "experiment.feed": {
         "kind": DEFAULT_FEED_KIND,
@@ -186,10 +184,6 @@ def experiment_block(values: ExperimentValues) -> str:
     return "\n\n".join(blocks)
 
 
-#: Seconds a run's files must be unchanged: long enough that a file still
-#: being written is not taken, short enough to notice a run within the hour.
-SETTLE_RANGE = (10, 3600)
-
 #: Seconds between polls: often enough to watch a beamtime, rarely enough not
 #: to load a shared file server.
 POLL_RANGE = (5, 600)
@@ -199,7 +193,6 @@ MAX_LABEL = 100
 
 #: The range each numeric experiment setting must fall in, by table and key.
 RANGES: dict[tuple[str, str], tuple[int, int]] = {
-    ("experiment.source", "settle_seconds"): SETTLE_RANGE,
     ("experiment.feed", "poll_seconds"): POLL_RANGE,
 }
 

@@ -7,7 +7,7 @@ project: the data into `samples/<id>/data/`, and the context into
 `samples/<id>/sample.md`, where the rest of the workflow already reads it.
 
 Nothing downstream changes. `nrw model new`, `nrw data reconcile`,
-`nrw agent watch` and the rest see a sample the page organized exactly as they
+`nrw agent run` and the rest see a sample the page organized exactly as they
 see one you set up by hand.
 
 ## Start it
@@ -67,7 +67,7 @@ model, which is saved in the project's `.env` ([Language model](#language-model)
 - **Where samples and assignments are kept.** Parquet files in this project's
   `experiment/`, committed with it. `nrw tiled push` shares a copy with
   everyone on the experiment; see [experiment-sources.md](experiment-sources.md).
-- **Advanced**: the settle time and the poll interval.
+- **Advanced**: the poll interval.
 
 A save changes only the lines of `nrw.toml` that hold these settings, keeps
 every comment and hand edit, and keeps the previous file under
@@ -186,22 +186,18 @@ page keeps showing what it last saw and says so, rather than hanging.
 
 | State | Meaning | Applied? |
 |---|---|---|
-| **complete** | Its files have stopped changing. | Yes |
-| **arriving** / **settling** | A file changed recently. | Not yet |
+| **complete** | Its reduced files are listed. | Yes |
 | **awaiting** | A run feed announced it, but no reduced files exist yet. | Not yet |
 | **quarantined** | Its files do not look like one measurement. The page says why. | No |
-| **clock skew** | Its files are dated in the future by the file server's clock. | No |
 | **in sample** | The data folder does not list it, but a sample's `data/` folder holds its files. | Nothing to copy: they are in place |
 
 **What has arrived is used.** A run's angle segments are reduced as each angle
 finishes measuring: in the reference experiment, run 218386's three segments
-landed 15 and then 52 minutes apart. Once a run's files have been unchanged for
-the settle time (`settle_seconds`), the run is complete, and the page copies
-what is there into its sample. A segment that lands later is more data for the
-same run: the run is *arriving* again until it settles, and is then copied
-beside the others. When the header says how many segments were planned, the
-reason says how many are here so far ("2 of 3 planned segments so far"); it
-holds nothing back.
+landed 15 and then 52 minutes apart. A run is complete as soon as its files
+are listed, and the page copies what is there into its sample. A segment that
+lands later is more data for the same run, and is copied beside the others.
+When the header says how many segments were planned, the reason says how many
+are here so far ("2 of 3 planned segments so far"); it holds nothing back.
 
 A fit made before a run's later segment arrived is not flagged by `nrw check`,
 so fit again once new data lands.
@@ -279,7 +275,8 @@ run, where no reader takes one for a heading.
 Each **Save** writes the catalog and, at once, the samples it touched: a run
 saved in a sample is copied into it, one moved out of it or excluded is moved
 out, and `sample.md` is written again. The message says what was written. A
-run that is still arriving is copied when it settles, while the page is open.
+segment that lands later is copied as soon as it is listed, while the page is
+open.
 
 - **copy**: new files into `samples/<id>/data/steady/`. These are the files a
   fit reads: each run's angle segments, which fits co-refine. A combined curve

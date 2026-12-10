@@ -1,8 +1,7 @@
 """The data source for a machine with the data mount: one folder, polled.
 
 Polling, not filesystem events: the folder is on NFS, where inotify is a
-suggestion, and the reduction takes minutes anyway -- the same reasoning, and
-the same conclusion, as ``nrw agent watch``.
+suggestion, and the reduction takes minutes anyway.
 
 Two things this is careful about:
 
@@ -297,7 +296,6 @@ class LocalDirectorySource:
             experiment=next(iter(sorted(experiments)), None),
             thetas=thetas,
             n_segments=n_segments,
-            changed_at=max(info.st_mtime for _, info in members),
             fingerprint=fingerprint_entries(
                 [(f.name, info.st_size, info.st_mtime_ns) for f, info in members]
             ),

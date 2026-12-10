@@ -24,7 +24,7 @@ from .experiment_fixtures import write_autoreduced
 
 @pytest.fixture
 def expt(project: Path, tmp_path: Path) -> Path:
-    """The scaffolded project, watching a folder of three settled runs.
+    """The scaffolded project, watching a folder of three runs.
 
     234283 has one of its three planned segments so far.
     """

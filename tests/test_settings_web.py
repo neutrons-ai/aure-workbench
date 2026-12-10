@@ -327,21 +327,18 @@ def test_a_file_nrw_cannot_edit_answers_with_the_lines_to_add(
     app, writer, expt: Path
 ) -> None:
     toml = expt / "nrw.toml"
-    text = toml.read_text(encoding="utf-8")
-    # The active table only: "# [experiment.source]" contains the header too.
-    active = "\n[experiment.source]\n"
-    assert text.count(active) == 1
     toml.write_text(
-        text.replace(active, active + "settle_seconds = '''300'''\n"),
+        toml.read_text(encoding="utf-8")
+        + "\n[experiment.feed]\npoll_seconds = '''30'''\n",
         encoding="utf-8",
     )
 
     response = put(
-        writer, app, revision=revision(expt), changes={"source.settle_seconds": 60}
+        writer, app, revision=revision(expt), changes={"feed.poll_seconds": 60}
     )
 
     assert response.status_code == 409
-    assert "settle_seconds = 60" in response.get_json()["lines"]
+    assert "poll_seconds = 60" in response.get_json()["lines"]
 
 
 def test_changing_the_ipts_of_a_catalogued_experiment_asks_first(

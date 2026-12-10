@@ -122,7 +122,7 @@ remote API only offers deltas, keep the accumulated set inside the feed.
 
 **Acquisition is not reduction.** Each angle's `.dat` file is written once
 *that angle* has been measured, so a run's segments arrive one by one. A run is
-complete whenever its files have settled, and a segment that lands later is
+complete as soon as its files are listed, and a segment that lands later is
 more data for the same run (`status.judge`). A feed's announcements play no
 part in that: a monitor feed announces the run being measured with
 `state="acquiring"`, and the page shows it as awaiting until its files appear.
@@ -365,8 +365,7 @@ names the reduction writes are copied. It copies into the data folder
 `nrw.toml` names (the project's own `incoming/` by default), or `--into DIR`,
 and checks it can write there before anything is pulled. `--run` narrows it to
 some runs, and `nrw tiled status` says which files a pull would copy, before
-it is run. A pulled file lands dated an hour back: it arrives whole, so its run
-is not held for its files to settle, as a file copied in by hand is.
+it is run.
 
 **Pulling the catalog.** `pull --context` writes Tiled's runs, samples and
 experiment context into this project's catalog: a record the catalog lacks is

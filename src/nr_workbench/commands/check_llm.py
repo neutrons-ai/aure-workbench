@@ -48,10 +48,9 @@ from nr_workbench.commands.doctor import STATUS_MARKERS
 #: error page a misconfigured gateway hands back with a 200.
 PROBE_TOKEN = "NRW-OK"
 
-#: The whole prompt. It has to work under `--permission-mode bypassPermissions`
-#: -- the flag `nrw agent run` uses, and therefore the one worth testing -- so
-#: it says plainly that no tool is wanted rather than relying on a permission
-#: layer that is switched off.
+#: The whole prompt. It runs under the permissions and sandbox `nrw agent run`
+#: uses, the ones worth testing, and says plainly that no tool is wanted
+#: rather than relying on them to refuse one.
 PROBE_PROMPT = (
     "This is a connectivity check, not a task. Do not use any tool and do not "
     "read or write any file.\n\n"
@@ -282,7 +281,12 @@ def probe_harness(
     import time
 
     from nr_workbench.agent.guard import AGENT_ENV, agent_is_driving
-    from nr_workbench.agent.session import SessionError, harness_invocation
+    from nr_workbench.agent.session import (
+        SessionError,
+        harness_entry,
+        harness_invocation,
+        session_environment,
+    )
     from nr_workbench.harness.driver import HARNESS_ENCODING
 
     if agent_is_driving():
@@ -299,7 +303,7 @@ def probe_harness(
         prompt_file.write_text(PROBE_PROMPT, encoding="utf-8")
         try:
             invocation = harness_invocation(
-                prompt_file, turns=1, model=model, harness=harness
+                prompt_file, turns=1, model=model, harness=harness, root=Path(scratch)
             )
             argv = invocation.argv
         except SessionError as exc:
@@ -312,6 +316,12 @@ def probe_harness(
             completed = subprocess.run(  # noqa: S603 - argv built from resolve_harness
                 argv,
                 cwd=scratch,
+                # What a session would have: nrw's own secrets left out.
+                env=session_environment(
+                    Path.cwd(),
+                    dict(os.environ),
+                    keep=harness_entry(harness).provider_env,
+                ),
                 # The prompt goes on stdin for a harness that takes it there;
                 # Claude Code and OpenCode both do.
                 input=PROBE_PROMPT if invocation.prompt_on_stdin else None,

@@ -82,7 +82,7 @@ class EnvSources:
 
     Attributes:
         files: Files that were loaded, in the order they were applied.
-        missing: Files that were looked for and not found.
+        missing: Files that were looked for and not found, or not readable.
     """
 
     files: list[Path] = field(default_factory=list)
@@ -93,7 +93,9 @@ def load_env(start: Path | None = None, *, force: bool = False) -> EnvSources:
     """Populate ``os.environ`` from the project and per-user files.
 
     Nothing already in the real environment is overridden, so an explicit
-    ``LLM_MODEL=... nrw ...`` always wins.
+    ``LLM_MODEL=... nrw ...`` always wins. A file that exists but cannot be
+    read is passed over, as one that is absent is: inside an unattended
+    session's sandbox, ``~/.nrw`` and ``~/.aure`` are unreadable by design.
 
     Args:
         start: Directory to search upward from. Defaults to the working
@@ -116,13 +118,17 @@ def load_env(start: Path | None = None, *, force: bool = False) -> EnvSources:
 
     before = set(os.environ)
     for path, _ in _candidates(start):
-        if path.is_file():
+        if not path.is_file():
+            sources.missing.append(path)
+            continue
+        try:
             # override=False everywhere: the first file to set a variable wins,
             # and the shell wins over all of them.
             load_dotenv(path, override=False)
-            sources.files.append(path)
-        else:
+        except OSError:
             sources.missing.append(path)
+            continue
+        sources.files.append(path)
     _set_by_files.update(set(os.environ) - before)
 
     _loaded = True
@@ -132,6 +138,36 @@ def load_env(start: Path | None = None, *, force: bool = False) -> EnvSources:
 def loaded_from_files() -> frozenset[str]:
     """The variables :func:`load_env` put in ``os.environ`` from a file."""
     return frozenset(_set_by_files)
+
+
+def named_in_files(start: Path | None = None) -> frozenset[str]:
+    """Every variable the files :func:`load_env` reads would set.
+
+    By name alone, whether or not it was loaded, and wherever the value now in
+    the environment came from. A file that is absent or cannot be read is
+    passed over.
+
+    Args:
+        start: Directory to search upward from for a project ``.env``.
+            Defaults to the working directory.
+
+    Returns:
+        The names.
+    """
+    from dotenv.parser import parse_stream
+
+    names: set[str] = set()
+    for path, _ in _candidates(start):
+        try:
+            with path.open(encoding="utf-8") as stream:
+                names.update(
+                    binding.key
+                    for binding in parse_stream(stream)
+                    if binding.key is not None
+                )
+        except OSError:
+            continue
+    return frozenset(names)
 
 
 @dataclass(frozen=True)
@@ -181,7 +217,7 @@ def where_set(
         try:
             values = _resolved(path, environ)
         except (OSError, UnicodeError):
-            continue  # a job fails on it; the Settings page says why
+            continue  # a command passes over it too; the Settings page says why
         for name, value in values.items():
             if name not in environ and value is not None:
                 environ[name] = value

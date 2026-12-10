@@ -67,13 +67,11 @@ def edit(catalog: Catalog, run: int, **changes) -> Catalog:
 
 
 def observe(source) -> tuple[dict, dict]:
-    """Poll once with every file long settled; return (runs, statuses)."""
+    """Poll once; return (runs, statuses)."""
     live = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=300,
         poll_seconds=30,
-        clock=lambda: time.time() + 10_000,
         autostart=False,
     )
     snapshot = live.scan_once()
@@ -83,7 +81,7 @@ def observe(source) -> tuple[dict, dict]:
 
 @pytest.fixture
 def folder(tmp_path: Path) -> Path:
-    """A facility folder with two settled new_reduction runs."""
+    """A facility folder with two new_reduction runs."""
     reduced = tmp_path / "facility" / "new_reduction"
     for run in RUNS:
         write_autoreduced(reduced, run, [1, 2, 3], planned=3, mtime=time.time() - 3600)
@@ -163,16 +161,6 @@ def test_apply_copies_complete_runs_and_renders_sample_md(
     assert not report.failed
 
 
-def test_copies_are_dated_now_not_when_the_facility_wrote_them(
-    applier: Applier, project: Path
-) -> None:
-    """A copy dated an hour ago looks settled to `nrw agent watch` on arrival."""
-    applier.apply(catalog_for(*RUNS))
-
-    for path in steady(project).glob("REFL_*"):
-        assert time.time() - path.stat().st_mtime < 60
-
-
 def test_apply_twice_second_run_writes_nothing(applier: Applier, project: Path) -> None:
     catalog = catalog_for(*RUNS)
     applier.apply(catalog)
@@ -214,7 +202,7 @@ def test_downstream_scan_reads_the_applied_sample(
 # --------------------------------------------------------------------------
 
 
-def test_apply_copies_a_settled_run_its_header_says_is_short_of_its_plan(
+def test_apply_copies_a_run_its_header_says_is_short_of_its_plan(
     applier: Applier, project: Path, folder: Path
 ) -> None:
     write_autoreduced(folder, 234290, [1], planned=3, mtime=time.time() - 3600)
@@ -224,6 +212,18 @@ def test_apply_copies_a_settled_run_its_header_says_is_short_of_its_plan(
     assert set(actions(plan).values()) == {Action.COPY}
     assert [a.name for a in report.done] == ["REFL_234290_1_234290_autoreduction.dat"]
     assert (steady(project) / "REFL_234290_1_234290_autoreduction.dat").is_file()
+
+
+def test_apply_copies_a_run_whose_files_were_just_written(
+    applier: Applier, project: Path, folder: Path
+) -> None:
+    """A file's age decides nothing: a run is copied the moment it is listed."""
+    write_autoreduced(folder, 234290, [1, 2, 3], planned=3, mtime=time.time())
+
+    plan, report = applier.apply(catalog_for(234290))
+
+    assert set(actions(plan).values()) == {Action.COPY}
+    assert len(report.done) == 3
 
 
 def test_a_segment_arriving_after_its_run_was_copied_is_copied_next_time(
@@ -841,10 +841,8 @@ def test_one_broken_sample_does_not_stop_the_others(
 # --------------------------------------------------------------------------
 
 
-def settled_file(path: Path, text: str) -> Path:
+def reduced_file(path: Path, text: str) -> Path:
     path.write_text(text, encoding="utf-8")
-    old = time.time() - 3600
-    os.utime(path, (old, old))
     return path
 
 
@@ -856,7 +854,7 @@ def test_apply_copies_the_segments_and_leaves_the_combined_curve_at_the_source(
 
     from .experiment_fixtures import reduced_rows
 
-    combined = settled_file(
+    combined = reduced_file(
         folder_of(applier) / combined_filename(234277), reduced_rows()
     )
 
@@ -880,7 +878,7 @@ def test_a_measurement_with_only_a_combined_curve_copies_that(
 
     from .experiment_fixtures import reduced_rows
 
-    only = settled_file(folder_of(applier) / combined_filename(234286), reduced_rows())
+    only = reduced_file(folder_of(applier) / combined_filename(234286), reduced_rows())
 
     applier.apply(catalog_for(234286))
 
@@ -897,7 +895,7 @@ def test_a_combined_curve_copied_before_stays_managed(
 
     applier.apply(catalog_for(234277))
     name = combined_filename(234277)
-    settled_file(folder_of(applier) / name, reduced_rows())
+    reduced_file(folder_of(applier) / name, reduced_rows())
     (steady(project) / name).write_text(reduced_rows(), encoding="utf-8")
     record = project / "samples" / "Sample6" / "data" / "sources.json"
     document = json.loads(record.read_text(encoding="utf-8"))

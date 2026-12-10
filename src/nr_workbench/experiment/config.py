@@ -5,7 +5,6 @@ Read from ``nrw.toml``::
     [experiment.source]
     kind = "local"
     location = "incoming"
-    settle_seconds = 300
 
     [experiment.feed]
     kind = "directory"
@@ -29,7 +28,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from nr_workbench.arrival import DEFAULT_SETTLE_SECONDS
 from nr_workbench.problems import Problem
 from nr_workbench.project.config import (
     DEFAULT_CATALOG_KIND,
@@ -51,12 +49,9 @@ from nr_workbench.project.experiment_schema import (  # noqa: F401 - re-exported
     normalize_ipts,
 )
 
-#: The defaults, under the names this module uses. Each is defined once, where
-#: something below this package needs it too: the settle time in
-#: :mod:`nr_workbench.arrival`, which ``nrw agent watch`` shares, and the
-#: location and poll interval in :mod:`nr_workbench.project.config`, which the
-#: scaffolded ``nrw.toml`` is rendered from. Settled is necessary for
-#: complete, not sufficient -- see :mod:`nr_workbench.experiment.status`.
+#: The defaults, under the names this module uses. Each is defined once, in
+#: :mod:`nr_workbench.project.config`, which the scaffolded ``nrw.toml`` is
+#: rendered from.
 DEFAULT_LOCATION = DEFAULT_EXPERIMENT_LOCATION
 DEFAULT_POLL_SECONDS = DEFAULT_EXPERIMENT_POLL_SECONDS
 
@@ -79,13 +74,11 @@ class SourceConfig:
         path: ``location`` with the IPTS substituted, read from the project
             root when relative; ``None`` when it cannot be resolved (no IPTS
             configured, say).
-        settle_seconds: How long files must be unchanged.
     """
 
     kind: str = DEFAULT_SOURCE_KIND
     location: str = DEFAULT_LOCATION
     path: Path | None = None
-    settle_seconds: float = DEFAULT_SETTLE_SECONDS
 
 
 @dataclass(frozen=True)
@@ -302,9 +295,6 @@ def _source(
         kind=kind,
         location=location,
         path=path,
-        settle_seconds=_seconds(
-            section, "source", "settle_seconds", DEFAULT_SETTLE_SECONDS, problems
-        ),
     )
 
 

@@ -74,6 +74,52 @@ def test_an_existing_aure_setup_is_reused(tmp_path: Path, monkeypatch) -> None:
     assert aure in sources.files, "and it is reported, not silent"
 
 
+def test_an_unreadable_user_file_is_passed_over(tmp_path: Path, monkeypatch) -> None:
+    """Inside an unattended session's sandbox ``~/.nrw`` cannot be read; the
+    command goes on with what it can read rather than crashing."""
+    (tmp_path / "nrw.toml").write_text("", encoding="utf-8")
+    (tmp_path / ".env").write_text("LLM_MODEL=project-model\n")
+    user = tmp_path / "user-nrw"
+    user.write_text("LLM_API_KEY=secret\n")
+    monkeypatch.setattr(env_module, "USER_ENV_PATH", user)
+    real_load = __import__("dotenv").load_dotenv
+
+    def sandboxed(path, **kwargs):
+        if Path(path) == user:
+            raise PermissionError(13, "Operation not permitted", str(path))
+        return real_load(path, **kwargs)
+
+    monkeypatch.setattr("dotenv.load_dotenv", sandboxed)
+
+    sources = load_env(tmp_path)
+
+    assert os.environ["LLM_MODEL"] == "project-model"
+    assert "LLM_API_KEY" not in os.environ
+    assert user in sources.missing and user not in sources.files
+
+
+def test_named_in_files_lists_every_file_s_names_and_passes_over_an_unreadable_one(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """By name, whether or not the value was loaded: these are the names an
+    unattended session must not be handed."""
+    from nr_workbench.env import named_in_files
+
+    (tmp_path / "nrw.toml").write_text("", encoding="utf-8")
+    (tmp_path / ".env").write_text("PROJECT_TOKEN=a\n# NOT_THIS=b\n")
+    user = tmp_path / "user-nrw"
+    user.write_text("CLIENT_SECRET=c\nexport TILED_URL=d\n")
+    unreadable = tmp_path / "aure-as-a-folder"
+    unreadable.mkdir()
+    monkeypatch.setattr(env_module, "USER_ENV_PATH", user)
+    monkeypatch.setattr(env_module, "AURE_ENV_PATH", unreadable)
+
+    names = named_in_files(tmp_path)
+
+    assert names == {"PROJECT_TOKEN", "CLIENT_SECRET", "TILED_URL"}
+    assert "CLIENT_SECRET" not in os.environ, "nothing is loaded"
+
+
 def test_the_search_stops_at_the_project_root(tmp_path: Path) -> None:
     """A .env above the project belongs to something else."""
     outer = tmp_path / "outer"

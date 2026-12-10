@@ -1,9 +1,9 @@
 """When a run counts as complete, and how the page learns that it changed.
 
-A run is complete whenever its files have settled: what has arrived is used,
-and a segment that lands later makes the run arriving again until it settles
-once more. The timeline test replays the reference corpus's *real* reduction
-times, where segments landed 15.5 and 52.4 minutes apart.
+A run is complete as soon as its files are listed and nothing is wrong with
+them: what has arrived is used, and a segment that lands later is more data
+for the same run. The timeline test replays the reference corpus's *real*
+reduction times, where segments landed 15.5 and 52.4 minutes apart.
 """
 
 from __future__ import annotations
@@ -32,11 +32,10 @@ from .experiment_fixtures import (
 )
 
 T0 = 1_750_000_000.0
-SETTLE = 300.0
 
 
 class Clock:
-    """A settable wall clock. File mtimes are real timestamps, so this is too."""
+    """A settable wall clock."""
 
     def __init__(self, now: float = T0) -> None:
         self.now = now
@@ -45,13 +44,13 @@ class Clock:
         return self.now
 
 
-def run_with(segments, *, n=None, changed_at=T0, problems=(), subrun_base=None):
+def run_with(segments, *, n=None, problems=(), subrun_base=None):
     base = subrun_base or 234277
     files = tuple(
         SourceFile(
             name=f"f{s}",
             size=1,
-            mtime=changed_at,
+            mtime=T0,
             version="v",
             segment=s,
             subrun=base + s - 1,
@@ -62,18 +61,8 @@ def run_with(segments, *, n=None, changed_at=T0, problems=(), subrun_base=None):
         key=RunKey(base),
         files=files,
         n_segments=n,
-        changed_at=changed_at,
         fingerprint="fp",
         problems=tuple(problems),
-    )
-
-
-def settled(run):
-    return judge(
-        run,
-        previous_fingerprint="fp",
-        now=T0 + SETTLE + 1,
-        settle_seconds=SETTLE,
     )
 
 
@@ -83,60 +72,56 @@ def settled(run):
 
 
 def test_judge_an_announced_run_without_files_is_awaiting_reduction() -> None:
-    status = judge(
-        None,
-        previous_fingerprint=None,
-        now=T0,
-        settle_seconds=SETTLE,
-    )
+    status = judge(None)
     assert status.state == "awaiting" and not status.complete
 
 
 def test_judge_a_run_with_problems_is_quarantined() -> None:
-    status = settled(run_with([1, 2, 3], n=3, problems=["segment 2 is here twice"]))
-    assert status.state == "quarantined"
+    status = judge(run_with([1, 2, 3], n=3, problems=["segment 2 is here twice"]))
+    assert status.state == "quarantined" and not status.complete
     assert status.reason == "segment 2 is here twice"
 
 
-def test_judge_a_settled_run_with_every_planned_segment_is_complete() -> None:
-    status = settled(run_with([1, 2, 3], n=3))
-    assert status.state == "complete" and status.complete and status.settled
+def test_judge_a_run_with_every_planned_segment_is_complete() -> None:
+    status = judge(run_with([1, 2, 3], n=3))
+    assert status.state == "complete" and status.complete
     assert "all 3 planned" in status.reason
 
 
-def test_judge_a_settled_run_short_of_its_plan_is_complete_and_says_so() -> None:
+def test_judge_a_run_short_of_its_plan_is_complete_and_says_so() -> None:
     """A plan that says more is coming shapes the reason and blocks nothing."""
-    status = settled(run_with([1, 2], n=3))
+    status = judge(run_with([1, 2], n=3))
     assert status.state == "complete" and status.complete
     assert "2 of 3 planned segments so far" in status.reason
 
 
-def test_judge_a_settled_run_whose_header_plans_nothing_is_complete() -> None:
+def test_judge_a_run_whose_header_plans_nothing_is_complete() -> None:
     """``_partial.txt`` headers carry no plan: copper-oxide's run 230588."""
-    status = settled(run_with([1, 2, 3], n=None))
+    status = judge(run_with([1, 2, 3], n=None))
     assert status.state == "complete" and status.complete
-    assert status.reason == "settled"
+    assert status.reason == "reduced"
 
 
-def test_judge_files_dated_in_the_future_are_clock_skew() -> None:
-    run = run_with([1, 2, 3], n=3, changed_at=T0 + 3600)
-    status = judge(
-        run,
-        previous_fingerprint="fp",
-        now=T0,
-        settle_seconds=SETTLE,
+def test_judge_a_run_just_written_is_complete() -> None:
+    """Data is used as it is listed: a file's age decides nothing."""
+    run = run_with([1], n=1)
+    run = SourceRun(
+        key=run.key,
+        files=tuple(
+            SourceFile(
+                name=f.name,
+                size=f.size,
+                mtime=time.time(),
+                version=f.version,
+                segment=f.segment,
+                subrun=f.subrun,
+            )
+            for f in run.files
+        ),
+        n_segments=1,
+        fingerprint="fp",
     )
-    assert status.state == "clock-skew" and not status.complete
-
-
-def test_judge_a_run_still_changing_is_not_settled() -> None:
-    status = judge(
-        run_with([1], n=1),
-        previous_fingerprint="fp",
-        now=T0 + 20,
-        settle_seconds=SETTLE,
-    )
-    assert status.state == "settling" and not status.settled
+    assert judge(run).state == "complete"
 
 
 # --------------------------------------------------------------------------
@@ -151,56 +136,54 @@ def _arrive(folder: Path, name: str) -> None:
     os.utime(target, (stamp, stamp))
 
 
-def test_the_reference_timeline_is_complete_each_time_it_settles(
+def test_the_reference_timeline_is_complete_as_each_segment_lands(
     tmp_path: Path,
 ) -> None:
-    """218386's segments landed 0, 15.5 and 67.9 minutes in; 218393 at 3h40."""
+    """218386's segments landed 0, 15.5 and 67.9 minutes in; 218393 at 3h40.
+
+    Each segment is in the very next poll, and the page is told the run
+    changed each time.
+    """
     clock = Clock()
     live = LiveInventory(
         LocalDirectorySource(tmp_path, str(tmp_path), ipts="IPTS-34347"),
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=clock,
         autostart=False,
     )
     key = RunKey(218386)
 
-    def state_at(offset: float) -> str:
+    def look(offset: float) -> tuple[str, tuple[int, ...]]:
         clock.now = T0 + offset
-        return live.scan_once().runs[key].status.state
+        view = live.scan_once().runs[key]
+        return view.status.state, view.source.segments
 
-    _arrive(tmp_path, "REFL_218386_1_218386_partial.txt")
-    assert state_at(10) == "settling"
-    assert state_at(400) == "complete"
-
-    _arrive(tmp_path, "REFL_218386_2_218387_partial.txt")
-    # A segment that lands later makes the run arriving again, so nothing
-    # reads it while it may still be being written.
-    assert state_at(935) == "arriving"
-    assert state_at(1300) == "complete"
-
-    _arrive(tmp_path, "REFL_218386_3_218388_partial.txt")
-    # A change between two polls restarts the settle clock, whatever the mtime.
-    assert state_at(4080) == "arriving"
-    assert state_at(4400) == "complete"
+    cursor = live.changes(None).cursor
+    for offset, name, segments in (
+        (10, "REFL_218386_1_218386_partial.txt", (1,)),
+        (935, "REFL_218386_2_218387_partial.txt", (1, 2)),
+        (4080, "REFL_218386_3_218388_partial.txt", (1, 2, 3)),
+    ):
+        _arrive(tmp_path, name)
+        assert look(offset) == ("complete", segments)
+        changes = live.changes(cursor)
+        assert [v.key for v in changes.runs] == [key]
+        cursor = changes.cursor
 
     _arrive(tmp_path, "REFL_218393_1_218393_partial.txt")
     clock.now = T0 + 13250
     snapshot = live.scan_once()
     assert snapshot.runs[key].status.state == "complete"
-    # First sight of a run has no earlier poll to compare with, so its quiet
-    # time is read from the file itself: three seconds, still settling.
-    assert snapshot.runs[RunKey(218393)].status.state == "settling"
+    assert snapshot.runs[RunKey(218393)].status.state == "complete"
 
 
-def test_a_planned_run_is_complete_whenever_it_settles() -> None:
+def test_a_planned_run_is_complete_with_each_segment_it_has() -> None:
     clock = Clock()
     source = InMemorySource()
     live = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=clock,
         autostart=False,
@@ -208,15 +191,13 @@ def test_a_planned_run_is_complete_whenever_it_settles() -> None:
     key = RunKey(234277)
 
     source.add_segments(234277, [1], planned=3, mtime=T0)
-    clock.now = T0 + 400
+    clock.now = T0 + 10
     status = live.scan_once().runs[key].status
     assert status.state == "complete"
     assert "1 of 3 planned segments so far" in status.reason
 
     source.add_segments(234277, [2, 3], planned=3, mtime=T0 + 500)
     clock.now = T0 + 510
-    assert live.scan_once().runs[key].status.state == "arriving"
-    clock.now = T0 + 900
     status = live.scan_once().runs[key].status
     assert status.state == "complete" and "all 3 planned" in status.reason
 
@@ -233,7 +214,6 @@ def test_a_run_the_feed_announces_before_any_data_is_awaiting(tmp_path: Path) ->
     live = LiveInventory(
         LocalDirectorySource(tmp_path, str(tmp_path), ipts=None),
         feed,
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=Clock(),
         autostart=False,
@@ -259,7 +239,6 @@ def steady_live() -> tuple[LiveInventory, InMemorySource, Clock]:
     live = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=clock,
         autostart=False,
@@ -304,7 +283,6 @@ def test_a_cursor_from_another_server_process_resyncs(steady_live) -> None:
     restarted = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=clock,
         autostart=False,
@@ -373,7 +351,6 @@ def test_a_request_never_lists_the_source_itself() -> None:
     live = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=Clock(),
         autostart=False,
@@ -394,7 +371,6 @@ def test_a_request_returns_while_the_source_listing_is_blocked() -> None:
     live = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=30,
         clock=clock,
         stuck_after=60,
@@ -433,7 +409,6 @@ def test_polling_stops_when_nobody_is_watching_and_resumes_on_a_request() -> Non
     live = LiveInventory(
         source,
         DirectoryFeed(),
-        settle_seconds=SETTLE,
         poll_seconds=0.001,
         idle_after=600,
         clock=clock,

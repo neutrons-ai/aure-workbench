@@ -45,6 +45,9 @@ class Harness:
             None for events it does not recognise.
         read_outcome: Turns a finished run's stdout into what it answered, for
             `nrw check-llm`.
+        provider_env: Prefixes of the environment variables it reads to reach
+            its own model. A session keeps these even when nrw's settings
+            files name them; see :func:`nr_workbench.agent.session.run`.
     """
 
     name: str
@@ -65,6 +68,7 @@ class Harness:
     read_outcome: Callable[[str], driver.Outcome] | None = field(
         default=None, compare=False
     )
+    provider_env: tuple[str, ...] = ()
 
 
 #: Every harness this package knows, in the order their files are planned.
@@ -87,6 +91,16 @@ HARNESSES: tuple[Harness, ...] = (
         build_argv=driver.claude_argv,
         read_event=driver.claude_event,
         read_outcome=driver.claude_outcome,
+        # Anthropic's API, Bedrock, Vertex and Foundry, as Claude Code's
+        # documentation names their settings.
+        provider_env=(
+            "ANTHROPIC_",
+            "CLAUDE_CODE_",
+            "AWS_",
+            "CLOUD_ML_",
+            "GOOGLE_",
+            "VERTEX_",
+        ),
     ),
     Harness(
         name="opencode",
@@ -108,6 +122,18 @@ HARNESSES: tuple[Harness, ...] = (
         build_argv=driver.opencode_argv,
         read_event=driver.opencode_event,
         read_outcome=driver.opencode_outcome,
+        # OpenCode reads a provider's key from whatever variable its
+        # opencode.json names; these cover the providers it is pointed at
+        # here, and its own settings.
+        provider_env=(
+            "OPENCODE_",
+            "ANTHROPIC_",
+            "OPENAI_",
+            "AZURE_",
+            "GEMINI_",
+            "GOOGLE_",
+            "AWS_",
+        ),
     ),
     Harness(
         name="copilot",

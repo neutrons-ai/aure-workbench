@@ -64,20 +64,20 @@ settling too, and copies a run whose segments do not fit together rather
 than hold it back (2026-11-30). This takes in what was left over from the
 settled-is-complete build.
 
-1. [ ] Remove `nrw agent watch` (`cli.py` `agent_watch_command`,
+1. [x] Remove `nrw agent watch` (`cli.py` `agent_watch_command`,
    `agent/watch.py`, `tests/test_agent_watch.py`) and its docs
    (`docs/agent.md`, the `nrw.toml` template's mention of it). This ends the
    watcher's HIGH finding from the settled-is-complete review -- it could fit
    a run's first segment alone and never refit the full run -- and the
    `docs/agent.md:278-284` promise that it cannot.
-2. [ ] Remove both checks `nrw agent run` borrows from `agent/watch.py`,
+2. [x] Remove both checks `nrw agent run` borrows from `agent/watch.py`,
    rather than move them. The still-arriving warning
    (`session._observe_arrival`): arrival is not nrw's concern. The "DO NOT
    FIT these runs" quarantine list (`session._observe_quarantine`): a person
    may start a session over any data, including runs they want to check, so
    a session's prompt is the wrong place to forbid them. Then remove what in
    `arrival.py` only those served.
-3. [ ] `nrw experiment` stops judging settling: no `settle_seconds`
+3. [x] `nrw experiment` stops judging settling: no `settle_seconds`
    (`[experiment.source]` in `nrw.toml`, `SETTLE_RANGE` in
    `project/experiment_schema.py`, the Settings page), no `arriving` /
    `settling` / `clock-skew` states (`experiment/status.py`, `views.py`,
@@ -105,13 +105,11 @@ settled-is-complete build.
    was built once and dropped uncommitted (about 55 lines in
    `commands/provenance_cmd.py`); it has to be written again.
 7. [ ] Review the web UI for decisions made for nrw-as-watcher that no
-   longer make sense. Starting points: the Experiment page's `arriving` /
-   `settling` / `quarantined` states and its `arriving` filter
-   (`static/experiment.js:21-24`, `:200-203`; `templates/experiment.html:36`);
-   the Settings page's settle time and "Watcher" choice
-   (`templates/settings.html:71-87`); the session task box's "An unattended
-   session needs this" (`templates/experiment.html:254`).
-8. [ ] Docstrings and comments that cite `nrw agent watch` (`arrival.py`,
+   longer make sense. Starting points: the Experiment page's `quarantined`
+   state; the Settings page's "Watcher" choice (`templates/settings.html`);
+   the session task box's "An unattended session needs this"
+   (`templates/experiment.html`).
+8. [x] Docstrings and comments that cite `nrw agent watch` (`arrival.py`,
    `experiment/apply.py`, `experiment/model.py`, `experiment/config.py`,
    `experiment/sources/local.py`, `session.py`) and
    `tests/test_experiment_render.py`, which imports `watch`.

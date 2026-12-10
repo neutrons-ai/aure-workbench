@@ -5,14 +5,17 @@ how to turn its event stream into a progress line.
 
 The two backends differ in a way that matters and is not cosmetic:
 
-* **Claude Code** takes a turn cap (``--max-turns``) and, run with
-  ``--permission-mode bypassPermissions``, keeps only its hooks --- the deny
-  list in ``settings.json`` stops applying, and the hook is what refuses.
+* **Claude Code** takes a turn cap (``--max-turns``) and runs inside its own
+  sandbox: commands run without approval, cannot read nrw's settings files
+  or a Tiled login, and reach no network. Its hook and deny list hold beside
+  it. See :func:`claude_settings`.
 * **OpenCode** has *no turn cap at all*, so a bounded session there means a
-  wall-clock timeout and nothing else. But ``--auto`` auto-approves only what
-  is not explicitly denied, so its deny list survives beside the plugin.
+  wall-clock timeout and nothing else. ``--auto`` auto-approves only what is
+  not explicitly denied, so its deny list holds beside the plugin. It has no
+  sandbox.
 
-Both facts were measured against opencode 1.18.18, not read off a docs page.
+The OpenCode facts were measured against opencode 1.18.18, not read off a
+docs page.
 OpenCode 2 (measured on 2.0.22) changed how a guard plugin is written and
 where a session runs; see :func:`opencode_argv`.
 """
@@ -54,12 +57,82 @@ class Invocation:
 # --------------------------------------------------------------------------
 
 
+def claude_settings(root: Path) -> dict[str, Any]:
+    """The permission rules and sandbox an unattended session runs under.
+
+    Passed with ``--settings``, so they add to the project's own
+    ``.claude/settings.json`` rather than replace it: its deny list and its
+    ``nrw agent guard`` hook still apply.
+
+    Run with ``--permission-mode dontAsk``, Claude Code refuses whatever is not
+    allowed instead of asking, since nobody is there to answer. The sandbox
+    makes every command allowed, and confines each one: it cannot read nrw's
+    settings files or a Tiled login, cannot write the project's Claude Code
+    settings, and has no network. A fit's worker pool cannot start there
+    either (it listens on a Unix socket, and each worker lowers its own
+    priority), so ``nrw fit run`` falls back to one CPU. The Read, Edit and Write tools are outside the sandbox and get the
+    same paths as permission rules. Measured with claude 2.1.273: without a
+    sandbox, ``python3 -c`` read ``~/.aure`` past a deny rule on it and
+    ``curl`` reached the internet; with it, both failed and a session still
+    ran its fit.
+
+    The sandbox needs bubblewrap and socat on Linux. ``failIfUnavailable``
+    makes a session that cannot have one fail to start rather than run
+    without it.
+
+    Args:
+        root: The project the session works in.
+
+    Returns:
+        The settings, as JSON-ready data.
+    """
+    from nr_workbench.env import AURE_ENV_PATH, USER_ENV_PATH
+
+    root = root.resolve()
+    home = Path.home().resolve()
+    files = [root / ".env", USER_ENV_PATH.resolve(), AURE_ENV_PATH.resolve()]
+    # Where Tiled keeps a person's login: its user cache, on macOS and Linux.
+    folders = [home / "Library" / "Caches" / "tiled", home / ".cache" / "tiled"]
+    # Where the project's own limits are: its deny list and hook.
+    limits = [
+        root / ".claude" / "settings.json",
+        root / ".claude" / "settings.local.json",
+    ]
+    # A rule's path starts with `//` when it is absolute.
+    return {
+        "permissions": {
+            # Every command, because every command runs in the sandbox.
+            # Without it, one Claude Code cannot read through -- a `for` loop,
+            # a `python3 -c` over several lines -- is refused.
+            "allow": ["Bash", f"Edit(/{root}/**)", f"Write(/{root}/**)"],
+            "deny": [
+                *(f"Read(/{path})" for path in files),
+                *(f"Read(/{path}/**)" for path in folders),
+                *(f"Edit(/{path})" for path in limits),
+                *(f"Write(/{path})" for path in limits),
+            ],
+        },
+        "sandbox": {
+            "enabled": True,
+            "failIfUnavailable": True,
+            "autoAllowBashIfSandboxed": True,
+            "allowUnsandboxedCommands": False,
+            "filesystem": {
+                "denyRead": [str(path) for path in (*files, *folders)],
+                "denyWrite": [str(path) for path in limits],
+            },
+            "network": {"allowedDomains": []},
+        },
+    }
+
+
 def claude_argv(
     prompt_file: Path,
     *,
     turns: int,
     model: str | None,
     launcher: list[str] | None = None,
+    root: Path | None = None,
 ) -> Invocation:
     """Build the Claude Code headless command line.
 
@@ -75,6 +148,8 @@ def claude_argv(
         turns: Cap on agent turns.
         model: Model name, or None for the harness default.
         launcher: Unused, for signature parity with the other backends.
+        root: The project the session works in; the working directory when
+            None. See :func:`claude_settings`.
 
     Returns:
         The invocation.
@@ -87,18 +162,13 @@ def claude_argv(
         "--output-format",
         "stream-json",
         "--verbose",
-        # Headless has nobody to approve a prompt, so without this every Bash
-        # call comes back "This command requires approval" and the session
-        # accomplishes nothing -- measured, not assumed: a 45-turn run spent
-        # all of it being refused and then tried to write itself a
-        # settings.local.json to get out.
-        #
-        # This turns off Claude Code's permission layer, including the `deny`
-        # list in .claude/settings.json. It does NOT turn off the PreToolUse
-        # hook, which still fires (verified against `nrw promote` under this
-        # exact flag).
+        # Headless has nobody to approve a prompt. `dontAsk` refuses what is
+        # not allowed rather than waiting, and the sandbox allows every
+        # command inside it.
         "--permission-mode",
-        "bypassPermissions",
+        "dontAsk",
+        "--settings",
+        json.dumps(claude_settings(root if root is not None else Path.cwd())),
     ]
     if model:
         argv += ["--model", model]
@@ -149,6 +219,7 @@ def opencode_argv(
     turns: int,
     model: str | None,
     launcher: list[str] | None = None,
+    root: Path | None = None,
 ) -> Invocation:
     """Build the OpenCode headless command line.
 
@@ -175,21 +246,22 @@ def opencode_argv(
         turns: Ignored, for signature parity with the other backends.
         model: Model in ``provider/model`` form, or None for the default.
         launcher: The command that starts OpenCode, to ask its version.
+        root: Unused, for signature parity with the other backends.
 
     Returns:
         The invocation.
     """
-    del prompt_file, turns
+    del prompt_file, turns, root
     major = _opencode_major(tuple(launcher)) if launcher else None
     argv = [
         "run",
         *([] if major is not None and major < 2 else ["--standalone"]),
         "--format",
         "json",
-        # Auto-approves only what is not explicitly denied, so unlike Claude
-        # Code's bypassPermissions the deny list in opencode.json still
-        # applies. Measured: with the plugin disabled via --pure, `nrw promote`
-        # was still refused by the permission rule alone.
+        # Auto-approves only what is not explicitly denied, so the deny list
+        # in opencode.json still applies. Measured: with the plugin disabled
+        # via --pure, `nrw promote` was still refused by the permission rule
+        # alone.
         "--auto",
     ]
     if model:

@@ -1,7 +1,6 @@
 # Getting started with the agent
 
-Setting up nr-workbench to analyse data by itself, first for one sample, then
-for measurements that are still arriving.
+Setting up nr-workbench to analyse one sample's data by itself.
 
 Every command and every output below was produced by running it, on real
 REF_L data, in a project built from scratch. The one exception is marked.
@@ -60,7 +59,7 @@ worth doing in between.
 
 ---
 
-## Part 1 — one sample, once
+## One sample, once
 
 ### 1. Make the project
 
@@ -151,13 +150,6 @@ Run before you started, from the file headers, the specs and the recorded
 fits. Read these before deciding anything --- most of them are the kind of
 thing that is cheap to see now and expensive to discover after five fits.
 
-STILL ARRIVING. These measurements' files changed recently, so what is on disk
-may not be all of it --- a steady-state run is three angle segments written
-minutes apart. Fitting a partial measurement returns a plausible number, not
-an error. Prefer the measurements that are complete, and say in
-ESCALATIONS.md if the task needs one of these:
-  run 218386 (steady): unchanged for 24s of 300s
-
 Data vs sample.md (`nrw data reconcile`):
   [warn] run 218386: Run 218386 has reduced data but no row in sample.md's
          measurement table. A run nobody wrote up is a run whose conditions
@@ -166,9 +158,8 @@ Data vs sample.md (`nrw data reconcile`):
 No fits recorded for this sample yet.
 ```
 
-Both of those are worth acting on before you start, and both went away once
-the files had been sitting for five minutes and the table row was filled in.
-That is the dry run doing its job.
+That is worth acting on before you start, and it went away once the table row
+was filled in. That is the dry run doing its job.
 
 ### 5. Run it
 
@@ -299,98 +290,6 @@ if you want that too.
 
 ---
 
-## Part 2 — waiting for more measurements
-
-Same setup, one more command. `nrw agent watch` decides *when* to start a
-session; everything inside one is unchanged.
-
-### Look before you leap
-
-```bash
-nrw agent watch --dry-run
-```
-
-```
-Cu1
-  → run 218386 (steady)  ready        3 segment(s), settled, not yet fitted
-    run 218393 (steady)  arriving     unchanged for 0s of 300s
-```
-
-The arrow marks what would be started. Run 218393's files had just landed, so
-it waits — a steady-state measurement is three angle segments written minutes
-apart, and fitting the first one alone gives a perfectly plausible answer out
-of a third of the data.
-
-Quiet time is read from the files' own timestamps, so one poll tells the
-truth. You do not have to leave it running to get a useful answer out of
-`--dry-run`.
-
-### One measurement, as soon as it is ready
-
-The usual beamtime shape — "analyse this one when it is complete, then stop":
-
-```bash
-nrw agent watch Cu1 --max-sessions 1
-```
-
-It polls until the measurement settles, runs one session, and returns
-immediately rather than sitting out another poll interval.
-
-This is the difference between the two one-shot modes:
-
-| | Waits for settling? | Sessions |
-|---|---|---|
-| `nrw agent run Cu1` | No — warns in the prompt and proceeds | 1 |
-| `nrw agent watch Cu1 --max-sessions 1` | Yes | 1 |
-
-Use the first when you know the data is there. Use the second when you are
-leaving.
-
-### All night
-
-```bash
-nrw agent watch
-```
-
-With no sample named, it watches every sample in the project. It starts a
-session for a measurement only when three things are true:
-
-1. **Its files have stopped changing** for `--settle` seconds (default 300).
-2. **Its files are coherent** — segments contiguous from 1, subruns following
-   the run number, and the run not filed as both a steady state and a series.
-3. **Nothing has fitted it yet** — read from the recorded fits, so a fit you
-   ran by hand counts too.
-
-| | |
-|---|---|
-| `--dry-run` | Report what each measurement is waiting for; start nothing |
-| `--settle N` | Seconds files must be unchanged (default 300) |
-| `--poll N` | Seconds between polls (default 60) |
-| `--max-sessions N` | Stop after N sessions |
-| `--session-timeout N` | Kill one session after N seconds (default 7200) |
-| `--turns N`, `--model NAME` | Passed through to each session |
-
-Ctrl-C stops it and prints the session count.
-
-### When a run is held back
-
-```
-    run 218389 (steady)  quarantined  run 218389 appears as both a steady-state
-                                      measurement and a time-resolved series.
-                                      One of the two is a filing accident, and
-                                      which one is a question for a person.
-```
-
-A quarantined run is never fitted, however long it sits there, and it is named
-in the session prompt under **DO NOT FIT** so an agent working on the rest of
-the sample leaves it alone. Resolving it is a curation decision — usually
-moving a file — and that stays yours.
-
-The asymmetry is deliberate: a run wrongly held back costs one question in the
-morning, a run wrongly fitted costs the night.
-
----
-
 ## What the agent cannot do
 
 These are refused by a `PreToolUse` hook:
@@ -435,9 +334,6 @@ an agent told only "no" retries.
 | It refuses: a session is already analysing the sample | `nrw agent status` shows what is running; `nrw agent stop <sample>` ends it |
 | It refuses with OpenCode: no turn cap | pass `--timeout <seconds>`; `--turns` does nothing there |
 | `nrw agent run` says the harness is missing | `claude` is not on `PATH`; `nrw doctor` confirms |
-| Everything says `arriving` | the files were just written; wait `--settle` seconds, or lower it |
-| Everything says `done` | those runs are already in a recorded fit — `nrw ls` shows which |
-| A run says `quarantined` | read the reason; it is naming a real inconsistency |
 | The prompt is missing a check | run the command it names (`nrw data reconcile`, `nrw check`) directly and compare |
 
 Transcripts are under `.nrw/agent/`, one prompt and one `.jsonl` per session.

@@ -509,12 +509,12 @@ def test_a_file_nrw_cannot_edit_shows_the_lines_to_add_and_keeps_the_form(
     toml = fresh / "nrw.toml"
     toml.write_text(
         toml.read_text(encoding="utf-8")
-        + "\n[experiment.source]\nsettle_seconds = '''300'''\n",
+        + "\n[experiment.feed]\npoll_seconds = '''30'''\n",
         encoding="utf-8",
     )
     before = toml.read_bytes()
     open_settings(page, site)
-    page.type("s-settle", "60")
+    page.type("s-poll", "60")
 
     page.click("s-save")
 
@@ -522,9 +522,9 @@ def test_a_file_nrw_cannot_edit_shows_the_lines_to_add_and_keeps_the_form(
         "!document.getElementById('s-lines').classList.contains('d-none')",
         what="the lines to add",
     )
-    assert "settle_seconds = 60" in page.text("s-lines")
+    assert "poll_seconds = 60" in page.text("s-lines")
     # Not a conflict, so not reloaded: what the person typed is still there.
-    assert page.js("document.getElementById('s-settle').value") == "60"
+    assert page.js("document.getElementById('s-poll').value") == "60"
     assert toml.read_bytes() == before
 
 

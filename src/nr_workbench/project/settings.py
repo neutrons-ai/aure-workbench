@@ -28,7 +28,6 @@ from nr_workbench.project.experiment_schema import (  # noqa: F401 - re-exported
     PLANNED_SOURCE_KINDS,
     POLL_RANGE,
     RANGES,
-    SETTLE_RANGE,
     SOURCE_KINDS,
     SOURCE_OPTIONS,
     ExperimentValues,
@@ -188,15 +187,6 @@ def validate(root: Path, changes: Mapping[str, Any]) -> tuple[Changes, list[str]
                 Unset(source["location"])
                 if value is None
                 else Set(_location(root, value, warnings), default=source["location"])
-            )
-        elif name == "source.settle_seconds":
-            edits.setdefault("experiment.source", {})["settle_seconds"] = (
-                Unset(source["settle_seconds"])
-                if value is None
-                else Set(
-                    _seconds(value, SETTLE_RANGE, name),
-                    default=source["settle_seconds"],
-                )
             )
         elif name == "feed.kind":
             edits.setdefault("experiment.feed", {})["kind"] = _kind(

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import click
 
+from nr_workbench.agent.guard import agent_is_driving
+from nr_workbench.harness.registry import agent_dirs, resolve
 from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
 from nr_workbench.project.scaffold import (
     LockProblemError,
@@ -112,6 +114,11 @@ def run_skills_add(*, names: tuple[str, ...], force: bool = False) -> None:
     ones are deliberately not seeded, because each costs attention on every query
     that is not about it. This adds what was asked for and nothing else.
 
+    With a harness driving (``NRW_AGENT``), each skill's dispatchers are left
+    out: Claude Code's sandbox does not let a session write ``.claude/agents/``.
+    The ``SKILL.md`` is complete without them, and the same command run by a
+    person adds them.
+
     Args:
         names: Bundled skill names.
         force: Overwrite locally edited files, backing the originals up.
@@ -148,6 +155,13 @@ def run_skills_add(*, names: tuple[str, ...], force: bool = False) -> None:
             bundled[name], harnesses=_project_harnesses(layout)
         )
     ]
+    left_out: list[str] = []
+    if agent_is_driving():
+        dispatchers = tuple(
+            f"{folder}/" for folder in agent_dirs(resolve(_project_harnesses(layout)))
+        )
+        left_out = [f.relpath for f in planned if f.relpath.startswith(dispatchers)]
+        planned = [f for f in planned if f.relpath not in left_out]
     report = _scaffold(layout, planned, force=force)
     click.echo(
         f"{report.count(Outcome.CREATE)} added, "
@@ -156,6 +170,12 @@ def run_skills_add(*, names: tuple[str, ...], force: bool = False) -> None:
     )
     for name in names:
         click.echo(f"  skills/{bundled[name].domain}/{name}/SKILL.md")
+    if left_out:
+        click.echo(
+            f"Not written: {', '.join(left_out)}. A session cannot write "
+            ".claude/agents/; read each SKILL.md above directly. "
+            f"`nrw skills add {' '.join(names)}` run by a person adds them."
+        )
 
 
 def run_skills_sync(*, force: bool = False) -> None:

@@ -169,9 +169,7 @@ def test_opencode_runs_with_auto_not_a_blanket_bypass() -> None:
     """--auto approves only what is not explicitly denied.
 
     Measured: with the plugin disabled via --pure, `nrw promote` was still
-    refused by the deny rule alone. That is one more independent mechanism than
-    Claude Code has under --permission-mode bypassPermissions, which drops its
-    deny list entirely.
+    refused by the deny rule alone.
     """
     from nr_workbench.harness.driver import opencode_argv
 

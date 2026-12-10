@@ -96,9 +96,8 @@ class RunKey:
     """Which measurement a record is about.
 
     ``kind`` is part of the identity because one run number can be both a
-    steady-state measurement and a time-resolved series -- which today only
-    ``nrw agent watch`` sees, and which the catalog will need when series are
-    supported.
+    steady-state measurement and a time-resolved series, which the catalog
+    will need when series are supported.
 
     Attributes:
         run: The run number.

@@ -39,11 +39,11 @@
     if (!payload.writable) return "This page is view-only.";
     if (!payload.exists) {
       return "samples/" + payload.sample + "/ is not written yet: it is made, with " +
-        "the data a spec is built from, once a run assigned to it has settled.";
+        "the data a spec is built from, once a run assigned to it is complete.";
     }
     if (!payload.has_data) {
       return "samples/" + payload.sample + "/data/ holds no data yet: it is copied " +
-        "in as the runs assigned to this sample settle.";
+        "in as the runs assigned to this sample are complete.";
     }
     return "";
   }
