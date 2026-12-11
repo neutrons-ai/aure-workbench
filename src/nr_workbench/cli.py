@@ -1206,6 +1206,67 @@ def agent_stop_command(sample: str | None) -> None:
     run_agent_stop(sample=sample)
 
 
+@agent_group.command("brief")
+@click.argument("sample")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print the whole brief as JSON [default: print the prompt alone].",
+)
+@click.option(
+    "--again",
+    is_flag=True,
+    help="Brief a session even though the sample already has a written report.",
+)
+@click.option(
+    "--task-file",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False),
+    help="The session's task, in place of `## Fits to perform`.",
+)
+def agent_brief_command(
+    sample: str, as_json: bool, again: bool, task_file: str | None
+) -> None:
+    """Describe an unattended session over SAMPLE, for a program that runs it.
+
+    With --json, the brief agent-launcher runs a session from: the prompt, the
+    task, what the session may not read or have in its environment, the guard
+    it needs and where its report goes. Without it, the prompt alone.
+
+    The task is `## Fits to perform` in the sample's notes, or --task-file. With
+    neither, or when the sample already has a written report and --again is
+    not given, there is no brief.
+    """
+    import json
+
+    from nr_workbench.agent.brief import brief
+    from nr_workbench.agent.session import SessionError
+    from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
+
+    try:
+        root = ProjectLayout.discover().root
+    except ProjectNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    task = None
+    if task_file is not None:
+        from pathlib import Path
+
+        task = Path(task_file).read_text(encoding="utf-8").strip()
+        if not task:
+            raise click.ClickException(f"{task_file} is empty: there is no task in it.")
+
+    try:
+        described = brief(root, sample, again=again, task=task)
+    except SessionError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if as_json:
+        click.echo(json.dumps(described, indent=2))
+    else:
+        click.echo(described["prompt"], nl=False)
+
+
 @agent_group.command("run")
 @click.argument("sample")
 @click.option(

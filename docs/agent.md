@@ -135,6 +135,18 @@ The prompt and the full transcript are kept under `.nrw/agent/`. Options:
 | `--again` | Run even though the sample already has a written report |
 | `--harness NAME` | Which harness to drive: `claude` (the default) or `opencode` |
 
+A program that runs sessions itself, such as agent-launcher, asks nrw what to
+run instead:
+
+```bash
+nrw agent brief Sample4 --json
+```
+
+The brief holds the same prompt `--dry-run` prints, the task, the files and
+folders the session may not read, the variables it may not have, the guard its
+project must hold, and where its report goes. Without `--json` it prints the
+prompt alone. `--again` and `--task-file` mean what they do for `agent run`.
+
 ---
 
 ## The limits
