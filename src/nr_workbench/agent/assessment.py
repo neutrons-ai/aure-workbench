@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from nr_workbench.agent.brief import frame
+from nr_workbench.agent.brief import RESULT_MARK, frame, nrw_command
 from nr_workbench.experiment.changelog import HOW_ASSESSMENT
 
 #: Where answers are written, relative to the project.
@@ -665,6 +665,22 @@ def compose(workspace: Any, *, answer: str, finished: bool = False) -> str:
     return "\n".join(parts)
 
 
+def answer_command(root: Path) -> list[str]:
+    """The command line that takes a session's answer for the experiment in *root*.
+
+    :data:`~nr_workbench.agent.brief.RESULT_MARK` stands for the answer file.
+    """
+    return [
+        nrw_command(),
+        "experiment",
+        "answer",
+        RESULT_MARK,
+        "--root",
+        str(root),
+        "--write",
+    ]
+
+
 def brief(root: Path, *, finished: bool = False) -> dict[str, Any]:
     """The brief for a session that assesses the experiment in *root*.
 
@@ -673,7 +689,8 @@ def brief(root: Path, *, finished: bool = False) -> dict[str, Any]:
         finished: Whether all of the experiment's data is in.
 
     Returns:
-        The brief, as JSON-ready data: its result is the one answer file.
+        The brief, as JSON-ready data: its result is the one answer file,
+        taken with :func:`answer_command`.
 
     Raises:
         SessionError: As :func:`compose` does.
@@ -694,4 +711,5 @@ def brief(root: Path, *, finished: bool = False) -> dict[str, Any]:
         prompt=compose(workspace, answer=answer, finished=finished),
         turns=DEFAULT_TURNS,
         result={"written": [answer], "what": f"assessment answer {answer}"},
+        take=answer_command(workspace.root),
     )

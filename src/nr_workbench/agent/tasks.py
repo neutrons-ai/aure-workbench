@@ -23,19 +23,18 @@ assessment, the one that takes its answer; they are run in the project.
 
 from __future__ import annotations
 
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from nr_workbench.agent.answer import Assessment, load_current, task_path
-from nr_workbench.agent.assessment import SESSION_NAME, context_paths, measurements
-
-
-def nrw_command() -> str:
-    """The ``nrw`` beside the Python running this one, or ``nrw`` on the PATH."""
-    script = Path(sys.executable).with_name("nrw")
-    return str(script) if script.is_file() else "nrw"
+from nr_workbench.agent.assessment import (
+    SESSION_NAME,
+    answer_command,
+    context_paths,
+    measurements,
+)
+from nr_workbench.agent.brief import nrw_command
 
 
 def _epoch(stamp: str) -> float:
@@ -209,15 +208,7 @@ def tasks(root: Path) -> dict[str, Any]:
                 "name": SESSION_NAME,
                 "why": "; ".join(reasons),
                 "brief": [nrw, "experiment", "brief", "--root", str(root), "--json"],
-                "take": [
-                    nrw,
-                    "experiment",
-                    "answer",
-                    "{result}",
-                    "--root",
-                    str(root),
-                    "--write",
-                ],
+                "take": answer_command(root),
             }
         )
         return out

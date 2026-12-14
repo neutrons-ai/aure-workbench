@@ -56,6 +56,7 @@ def test_the_brief_carries_the_session_nrw_would_run(root: Path) -> None:
     assert described["turns"] == session.DEFAULT_TURNS
     assert described["timeout"] is None
     assert described["result"]["written"] == ["samples/S1/reports/*.md"]
+    assert "take" not in described["result"], "a report is left where it is"
     assert described["guard"]["restore"] == "nrw init"
     json.dumps(described)
 

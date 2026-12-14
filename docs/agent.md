@@ -179,6 +179,11 @@ remove samples for want of their runs.
 
 ### Taking its answer
 
+The brief tells `agent-launcher run` how to take the answer: when the session
+has written it, the launcher runs `nrw experiment answer <file> --write` in the
+project, logs its output beside the transcript, and exits 7 if it fails. By
+hand:
+
 ```bash
 nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json          # what it would change
 nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # take it
@@ -229,7 +234,9 @@ lists what to do next, and changes nothing:
 
 Each task gives `brief`, the command line that prints its session's brief, and
 an assessment also `take`, the one that takes its answer, where `{result}`
-stands for the answer file. They are run in the project, `root`. Which sessions
+stands for the answer file. They are run in the project, `root`. The
+assessment's brief carries the same `take`, and `agent-launcher run` runs it
+itself. Which sessions
 ran, whether to retry one that failed, and waiting out a usage limit are left to
 the program that runs them. The loop is: assess, fit the first sample in the
 plan, assess again with what that fit found, and so on until the plan has

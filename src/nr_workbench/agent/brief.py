@@ -4,12 +4,14 @@ A program that runs coding-agent sessions (agent-launcher) is given this as
 JSON by ``nrw agent brief <sample> --json`` and runs the session it describes.
 nrw composes the prompt and says what the session may not read, which
 variables it may not have, which guard must be in the project and where its
-result goes; the launcher drives the harness. The contract is version 1 of
+result goes, and how the launcher takes that result when there is more to do
+with it; the launcher drives the harness. The contract is version 2 of
 agent-launcher's brief (its ``docs/brief.md``).
 """
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +36,10 @@ PROXY_VARS = frozenset(
 )
 
 #: The version of agent-launcher's brief contract this writes.
-CONTRACT = 1
+CONTRACT = 2
+
+#: What stands for the result file in a brief's ``result.take``.
+RESULT_MARK = "{result}"
 
 #: The command the project's Claude Code settings run before each Bash call
 #: (``templates/harness/claude/.claude/settings.json``).
@@ -133,6 +138,12 @@ def brief(
     )
 
 
+def nrw_command() -> str:
+    """The ``nrw`` beside the Python running this one, or ``nrw`` on the PATH."""
+    script = Path(sys.executable).with_name("nrw")
+    return str(script) if script.is_file() else "nrw"
+
+
 def frame(
     root: Path,
     *,
@@ -141,6 +152,7 @@ def frame(
     prompt: str,
     turns: int,
     result: dict[str, Any],
+    take: list[str] | None = None,
 ) -> dict[str, Any]:
     """A brief around *prompt*: what every session in *root* is held to.
 
@@ -151,6 +163,9 @@ def frame(
         prompt: All it is told.
         turns: Its cap on turns, which a launch may change.
         result: The brief's result check: the files it must write.
+        take: The command line the launcher takes each result file with,
+            :data:`RESULT_MARK` standing for its path; None when the result is
+            left where it is.
 
     Returns:
         The brief, as JSON-ready data.
@@ -182,5 +197,5 @@ def frame(
             "opencode": {"plugins": list(OPENCODE_GUARDS)},
             "restore": "nrw init",
         },
-        "result": result,
+        "result": {**result, "take": take} if take else result,
     }

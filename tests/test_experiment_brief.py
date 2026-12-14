@@ -56,6 +56,24 @@ def test_the_brief_is_a_session_that_writes_one_answer(expt: Path) -> None:
     assert brief["records"] == str(expt / ".nrw" / "agent")
 
 
+def test_the_launcher_takes_the_answer_itself(expt: Path) -> None:
+    """Contract 2: the brief says how its answer is taken, so the program that
+    runs the session need not know."""
+    brief = described(expt)
+
+    assert brief["brief"] == 2
+    take = brief["result"]["take"]
+    assert Path(take[0]).name == "nrw"
+    assert take[1:] == [
+        "experiment",
+        "answer",
+        "{result}",
+        "--root",
+        str(expt.resolve()),
+        "--write",
+    ]
+
+
 def test_no_sample_can_share_the_sessions_name() -> None:
     """One session of a name runs at a time; a sample's session is named after
     the sample, and a catalog sample id holds no dot."""
