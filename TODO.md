@@ -183,3 +183,26 @@ was, so selecting several runs means finding the row again each time.
 
 1. [ ] Keep the bar's space when nothing is selected (hide it with
    `visibility`, or a fixed-height slot), so the table does not move.
+
+## Two fits of the same inputs share a short id
+
+Found 2026-12-14, in an unattended session on aure-validation's
+`cu_film__Cu_1__206915`. The session started a DREAM fit in the background; its
+result directory looked empty and `nrw ls` did not list it, so the session took
+it for dead and started it again. Both finished:
+`20261214-144715Z-6b123a33` and `20261214-144829Z-6b123a33`, the same
+computation twice. They share the short id by design (`make_fit_id`,
+`provenance/record.py`: replicates are meant to be visible). But `6b123a33` alone
+no longer names one fit: the lookups refuse it as ambiguous, and a report's
+citations are reduced to the hash (`_cited_fits`, `commands/report.py`), so a
+report citing either fit cites both. The session said a short id "silently
+resolves to the earlier one"; the lookups in `provenance/lookup.py`,
+`provenance/curation.py`, `provenance_cmd.py` and `web/project.py` refuse it, so
+that claim is unconfirmed.
+
+1. [ ] `nrw ls` shows a fit that is still running, so it is not taken for dead
+   and started again.
+2. [ ] Report citations and `nrw report --check` tell replicates apart when a
+   report gives the full id, and say when a short id names several fits.
+3. [ ] Decide whether `nrw ls` and the page mark replicates, since their short
+   ids cannot tell them apart.
