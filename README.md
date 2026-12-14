@@ -126,8 +126,11 @@ Working. The scaffold and skills, the provenance spine, the tNR assessment
 tools, the model spec and generator, the web UI — its Experiment page, fit
 curation and ISAAC publishing included — and the data tools are all
 implemented, along with `nrw pack`, `nrw note`, `nrw assess`, `nrw isaac
-export` and `push`, `nrw tiled`, and `nrw agent brief`, which describes the
-unattended agent's session for agent-launcher to run.
+export` and `push`, and `nrw tiled`. For the unattended agent, `nrw agent
+brief` and `nrw experiment brief` describe a session over a sample and an
+assessment of the whole experiment for agent-launcher to run, `nrw experiment
+answer` takes an assessment's answer into the catalog, and `nrw experiment
+tasks` says what to run next.
 
 ## Development
 

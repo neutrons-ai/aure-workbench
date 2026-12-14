@@ -604,7 +604,8 @@ Parquet is binary, which has two consequences:
   shows what the catalog holds, and `experiment/changes.jsonl` how it came
   to: each save appends a line for each record it changed, with the login of
   whoever saved it, when, how (`Experiment page`, `nrw experiment assign`,
-  `sample.md adopted` or `nrw tiled pull`), the record's revision, and each
+  `sample.md adopted`, `nrw tiled pull` or `nrw experiment answer`), the
+  record's revision, and each
   changed field's value before and after. A line `nrw tiled pull` writes
   also says who pushed the values it took from Tiled, and when. Each record
   `nrw tiled push` writes to Tiled gets a line too, with the identity the
@@ -634,10 +635,19 @@ last writer wins, each way. See [experiment-sources.md](experiment-sources.md),
 ## Unattended agents
 
 An assistant can read the experiment, with `nrw experiment status --json` and
-the page's API, and can preview `apply` and `settings`. It cannot assign,
-apply, adopt, release or change the settings. Which sample a run belongs to is a claim about the experiment, like
-promoting a fit, so the project's hook refuses those commands, and the agent
-is told to write its proposal in `ESCALATIONS.md`.
+the page's API, and can preview `apply`, `settings` and `answer`. It cannot
+assign, apply, adopt, release, change the settings or take an answer. Which
+sample a run belongs to is a claim about the experiment, like promoting a fit,
+so the project's hook refuses those commands, and the agent is told to write
+its proposal in `ESCALATIONS.md`.
+
+An assessment session proposes the whole organization at once. It writes an
+answer file, and `nrw experiment answer FILE --write`, run by you or by the
+program that runs the sessions, writes it into the catalog and applies it, logged
+as `nrw experiment answer`. Your edits win over it: a field you set on this page
+is not written over unless you empty it, and a run you changed is left as it
+is. It also writes `ASSESSMENT.md`, what the assessment made of the experiment.
+See [agent.md](agent.md#the-whole-experiment-assessment-then-fits).
 
 ## Not yet
 

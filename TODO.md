@@ -140,3 +140,21 @@ note that quotes the command is refused too.
 1. [ ] Match the command words that will execute (shell-split the line; skip
    heredoc bodies and quoted arguments to other programs), not substrings.
 2. [ ] Test: a `nrw note -m` whose message names the guarded command is allowed.
+
+## The experiment's assessment: what is left
+
+`nrw experiment brief`, `answer` and `tasks` (2026-12-14) took over nr-watcher's
+assessment; these were left out of that change.
+
+1. [ ] A person's catalog edit on the Experiment page does not make an
+   assessment due (`agent/tasks.due`): only new data, a session's work and
+   `context/` do. A task they write for a planned sample is used at once,
+   from `sample.md`; anything else waits for the next assessment.
+2. [ ] `nrw experiment tasks` never passes `--finished` to the assessment
+   brief: nrw cannot tell that an experiment has ended, so an assessment of a
+   past experiment is told it is still being measured.
+3. [ ] `nrw experiment answer --write` rewrites a sample's record, and so its
+   `sample.md`, even while a session is fitting that sample. nr-watcher held
+   such a sample's record until the session ended; a program that runs one
+   session at a time never takes an answer during a fit, but a person taking
+   one by hand can.

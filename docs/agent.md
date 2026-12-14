@@ -125,8 +125,9 @@ Session Sample4 finished (exit 0); transcript .nrw/agent/20260810-231402Z-Sample
 ```
 
 This is one session over one sample, and it exits. Deciding when to start
-one, and over which sample, is left to whoever runs it: a person, or another
-program that starts one when a measurement is ready.
+one, and over which sample, is left to whoever runs it: a person, or a program
+that asks `nrw experiment tasks` what to run next (see
+[the whole experiment](#the-whole-experiment-assessment-then-fits)).
 
 The brief holds the prompt, the task, the files and folders the session may not
 read, the variables it may not have, the guard its project must hold, and where
@@ -143,6 +144,96 @@ its report goes. The prompt and the full transcript are kept under
 `--model NAME`, `--timeout SECONDS` (required for OpenCode, which has no turn
 cap), `--harness claude|opencode`, and `--dry-run`. Its README lists how each
 exit status ends a session.
+
+---
+
+## The whole experiment: assessment, then fits
+
+A session fits one sample, with a task a person or a planner wrote. The planner
+is a session too: an **assessment** reads the whole experiment and says which
+measurement belongs to which sample, what each sample is, what the next session
+on each does, and in which order the samples are fitted. That is judgement, like
+a fit, so a harness makes it. nr-workbench says when one is due, holds its
+answer to the catalog's rules, and writes it in.
+
+### An assessment session
+
+```bash
+nrw experiment brief --json > brief.json
+agent-launcher run --brief brief.json
+```
+
+The prompt carries what a sandboxed session cannot get for itself: every steady
+measurement the data source, the catalog or a sample knows (and why any is not
+complete), the measurements each sample's fits used, and the catalog fields
+people set. It is told where to find the rest — `context/`, the samples' notes,
+fits and reports, `ESCALATIONS.md` — and reads them. It writes one file,
+`.nrw/assessment/answer-<time>.json`, to the JSON schema in its prompt, and
+changes nothing else. A later assessment revises the last one
+(`.nrw/assessment/current.json`) and returns only the samples it changes.
+
+`--finished` tells it all of the experiment's data is in; without it, it is
+told the experiment is still being measured. There is no brief while the data
+source cannot be listed: without the measurements to place, an answer would
+remove samples for want of their runs.
+
+### Taking its answer
+
+```bash
+nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json          # what it would change
+nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # take it
+```
+
+- The answer is held to the rules for what goes into `sample.md` — sample ids,
+  one-line fields, no headings or second run table. Text is repaired where the
+  repair is mechanical and dropped otherwise, and each repair is listed under
+  *Checks*. A sequence id that is not a measurement is dropped; one placed in
+  two samples stays in the first.
+- A measurement fitted in a sample stays there unless the answer moves it and
+  says why. One a person placed stays where they put it. One the answer leaves
+  out stays where it was.
+- **People's edits win.** A sample's field whose last change in
+  `experiment/changes.jsonl` was not an assessment's is a person's, and is
+  written only while it is empty. A run record a person changed is left as it
+  is. Only a sample an assessment made is removed when no measurement is left
+  in it: its folder goes too when it holds only the untouched scaffold, and is
+  otherwise kept and released to you.
+- With `--write` the catalog is written, logged as `nrw experiment answer`, and
+  applied as `nrw experiment apply --write` does. The assessment is written to
+  `ASSESSMENT.md` at the project root for you to read, and kept in
+  `.nrw/assessment/current.json` for the next one.
+- An answer that places none of the measurements is refused, and nothing is
+  written.
+
+A session may run `nrw experiment answer FILE` without `--write` to check its
+answer. The guard refuses `--write` to it, as it refuses `nrw experiment apply
+--write`.
+
+### What to run next
+
+```bash
+nrw experiment tasks --json
+```
+
+lists what to do next, and changes nothing:
+
+- **An assessment, when one is due**, and nothing else. One is due when there
+  is none yet, or when, since its session was briefed, there are new
+  measurements or new data for one, a fit, a written report, a change to
+  `ESCALATIONS.md`, or a file added, changed or removed in `context/`.
+- **Otherwise a fitting session for each sample in the fitting plan**, in its
+  order. Its task is the one in its `sample.md` — the assessment's, unless a
+  person wrote it — or, when `sample.md` declares none, the assessment's,
+  given with `--task-file`. A sample with no data copied into it yet waits,
+  and is listed under `waiting` with why.
+
+Each task gives `brief`, the command line that prints its session's brief, and
+an assessment also `take`, the one that takes its answer, where `{result}`
+stands for the answer file. They are run in the project, `root`. Which sessions
+ran, whether to retry one that failed, and waiting out a usage limit are left to
+the program that runs them. The loop is: assess, fit the first sample in the
+plan, assess again with what that fit found, and so on until the plan has
+nothing more to fit.
 
 ---
 
@@ -739,10 +830,12 @@ property here is a formality.
 The order to read in:
 
 1. `ESCALATIONS.md` — what it could not decide.
-2. `nrw ls --sample <id>` — every fit, newest first, with what changed between
+2. `ASSESSMENT.md` — what the last assessment made of the experiment, and what
+   it plans to fit next.
+3. `nrw ls --sample <id>` — every fit, newest first, with what changed between
    each and the one before.
-3. `samples/<id>/reports/` — what it concluded.
-4. `nrw whence`, `nrw diff`, `nrw assess` — anything you want to check.
+4. `samples/<id>/reports/` — what it concluded.
+5. `nrw whence`, `nrw diff`, `nrw assess` — anything you want to check.
 
 Then promote by hand, with a reason — here, or with **Finalize** on the fit's
 page in `nrw serve`:
