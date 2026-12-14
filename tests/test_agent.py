@@ -87,6 +87,7 @@ from nr_workbench.agent import guard, session
         ("A=1 nrw experiment assign 218386 --sample S6", "experiment"),
         ("cd x && nrw experiment apply --write", "experiment"),
         ("bash -c 'nrw experiment apply --write'", "experiment"),
+        ("nrw experiment answer .nrw/assessment/answer-1.json --write", "experiment"),
         ("python -m nr_workbench.cli experiment assign 1 --sample S", "experiment"),
         ("nrw experiment assign 1 --note $'it\\'s' --sample S", "experiment"),
         ("nrw aure run samples/S1/aure/x/setup.yaml $'it\\'s'", "aure-run"),
@@ -128,6 +129,7 @@ def test_the_refused_commands_are_refused(command: str, rule: str) -> None:
         "nrw experiment apply",
         "nrw experiment apply S6",
         "nrw experiment adopt S6",
+        "nrw experiment answer .nrw/assessment/answer-1.json",
         # Looking at the settings, and previewing a change, changes nothing.
         "nrw experiment settings",
         "nrw experiment settings --check --json",

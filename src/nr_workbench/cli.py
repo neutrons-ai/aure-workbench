@@ -1579,6 +1579,29 @@ def experiment_brief_command(**kwargs: object) -> None:
     run_brief(**kwargs)  # type: ignore[arg-type]
 
 
+@experiment_group.command("answer")
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option(
+    "--write",
+    is_flag=True,
+    help="Take it: write the catalog, apply it, and keep the assessment "
+    "[default: show what it would change].",
+)
+def experiment_answer_command(**kwargs: object) -> None:
+    """Take the answer an assessment session wrote.
+
+    The answer is held to nrw's rules and merged with the assessment as last
+    taken (.nrw/assessment/current.json). With --write it is written into the
+    catalog -- people's edits win -- the catalog is applied, and the merged
+    assessment is written to ASSESSMENT.md and kept as current.json, which
+    the next assessment revises.
+    """
+    from nr_workbench.commands.experiment_cmd import run_answer
+
+    run_answer(**kwargs)  # type: ignore[arg-type]
+
+
 @experiment_group.command("settings")
 @click.option("--ipts", default=None, help="The experiment's IPTS, e.g. IPTS-34347.")
 @click.option("--label", default=None, help="The beamtime label.")

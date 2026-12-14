@@ -43,6 +43,7 @@ HOW_ASSIGN = "nrw experiment assign"
 HOW_ADOPT = "sample.md adopted"
 HOW_PULL = "nrw tiled pull"
 HOW_PUSH = "nrw tiled push"
+HOW_ASSESSMENT = "nrw experiment answer"
 
 #: The experiment's own context, as a record.
 EXPERIMENT_RECORD = "experiment"

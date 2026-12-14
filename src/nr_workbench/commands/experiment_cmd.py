@@ -80,6 +80,89 @@ def run_brief(
 
 
 # ---------------------------------------------------------------------------
+# answer
+# ---------------------------------------------------------------------------
+
+
+def run_answer(*, file: str, root: str | None = None, write: bool = False) -> None:
+    """Show, and with --write take, an assessment session's answer."""
+    from nr_workbench.agent.answer import AnswerError, take
+
+    project = _root(root)
+    try:
+        taken = take(project, Path(file), write=write)
+    except AnswerError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _echo_taken(taken)
+    if not write:
+        click.echo("\n  Nothing was written. Run again with --write to take it.")
+        return
+    if taken.apply_error:
+        click.secho(f"\n  ! apply could not run: {taken.apply_error}", fg="red")
+    elif taken.apply_plan is not None:
+        click.echo("\nApply:")
+        _echo_plan(taken.apply_plan)
+        click.echo(f"\n  done: {len(taken.apply_report.done)} file action(s)")
+        for failed in taken.apply_report.failed:
+            click.secho(f"  ! {failed.name}: {failed.detail}", fg="red")
+    for sid, held in taken.kept.items():
+        click.echo(f"  samples/{sid}/ is kept, released to you: it holds {held}")
+    click.echo(
+        "\n  The assessment is in ASSESSMENT.md, and kept for the next one in\n"
+        "  .nrw/assessment/current.json."
+    )
+    if taken.failed:
+        raise SystemExit(1)
+
+
+def _echo_taken(taken: Any) -> None:
+    sync, result = taken.sync, taken.assessment
+    click.echo(f"Answer {result.answer}\n")
+    click.echo("Samples:")
+    for sample in result.samples:
+        sid = sample.sample_id
+        seqs = ", ".join(str(m.sequence_id) for m in sample.measurements) or "none"
+        if sid in sync.new_samples:
+            line = f"  + {sid}: new ({seqs})"
+        elif sid in sync.written:
+            fields = ", ".join(n.replace("_", " ") for n in sync.written[sid])
+            line = f"  ~ {sid}: {fields} ({seqs})"
+        else:
+            line = f"    {sid}: unchanged ({seqs})"
+        if sid in sync.people_samples:
+            theirs = ", ".join(n.replace("_", " ") for n in sync.people_samples[sid])
+            line += f"; kept as people wrote: {theirs}"
+        click.echo(line)
+    for sid in sync.removed:
+        click.echo(f"  - {sid}: no measurement left; removed")
+    for sid in sync.removing:
+        click.echo(
+            f"  - {sid}: no measurement left; removed once apply moves its copies"
+        )
+    if sync.assigned or sync.waiting or sync.people_runs:
+        click.echo("\nMeasurements:")
+    for seq, sid in sorted(sync.assigned.items()):
+        click.echo(f"  {seq} -> {sid or 'no sample'}")
+    for seq in sync.waiting:
+        click.echo(
+            f"  {seq}: assigned once its files may be copied "
+            "(`nrw experiment status` says why not yet)"
+        )
+    for seq in sync.people_runs:
+        click.echo(f"  {seq}: left as a person set it")
+    if result.plan:
+        click.echo("\nFitting plan:")
+        for n, step in enumerate(result.plan, 1):
+            click.echo(f"  {n}. {step['sample_id']}: {step['why']}")
+    if result.problems:
+        click.echo("\nChecks:")
+        for problem in result.problems:
+            click.echo(f"  - {problem}")
+    for problem in taken.refused:
+        click.secho(f"  ! {problem}", fg="red")
+
+
+# ---------------------------------------------------------------------------
 # status
 # ---------------------------------------------------------------------------
 

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from nr_workbench.agent.brief import frame
+from nr_workbench.experiment.changelog import HOW_ASSESSMENT
 
 #: Where answers are written, relative to the project.
 ASSESSMENT_DIR = Path(".nrw") / "assessment"
@@ -42,9 +43,10 @@ SESSION_NAME = "experiment.assessment"
 #: experiment, and far fewer than a fitting session's.
 DEFAULT_TURNS = 60
 
-#: How earlier assessments recorded their catalog changes. A change made any
-#: other way is a person's decision.
-ASSESSMENT_HOWS = frozenset({"nr-watcher assessment"})
+#: How assessments record their catalog changes: as ``nrw experiment answer``
+#: takes them, and as nr-watcher wrote them before it. A change made any other
+#: way is a person's decision.
+ASSESSMENT_HOWS = frozenset({HOW_ASSESSMENT, "nr-watcher assessment"})
 
 #: The answer, as a JSON schema.
 SCHEMA: dict[str, Any] = {
@@ -458,27 +460,47 @@ def decisions(directory: Path) -> dict[str, dict[str, Any]]:
     Returns:
         Record name (``samples/<id>``, ``runs/<run>-<kind>``) to field to value.
     """
+    return authorship(directory)[0]
+
+
+def authorship(directory: Path) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """Who wrote the catalog, as ``experiment/changes.jsonl`` tells it.
+
+    Args:
+        directory: The catalog's directory, ``experiment/``.
+
+    Returns:
+        ``(decided, made)``: what :func:`decisions` returns, and the records
+        an assessment made, as last made.
+    """
     from nr_workbench.experiment import changelog
 
     lines, _ = changelog.read(directory)
     last: dict[tuple[str, str], tuple[str, Any]] = {}
-    gone: set[str] = set()
+    made: set[str] = set()
     for line in lines:
         record = line["record"]
+        how = str(line.get("how", ""))
         rev = line.get("rev") or {}
         if rev.get("now") == 0:
-            gone.add(record)
+            # Deleted: what was set in it went with it.
+            last = {key: value for key, value in last.items() if key[0] != record}
+            made.discard(record)
             continue
-        gone.discard(record)
+        if rev.get("was") == 0:
+            if how in ASSESSMENT_HOWS:
+                made.add(record)
+            else:
+                made.discard(record)
         for name, change in (line.get("fields") or {}).items():
             now = change.get("now") if isinstance(change, dict) else None
-            last[(record, name)] = (str(line.get("how", "")), now)
-    out: dict[str, dict[str, Any]] = {}
+            last[(record, name)] = (how, now)
+    decided: dict[str, dict[str, Any]] = {}
     for (record, name), (how, now) in sorted(last.items()):
-        if how in ASSESSMENT_HOWS or record in gone:
+        if how in ASSESSMENT_HOWS:
             continue
-        out.setdefault(record, {})[name] = now
-    return out
+        decided.setdefault(record, {})[name] = now
+    return decided, made
 
 
 def _context_files(root: Path) -> list[str]:
