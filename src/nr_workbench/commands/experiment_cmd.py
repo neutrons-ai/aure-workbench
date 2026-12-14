@@ -163,6 +163,32 @@ def _echo_taken(taken: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
+# tasks
+# ---------------------------------------------------------------------------
+
+
+def run_tasks(*, root: str | None = None, as_json: bool = False) -> None:
+    """Print what to do next in the experiment."""
+    import shlex
+
+    from nr_workbench.agent.tasks import tasks
+
+    listed = tasks(_root(root))
+    if as_json:
+        click.echo(json.dumps(listed, indent=2))
+        return
+    if not listed["tasks"]:
+        click.echo("Nothing to do now.")
+    for n, task in enumerate(listed["tasks"], 1):
+        click.echo(f"{n}. {task['kind']} {task['name']}: {task['why']}")
+        click.echo(f"   brief: {shlex.join(task['brief'])}")
+        if "take" in task:
+            click.echo(f"   take:  {shlex.join(task['take'])}")
+    for item in listed["waiting"]:
+        click.echo(f"   waits: {item['name']}: {item['why']}")
+
+
+# ---------------------------------------------------------------------------
 # status
 # ---------------------------------------------------------------------------
 

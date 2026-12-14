@@ -346,11 +346,15 @@ what has been learned so far, and what the next steps add.
 """
 
 
-def measurements(workspace: Any) -> tuple[list[dict[str, Any]], bool]:
+def measurements(
+    workspace: Any, snapshot: Any = None
+) -> tuple[list[dict[str, Any]], bool]:
     """The steady measurements the data source, the catalog or a sample knows.
 
     Args:
         workspace: The project's :class:`~nr_workbench.experiment.workspace.Workspace`.
+        snapshot: What ``workspace.observe()`` returned, if it was called
+            already; else it is called.
 
     Returns:
         ``(rows, reachable)``: one row per measurement, as ``nrw experiment
@@ -360,7 +364,7 @@ def measurements(workspace: Any) -> tuple[list[dict[str, Any]], bool]:
     from nr_workbench.experiment.model import STEADY
     from nr_workbench.experiment.views import run_rows
 
-    snapshot = workspace.observe()
+    snapshot = snapshot if snapshot is not None else workspace.observe()
     catalog = workspace.store.load()
     rows = run_rows(
         snapshot.runs, catalog, held_runs(workspace.root, headers=HeaderCache())
@@ -503,15 +507,23 @@ def authorship(directory: Path) -> tuple[dict[str, dict[str, Any]], set[str]]:
     return decided, made
 
 
-def _context_files(root: Path) -> list[str]:
+def context_paths(root: Path) -> list[Path]:
+    """The documents in ``context/``, hidden files aside, in name order."""
     folder = Path(root) / "context"
     if not folder.is_dir():
         return []
     return sorted(
-        f"context/{path.relative_to(folder).as_posix()} ({path.stat().st_size} bytes)"
+        path
         for path in folder.rglob("*")
         if path.is_file() and not path.name.startswith(".")
     )
+
+
+def _context_files(root: Path) -> list[str]:
+    return [
+        f"{path.relative_to(root).as_posix()} ({path.stat().st_size} bytes)"
+        for path in context_paths(root)
+    ]
 
 
 def compose(workspace: Any, *, answer: str, finished: bool = False) -> str:

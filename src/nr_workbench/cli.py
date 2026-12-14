@@ -1602,6 +1602,26 @@ def experiment_answer_command(**kwargs: object) -> None:
     run_answer(**kwargs)  # type: ignore[arg-type]
 
 
+@experiment_group.command("tasks")
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option(
+    "--json", "as_json", is_flag=True, help="Print the tasks as JSON, for a program."
+)
+def experiment_tasks_command(**kwargs: object) -> None:
+    """What to do next in the experiment, in order.
+
+    An assessment when one is due -- no assessment yet, or new data, a
+    session's work or a change in context/ since the last one was asked for --
+    else a fitting session for each sample in the fitting plan. Each task gives
+    the command that prints its session's brief, and for an assessment the one
+    that takes its answer. Samples that cannot be fitted yet are listed with
+    why. Changes nothing.
+    """
+    from nr_workbench.commands.experiment_cmd import run_tasks
+
+    run_tasks(**kwargs)  # type: ignore[arg-type]
+
+
 @experiment_group.command("settings")
 @click.option("--ipts", default=None, help="The experiment's IPTS, e.g. IPTS-34347.")
 @click.option("--label", default=None, help="The beamtime label.")

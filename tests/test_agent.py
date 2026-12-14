@@ -130,6 +130,7 @@ def test_the_refused_commands_are_refused(command: str, rule: str) -> None:
         "nrw experiment apply S6",
         "nrw experiment adopt S6",
         "nrw experiment answer .nrw/assessment/answer-1.json",
+        "nrw experiment tasks --json",
         # Looking at the settings, and previewing a change, changes nothing.
         "nrw experiment settings",
         "nrw experiment settings --check --json",

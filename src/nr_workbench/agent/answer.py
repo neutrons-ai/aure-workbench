@@ -29,7 +29,9 @@ file. ``nrw experiment answer <file>`` shows what taking it would change; with
 4. **The catalog is applied**, as ``nrw experiment apply --write`` does.
 5. **The merged assessment is written to** ``.nrw/assessment/current.json``,
    what the next assessment revises, and for people to read to
-   ``ASSESSMENT.md`` at the project's root.
+   ``ASSESSMENT.md`` at the project's root. Each sample's task is also written
+   to ``.nrw/assessment/tasks/<sample>.md``, for a session whose ``sample.md``
+   declares none (``nrw experiment tasks``).
 
 An answer that places none of the measurements is refused: the session did not
 see them. Ported from nr-watcher's ``assess.py`` and ``catalog.py`` at
@@ -54,6 +56,7 @@ from nr_workbench.agent.assessment import (
     ASSESSMENT_DIR,
     CURRENT_FILE,
     authorship,
+    context_paths,
     fitted,
     measurements,
 )
@@ -118,8 +121,15 @@ class Assessment:
     released: dict[str, list[str]] = field(default_factory=dict)
     #: The answer file taken, relative to the project when it is in it.
     answer: str = ""
+    #: When the session that wrote it was briefed, ISO-8601 UTC: what had
+    #: happened by then is what it was made with.
+    asked_at: str = ""
     #: When it was taken, ISO-8601 UTC.
     taken_at: str = ""
+    #: The measurements known when it was taken, by sequence id.
+    measurements: list[int] = field(default_factory=list)
+    #: The files in ``context/`` when it was taken, relative to the project.
+    context: list[str] = field(default_factory=list)
 
     def assignment(self) -> dict[int, tuple[str, Measurement]]:
         out: dict[int, tuple[str, Measurement]] = {}
@@ -1268,7 +1278,7 @@ def take(root: Path, answer_file: Path, *, write: bool = False) -> Taken:
     from nr_workbench.experiment.store import CatalogError
     from nr_workbench.experiment.workspace import Workspace
     from nr_workbench.project.scaffold import LockProblemError
-    from nr_workbench.provenance.record import utc_now
+    from nr_workbench.provenance.record import format_timestamp, utc_now
 
     workspace = Workspace(Path(root))
     answer = _read_answer(answer_file)
@@ -1326,6 +1336,7 @@ def take(root: Path, answer_file: Path, *, write: bool = False) -> Taken:
         )
     except ValueError:
         result.answer = str(Path(answer_file).resolve())
+    result.measurements = sorted(known)
 
     if not write:
         return Taken(
@@ -1349,8 +1360,14 @@ def take(root: Path, answer_file: Path, *, write: bool = False) -> Taken:
         taken.kept.update(
             _settle_removed(workspace.root, after.removed, workspace.store.load())
         )
-    result.taken_at = f"{utc_now():%Y-%m-%dT%H:%M:%SZ}"
+    result.taken_at = format_timestamp(utc_now())
+    result.asked_at = asked_at(Path(answer_file)) or result.taken_at
+    result.context = [
+        path.relative_to(workspace.root).as_posix()
+        for path in context_paths(workspace.root)
+    ]
     _keep(workspace.root, result)
+    _keep_tasks(workspace.root, result)
     _write_text(
         workspace.root / ASSESSMENT_MD,
         render_markdown(result, ipts=workspace.config.ipts or "", rows=rows),
@@ -1368,6 +1385,42 @@ def _write_text(path: Path, text: str) -> None:
 def _keep(root: Path, assessment: Assessment) -> None:
     text = json.dumps(assessment.to_dict(), indent=1, ensure_ascii=False) + "\n"
     _write_text(current_path(root), text)
+
+
+#: Each sample's task in the assessment as last taken, as a file a session's
+#: brief can be given (``nrw agent brief --task-file``), in ``ASSESSMENT_DIR``.
+TASKS_DIR = "tasks"
+
+
+def task_path(root: Path, sample_id: str) -> Path:
+    """The file holding *sample_id*'s task in the assessment as last taken."""
+    return Path(root) / ASSESSMENT_DIR / TASKS_DIR / f"{sample_id}.md"
+
+
+def _keep_tasks(root: Path, assessment: Assessment) -> None:
+    folder = Path(root) / ASSESSMENT_DIR / TASKS_DIR
+    tasks = {
+        s.sample_id: s.fits_to_perform for s in assessment.samples if s.fits_to_perform
+    }
+    if folder.is_dir():
+        for path in folder.glob("*.md"):
+            if path.stem not in tasks:
+                path.unlink()
+    for sample_id, task in tasks.items():
+        _write_text(task_path(root, sample_id), task + "\n")
+
+
+#: The time stamp ``nrw experiment brief`` puts in an answer's file name.
+_ASKED_RE = re.compile(r"answer-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})Z\.json")
+
+
+def asked_at(answer_file: Path) -> str:
+    """When the session that wrote *answer_file* was briefed, from its name; or ``""``."""
+    match = _ASKED_RE.fullmatch(Path(answer_file).name)
+    if match is None:
+        return ""
+    y, mo, d, h, mi, sec = match.groups()
+    return f"{y}-{mo}-{d}T{h}:{mi}:{sec}Z"
 
 
 # ---------------------------------------------------------------------------
