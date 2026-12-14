@@ -238,7 +238,20 @@ stands for the answer file. They are run in the project, `root`. The
 assessment's brief carries the same `take`, and `agent-launcher run` runs it
 itself. Which sessions
 ran, whether to retry one that failed, and waiting out a usage limit are left to
-the program that runs them. The loop is: assess, fit the first sample in the
+the program that runs them. `agent-launcher process <project>` is one: with
+
+```toml
+# ~/.agent-launcher.toml
+[tools.nrw]
+tasks = ["nrw", "experiment", "tasks", "--json"]
+
+[tools.nrw.sessions]
+fit = 10
+assessment = 0
+```
+
+it runs the tasks one session at a time, asking again after each, until none
+is left (agent-launcher's `docs/tasks.md`). The loop is: assess, fit the first sample in the
 plan, assess again with what that fit found, and so on until the plan has
 nothing more to fit.
 
