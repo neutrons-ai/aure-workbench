@@ -1,7 +1,7 @@
 """Apply: project the catalog into ``samples/<id>/``, where the workflow reads it.
 
 Nothing downstream knows the catalog exists. ``nrw model new``, ``nrw data
-reconcile``, ``nrw agent run`` and the rest read ``samples/<id>/data/`` and
+reconcile``, ``nrw agent brief`` and the rest read ``samples/<id>/data/`` and
 ``sample.md`` exactly as before; apply is the one step that writes them from
 what the experimenter decided. It is explicit -- planned, shown, then done --
 because it writes into a directory people and agents are working in.

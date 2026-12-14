@@ -325,7 +325,7 @@ and run this installer again.
 
   Windows support is newer than the rest of this project and is not covered
   by CI. `nrw init`, the model and fit commands and `nrw serve` are expected
-  to work; `nrw agent run` and linked data imports are POSIX-only today.
+  to work; unattended sessions and linked data imports are POSIX-only today.
   See https://github.com/neutrons-ai/aure-workbench/blob/main/docs/install.md
 '@
 }

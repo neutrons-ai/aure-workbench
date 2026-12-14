@@ -34,9 +34,9 @@ To use Claude through the Claude Code CLI, which needs no key, choose it under
 ## What is sent, and to which model
 
 Four commands ask the endpoint for an answer — `nrw model new --from-notes`,
-`nrw assess`, `nrw isaac export` and `nrw aure run` — and `nrw agent run`
-drives a harness instead; while a harness is driving, those four stand down.
+`nrw assess`, `nrw isaac export` and `nrw aure run` — and an unattended
+session, described by `nrw agent brief`, drives a harness instead; while a harness is driving, those four stand down.
 [llm-calls.svg](llm-calls.svg) maps them, and one diagram per command shows how
 its prompt is assembled: [model new](model-new-llm.svg),
 [assess](assess-llm.svg), [isaac export](isaac-export-llm.svg),
-[aure run](aure-run-llm.svg) and [agent run](agent-run-llm.svg).
+[aure run](aure-run-llm.svg) and [agent brief](agent-run-llm.svg).

@@ -14,12 +14,23 @@ from pathlib import Path
 from typing import Any
 
 from nr_workbench.agent.guard import AGENT_ENV
-from nr_workbench.agent.session import (
-    CACHES,
-    DEFAULT_TURNS,
-    PROXY_VARS,
-    SESSION_DIR,
-    compose,
+from nr_workbench.agent.session import DEFAULT_TURNS, SESSION_DIR, compose
+
+#: Caches a session's fits write, relative to the project, by the variable
+#: that moves each. Their own places are beside bumps' installed source
+#: (numba's) and in ``~/.matplotlib``, where a sandboxed session cannot write.
+CACHES = {
+    "NUMBA_CACHE_DIR": Path(".nrw") / "cache" / "numba",
+    "MPLCONFIGDIR": Path(".nrw") / "cache" / "matplotlib",
+}
+
+#: How a site's proxy is named to any harness. Kept in a session's
+#: environment even when nrw's settings files name it.
+PROXY_VARS = frozenset(
+    {
+        *("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY"),
+        *("https_proxy", "http_proxy", "no_proxy", "all_proxy"),
+    }
 )
 
 #: The version of agent-launcher's brief contract this writes.

@@ -353,10 +353,6 @@ def describe() -> dict[str, str]:
 def redact(value: str) -> str:
     """Render a secret as a shape rather than a value.
 
-    Public because the harness-provider variables reported by ``nrw check-llm``
-    are a different set from :data:`KNOWN_VARS` but need the same treatment,
-    and two redaction functions is one too many.
-
     Args:
         value: The secret.
 

@@ -158,7 +158,7 @@
 <rect x="1099" y="662" width="279" height="136" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5" filter="url(#shadow)"/>
 <text x="1111" y="684" font-size="11" fill="#334155"><tspan font-weight="700" fill="#0f172a">refl1d + bumps</tspan> do the fitting.</text>
 <text x="1111" y="714" font-size="11" fill="#334155"><tspan font-weight="700" fill="#0f172a">Unattended, during a beamtime:</tspan></text>
-<text x="1111" y="729" font-size="11" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">nrw agent run</tspan> hands a sample's</text>
+<text x="1111" y="729" font-size="11" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">agent-launcher</tspan> hands a sample's</text>
 <text x="1111" y="744" font-size="11" fill="#334155">data to Claude Code or OpenCode,</text>
 <text x="1111" y="759" font-size="11" fill="#334155">held by limits it cannot talk past. It</text>
 <text x="1111" y="774" font-size="11" fill="#334155">fits only what your notes ask for.</text>

@@ -7,7 +7,7 @@ project: the data into `samples/<id>/data/`, and the context into
 `samples/<id>/sample.md`, where the rest of the workflow already reads it.
 
 Nothing downstream changes. `nrw model new`, `nrw data reconcile`,
-`nrw agent run` and the rest see a sample the page organized exactly as they
+`nrw agent brief` and the rest see a sample the page organized exactly as they
 see one you set up by hand.
 
 ## Start it
@@ -125,7 +125,7 @@ Each job reads `.env` as it starts, so a choice applies from the next one, with
 no restart. The exception is a variable set in the environment `nrw serve` was
 started with: that wins over `.env`, and the section says so.
 
-**Check** makes one real call to the saved model, as `nrw check-llm --endpoint`
+**Check** makes one real call to the saved model, as `nrw check-llm`
 does, and says what answered and how long it took. It makes exactly one call,
 with AuRE's retries off, and it is billed like any other. It waits as long as
 AuRE waits for a call (`LLM_TIMEOUT`, 120 seconds by default) and a minute more,

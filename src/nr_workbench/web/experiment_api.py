@@ -287,7 +287,7 @@ def save_llm() -> Any:
 
 @experiment_api.post("/settings/llm/check")
 def check_llm() -> Any:
-    """Make one real call to it, as ``nrw check-llm --endpoint`` does."""
+    """Make one real call to it, as ``nrw check-llm`` does."""
     _body()
     return jsonify(llm_data().check_llm())
 

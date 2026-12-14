@@ -99,7 +99,7 @@ def test_the_session_has_none_of_nrws_secrets(root: Path) -> None:
     drop = set(env["drop"])
     assert {"SITE_TOKEN", *SECRET_VARS} <= drop
     # What the session is given, and a site's proxy, are never also dropped.
-    assert not drop & {*env["set"], *env["empty_dirs"], *session.PROXY_VARS}
+    assert not drop & {*env["set"], *env["empty_dirs"], *brief_module.PROXY_VARS}
     assert env["drop"] == sorted(env["drop"])
 
 
@@ -109,7 +109,7 @@ def test_the_session_is_told_a_harness_drives_it_and_caches_in_the_project(
     env = brief_module.brief(root, "S1")["env"]
 
     assert env["set"]["NRW_AGENT"] == "1"
-    for name, cache in session.CACHES.items():
+    for name, cache in brief_module.CACHES.items():
         assert env["set"][name] == str(root.resolve() / cache)
     assert env["empty_dirs"] == ["TILED_CACHE_DIR"]
 

@@ -100,7 +100,7 @@ def test_copilot_does_not_drive_sessions() -> None:
     """A harness may only be driven unattended once both halves exist.
 
     Copilot has neither a headless mode we drive nor a way to refuse a command
-    before it runs, so `nrw agent run` must never select it. Claude Code and
+    before it runs, so `nrw agent brief` must never offer it. Claude Code and
     OpenCode have both -- OpenCode's only after its plugin was measured
     blocking a call under `--auto`.
     """
@@ -108,13 +108,6 @@ def test_copilot_does_not_drive_sessions() -> None:
 
     assert "copilot" not in drivable
     assert drivable == ["claude", "opencode"]
-
-
-def test_every_drivable_harness_can_be_started_and_followed() -> None:
-    for harness in session_harnesses():
-        assert harness.binary, f"{harness.name} has no binary to run"
-        assert harness.build_argv is not None, f"{harness.name} cannot be started"
-        assert harness.read_event is not None, f"{harness.name} cannot be followed"
 
 
 def test_a_project_without_a_harness_table_gets_the_default_set(

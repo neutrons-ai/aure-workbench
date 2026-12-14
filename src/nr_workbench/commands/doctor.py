@@ -33,8 +33,8 @@ _PACKAGES = (
 _OK = "ok"
 _MISSING = "missing"
 
-#: How each status prints. Shared with `nrw check-llm`, which reports the same
-#: four states about a live call rather than about configuration.
+#: How each status prints. Shared with `nrw check-llm`, which reports a live
+#: call in the same terms rather than configuration.
 STATUS_MARKERS = {"ok": "✓", "missing": "·", "warn": "!", "error": "✗"}
 
 
@@ -130,7 +130,6 @@ def collect_checks() -> list[Check]:
     checks.extend(_llm_checks())
     checks.extend(_tiled_checks())
     checks.extend(_project_checks())
-    checks.extend(_agent_checks())
     checks.extend(_toolpath_checks())
     checks.extend(_sharing_checks())
     return checks
@@ -283,89 +282,6 @@ def _toolpath_checks() -> list[Check]:
             f"{toolpath.SHIM_RELPATH}, or `nrw doctor --fix-path`"
         )
     return [Check("nrw on PATH", "warn", detail)]
-
-
-def _project_harnesses(root: Path) -> tuple[str, ...]:
-    """The harnesses a project records, or the default set if it cannot say.
-
-    Args:
-        root: Project root.
-
-    Returns:
-        Harness names.
-    """
-    from nr_workbench.harness import DEFAULT_HARNESSES
-    from nr_workbench.project.config import ProjectConfigError, load_config
-
-    try:
-        return load_config(root).harnesses
-    except ProjectConfigError:
-        return DEFAULT_HARNESSES
-
-
-def _agent_checks() -> list[Check]:
-    """Report whether an unattended session could run here: a harness on PATH,
-    and a project scaffolded for one that can be driven."""
-    import os
-
-    from nr_workbench.agent.session import (
-        DEFAULT_HARNESS,
-        HARNESS_ENV,
-        resolve_harness,
-    )
-    from nr_workbench.harness import resolve
-    from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
-
-    launcher = resolve_harness()
-    override = (os.environ.get(HARNESS_ENV) or "").strip()
-    if launcher:
-        version = _harness_version(launcher[0])
-        where = " ".join(launcher)
-        detail = f"{version} at {where}" if version else where
-        if override:
-            detail += f"  [{HARNESS_ENV}]"
-        checks = [Check("harness", _OK, detail)]
-    else:
-        wanted = override or DEFAULT_HARNESS
-        checks = [
-            Check(
-                "harness",
-                _MISSING,
-                f"{wanted!r} not on PATH; `nrw agent run` needs a coding "
-                f"harness (set {HARNESS_ENV} to use your own)",
-            )
-        ]
-
-    try:
-        root = ProjectLayout.discover().root
-    except ProjectNotFoundError:
-        return checks
-
-    drivers = [h for h in resolve(_project_harnesses(root)) if h.drives_sessions]
-    if not drivers:
-        checks.append(
-            Check(
-                "agent run",
-                "warn",
-                "this project is not scaffolded for a harness that can be run "
-                "unattended, so `nrw agent run` will refuse to start here. "
-                "`nrw init --harness claude` sets one up.",
-            )
-        )
-    return checks
-
-
-def _harness_version(binary: str) -> str | None:
-    """The installed harness version, or None if it will not say."""
-    import subprocess
-
-    try:
-        result = subprocess.run(  # noqa: S603 - argv from shutil.which
-            [binary, "--version"], capture_output=True, text=True, timeout=10
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return result.stdout.strip().split()[0] if result.stdout.strip() else None
 
 
 def _llm_checks() -> list[Check]:

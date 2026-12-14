@@ -205,7 +205,7 @@ class LlmSettingsData:
     def check_llm(self) -> dict[str, Any]:
         """Make one real call to the language model the page's jobs would use.
 
-        ``nrw check-llm --endpoint``, run in the project as a job's step is, so
+        ``nrw check-llm``, run in the project as a job's step is, so
         it reads the files as a job does. Exactly one call: AuRE's retries are
         off for it. Behind the write gate, because the call is billed.
 
@@ -228,7 +228,6 @@ class LlmSettingsData:
             completed = jobs.run_nrw(
                 self.root,
                 "check-llm",
-                "--endpoint",
                 "--json",
                 timeout=deadline,
                 env={"LLM_MAX_RETRIES": "0"},

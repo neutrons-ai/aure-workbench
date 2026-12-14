@@ -1,7 +1,7 @@
 """Make ``nrw`` reachable from a session the project did not start.
 
-An unattended session inherits its environment from ``nrw agent run``, so it
-always finds ``nrw``. An *interactive* session does not: the scientist opens a
+An unattended session inherits an environment set up to run it, so it finds
+``nrw``. An *interactive* session does not: the scientist opens a
 coding harness from an editor, the harness spawns a shell that never sourced
 the virtualenv, and ``nrw`` is not there.
 
