@@ -58,6 +58,28 @@ def _echo_problems(problems: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
+# brief
+# ---------------------------------------------------------------------------
+
+
+def run_brief(
+    *, root: str | None = None, as_json: bool = False, finished: bool = False
+) -> None:
+    """Print the brief of a session that assesses the experiment, or its prompt."""
+    from nr_workbench.agent.assessment import brief
+    from nr_workbench.agent.session import SessionError
+
+    try:
+        described = brief(_root(root), finished=finished)
+    except SessionError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if as_json:
+        click.echo(json.dumps(described, indent=2))
+    else:
+        click.echo(described["prompt"], nl=False)
+
+
+# ---------------------------------------------------------------------------
 # status
 # ---------------------------------------------------------------------------
 

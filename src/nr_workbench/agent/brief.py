@@ -118,23 +118,59 @@ def brief(
     Raises:
         SessionError: As :func:`nr_workbench.agent.session.compose` does.
     """
+    root = Path(root)
+    session = compose(root, sample, again=again, task=task)
+    return frame(
+        root,
+        name=sample,
+        task=session.task,
+        prompt=session.prompt,
+        turns=DEFAULT_TURNS,
+        result={
+            "written": [f"samples/{sample}/reports/*.md"],
+            "what": f"report in samples/{sample}/reports/",
+        },
+    )
+
+
+def frame(
+    root: Path,
+    *,
+    name: str,
+    task: str,
+    prompt: str,
+    turns: int,
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    """A brief around *prompt*: what every session in *root* is held to.
+
+    Args:
+        root: The project.
+        name: What the session is called; one of a name runs at a time.
+        task: What it is for, in a line or a paragraph.
+        prompt: All it is told.
+        turns: Its cap on turns, which a launch may change.
+        result: The brief's result check: the files it must write.
+
+    Returns:
+        The brief, as JSON-ready data.
+    """
     from nr_workbench import __version__
     from nr_workbench.harness import session_harnesses
 
     root = Path(root)
-    session = compose(root, sample, again=again, task=task)
     files, folders = unreadable(root)
     to_set, to_drop = session_variables(root)
     return {
         "brief": CONTRACT,
         "tool": f"nrw {__version__}",
-        "name": sample,
-        "task": session.task,
-        "prompt": session.prompt,
+        "name": name,
+        "task": task,
+        "prompt": prompt,
         "root": str(root),
         "records": str(root / ".nrw" / SESSION_DIR),
         "harnesses": [harness.name for harness in session_harnesses()],
-        "turns": DEFAULT_TURNS,
+        "turns": turns,
         "timeout": None,
         "env": {"set": to_set, "drop": to_drop, "empty_dirs": [TILED_CACHE_ENV]},
         "unreadable": {
@@ -146,8 +182,5 @@ def brief(
             "opencode": {"plugins": list(OPENCODE_GUARDS)},
             "restore": "nrw init",
         },
-        "result": {
-            "written": [f"samples/{sample}/reports/*.md"],
-            "what": f"report in samples/{sample}/reports/",
-        },
+        "result": result,
     }

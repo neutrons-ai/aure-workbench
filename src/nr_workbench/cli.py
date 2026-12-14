@@ -1553,6 +1553,32 @@ def experiment_status_command(**kwargs: object) -> None:
     run_status(**kwargs)  # type: ignore[arg-type]
 
 
+@experiment_group.command("brief")
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print the whole brief as JSON [default: print the prompt alone].",
+)
+@click.option(
+    "--finished",
+    is_flag=True,
+    help="All of the experiment's data is in [default: it is still being measured].",
+)
+def experiment_brief_command(**kwargs: object) -> None:
+    """Describe a session that assesses the experiment, for a program that runs it.
+
+    The session places every measurement in a sample, describes each sample,
+    and plans the next fitting sessions. It writes one answer file under
+    .nrw/assessment/ and changes nothing else. With --json, the brief
+    agent-launcher runs it from; without it, the prompt alone.
+    """
+    from nr_workbench.commands.experiment_cmd import run_brief
+
+    run_brief(**kwargs)  # type: ignore[arg-type]
+
+
 @experiment_group.command("settings")
 @click.option("--ipts", default=None, help="The experiment's IPTS, e.g. IPTS-34347.")
 @click.option("--label", default=None, help="The beamtime label.")
