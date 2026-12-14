@@ -140,3 +140,46 @@ note that quotes the command is refused too.
 1. [ ] Match the command words that will execute (shell-split the line; skip
    heredoc bodies and quoted arguments to other programs), not substrings.
 2. [ ] Test: a `nrw note -m` whose message names the guarded command is allowed.
+
+## A quarantined run cannot be marked complete by hand
+
+Found 2026-12-14. A run whose files fail a check is "quarantined"
+(`experiment/status.py` `judge`, from `SourceRun.problems` in
+`experiment/sources/local.py`), stays under "needs a look" on the Experiment
+page, and is not copied. Nothing lets a person overrule that. A tNR run, for
+one, is not expected to have a full set of segments, and the person knows it is
+complete.
+
+1. [ ] A recorded decision per run ("complete by hand", with who, when and the
+   reason) that `judge` honours: state `complete`, reason saying it was a
+   person's call and what the check had found.
+2. [ ] Set and undo it from the Experiment page (an action on a quarantined
+   row) and from the command line.
+3. [ ] Decide what happens when the run's files change after the decision
+   (re-reduced, a segment added): keep it, or quarantine again.
+4. [ ] Tests: a decided run is copied and leaves "needs a look"; undoing it
+   puts it back.
+
+## Show when a run was measured
+
+Found 2026-12-14. An experiment can span several beamtimes, so two runs can
+carry the same sample name from different beamtimes. Telling them apart, to
+make samples with better names, needs when each was acquired. The header's
+start time is read (`SourceRun.start_time`) and `experiment/views.py` sends it,
+but the Experiment page does not show it, and no end time is read at all.
+
+1. [ ] Show a run's start time on the Experiment page, and its end time where a
+   header or the source records one.
+2. [ ] A way to see the rest of what is known about a run: title, IPTS,
+   segments and their angles, files.
+3. [ ] Sort or filter the runs by date.
+
+## The Experiment page's action bar pushes the table down
+
+Found 2026-12-14. Selecting a run shows the "N selected" bar (`#expt-bulk`,
+shown and hidden with `d-none` in `renderBulk()`, `web/static/experiment.js`),
+and the table moves down by its height. The next checkbox is no longer where it
+was, so selecting several runs means finding the row again each time.
+
+1. [ ] Keep the bar's space when nothing is selected (hide it with
+   `visibility`, or a fixed-height slot), so the table does not move.
