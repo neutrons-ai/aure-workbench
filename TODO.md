@@ -6,34 +6,6 @@ Lower priority. A parameter cannot be tied to a different path (`CuOx.rho` to
 `Cu.rho`). Per-state stacks cover a layer present in only some states; this is
 for the cases they do not.
 
-## Model-selection evidence: BIC vs AuRE's posterior evidence vs nested sampling
-
-`nrw assess` reports BIC only. AuRE's posterior evidence (Laplace + bridge
-sampling from the DREAM chains, `aure.tools.posterior_tools`, in the AuRE nrw
-installs) should be cheap to apply to an nrw fit, since nrw already keeps the
-chain (`fit/<model>-chain.mc.gz`) and the prior box. Before deciding whether nrw reports it, compare it against BIC and
-against dynesty on real fits:
-
-1. [x] Apply `posterior_tools` to recorded nrw DREAM fits: copper-oxide/sample1
-   `reports/evidence_table_230546.py`, 12 fits (2026-11-19).
-2. [x] Compare on copper-oxide/sample1 (2026-12-01; AuRE's estimates on the
-   draw each fit reported, burn-in trimmed and outlier chains set aside). Six
-   decisive pairs (oxide vs none, ln B 295-1133): bridge within 1.0 nat of
-   dynesty, Laplace within 3.4, chi2_total + k ln n BIC within 4.1; nrw's
-   n ln(chi2_red) + k ln n BIC understated ln B by 27-57%. Four marginal pairs
-   (Ti held vs free; workaround vs final), dynesty / bridge / Laplace / BIC in
-   ln Z units: +1.3 / +1.8 / +0.5 / -1.1, +3.3 / +3.2 / +2.2 / +0.2,
-   -0.5 / 0.0 / -2.1 / -3.7, +1.4 / +2.5 / +1.1 / -0.4. With AuRE's rule
-   (decide above max(1 nat, 2 sigma)) bridge reached dynesty's verdict on all
-   ten, Laplace on two of the four marginal ones, BIC on none. Bridge's quoted
-   error (0.03-0.07) understates its up-to-1.1-nat disagreement with dynesty.
-   7 of the 12 fits are AuRE-provisional (split-R-hat 1.22-1.37); 6 have a
-   Laplace-bridge gap above 1 nat.
-3. [x] Reported in `nrw assess` beside BIC (`evidence` line, `assessment.json`,
-   `evidence-not-gaussian` warning above a 1-nat Laplace-bridge gap), on the
-   fit page and the sample's Fits table. BIC is now chi2_total + k ln n,
-   AuRE's form.
-
 ## `nrw report-figure` loses outputs that did not change
 
 Found 2026-11-18 on copper-oxide/sample1. `run_report_figure`
