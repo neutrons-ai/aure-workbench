@@ -1,0 +1,397 @@
+{
+ "/": {
+  "metadata": {},
+  "specs": []
+ },
+ "/analysis": {
+  "metadata": {
+   "guide": {
+    "about": "Written by nr-workbench. Every link is a path on `server`, under `node`, the experiment's own node. Search keys are top-level fields. Each record, and context's `experiment`, says who wrote it: pushed_by (their login), pushed_at, and pushed_as (the identity they authenticated to this server as).",
+    "queries": {
+     "a run": "context/runs/<run>-steady, or context/runs: Key('run') == <run>",
+     "a sample's final fit": "analysis/<sample_id>: Contains('labels', 'final')",
+     "the fits of a sample": "the children of analysis/<sample_id>",
+     "the fits that used a run": "analysis/<sample_id>: Contains('runs', <run>); the sample is the run's sample_id",
+     "the reduced files of a run": "the run's links.data",
+     "the runs of a sample": "context/runs: Key('sample_id') == <sample_id>",
+     "the starred fits of a sample": "analysis/<sample_id>: Key('starred') == True"
+    },
+    "trees": {
+     "analysis/<sample_id>/<fit_id>": "one fit as analysed data (spec analysis-fit 3): sample_id, runs, labels, starred, chisq, parameters, problem (bumps' file of the fitted problem), data (each reduced file as the fit read it, with its sha256 and its `tiled` node); links.sample, links.runs",
+     "autoreduction/<file>": "one reduced file, as the facility's reduction wrote it; not written by nr-workbench",
+     "context/runs/<run>-<kind>": "one measurement (spec context-run 2): run, kind, sample_id, measurement, condition, include, note, title, start_time, ipts; links.sample, links.data (its reduced files)",
+     "context/samples/<sample_id>": "one sample (spec context-sample 2): title, description, mounting, measurement_conditions, fits_to_perform, ipts; links.fits"
+    }
+   },
+   "ipts": "IPTS-00001",
+   "node": "projects/isaac/IPTS-00001",
+   "server": "https://tiled.example.org",
+   "written_by": "nr-workbench"
+  },
+  "specs": [
+   [
+    "analysis-experiment",
+    "1"
+   ]
+  ]
+ },
+ "/analysis/S1": {
+  "metadata": {
+   "sample_id": "S1"
+  },
+  "specs": [
+   [
+    "analysis-sample",
+    "1"
+   ]
+  ]
+ },
+ "/analysis/S1/20260930-100000Z-aaaaaaaa": {
+  "metadata": {
+   "assessment": null,
+   "changes": [
+    {
+     "at": "*",
+     "copy": "here",
+     "files": {
+      "NOTES.md": {
+       "now": "365d0b84ae63c2afc293dedd2b00bdf0dc8d6ef70c9297d90f9e5682ab0d72ee",
+       "was": null
+      },
+      "env/versions.json": {
+       "now": "9dab782387921f5c7f45831ff2d93ab5c7ff0bc0b5b1d8a6f161af56a4341eb7",
+       "was": null
+      },
+      "inputs.json": {
+       "now": "c8f94c114c8d1a33c2689208d9c2479fee6e21d7c8f46a33bac3d9c7e62e9f7c",
+       "was": null
+      },
+      "manifest.json": {
+       "now": "052629ad17edc774e2bc60f4d0fd919a76a712360c6f4f194b742623287b7774",
+       "was": null
+      },
+      "model.py": {
+       "now": "4e870dc9f582e975f0886bb1bcfb7636b4ebef5ef9c7bf1a88a7324202c1a2e0",
+       "was": null
+      },
+      "spec.yaml": {
+       "now": "dff86a31a7c7e82e427a126e35b14b76485e72ff5681c40d862ed82fea96fe3c",
+       "was": null
+      }
+     },
+     "fit_id": "20260930-100000Z-aaaaaaaa",
+     "how": "first seen",
+     "id": "*",
+     "sample": "S1",
+     "who": "*"
+    }
+   ],
+   "chisq": 1.2,
+   "converged": null,
+   "curation": {
+    "deleted": null,
+    "discarded": null,
+    "labels": [],
+    "promotions": {},
+    "starred": true
+   },
+   "curves": [
+    {
+     "index": 1,
+     "profile": {
+      "bytes": 3654,
+      "name": "film-1-profile.dat",
+      "points": 334,
+      "sha256": "e34a1e15969fd385d8bae3a7ca5a71d52c36839b102e3218a157938f1f930d82",
+      "text": "#  z (A) rho irho\n0 2.07 0\n3 2.07 0\n6 2.07 0\n9 2.07 0\n12 2.07 0\n15 2.07 0\n18 2.07 0\n21 2.07 0\n24 2.07 0\n27 2.07 0\n30 2.07 0\n33 2.07 0\n36 2.07 0\n39 2.07 0\n42 2.07 0\n45 2.07 0\n48 2.07 0\n51 2.07 0\n54 2.07 0\n57 2.07 0\n60 2.07 0\n63 2.07 0\n66 2.07 0\n69 2.07 0\n72 2.07 0\n75 2.07 0\n78 2.07 0\n81 2.07 0\n84 2.07 0\n87 2.07 0\n90 2.07 0\n93 2.07 0\n96 2.07 0\n99 2.07 0\n102 2.07 0\n105 2.07 0\n108 2.07 0\n111 2.07 0\n114 2.07 0\n117 2.07 0\n120 2.07 0\n123 2.07 0\n126 2.07 0\n129 2.07 0\n132 2.07 0\n135 2.07 0\n138 2.07 0\n141 2.07 0\n144 2.07 0\n147 2.07 0\n150 2.07 0\n153 2.07 0\n156 2.07 0\n159 2.07 0\n162 2.07 0\n165 2.07 0\n168 2.07 0\n171 2.07 0\n174 2.07 0\n177 2.07 0\n180 2.07 0\n183 2.07 0\n186 2.07 0\n189 2.07 0\n192 2.07 0\n195 2.07 0\n198 2.07 0\n201 2.07 0\n204 2.07 0\n207 2.07 0\n210 2.07 0\n213 2.07 0\n216 2.07 0\n219 2.07 0\n222 2.07 0\n225 2.07 0\n228 2.07 0\n231 2.07 0\n234 2.07 0\n237 2.07 0\n240 2.07 0\n243 2.07 0\n246 2.07 0\n249 2.07 0\n252 2.07 0\n255 2.07 0\n258 2.07 0\n261 2.07 0\n264 2.07 0\n267 2.07 0\n270 2.07 0\n273 2.07 0\n276 2.07 0\n279 2.07 0\n282 2.07 0\n285 2.07 0\n288 2.07 0\n291 2.07 0\n294 2.07 0\n297 2.07 0\n300 2.07 0\n303 2.07 0\n306 2.07 0\n309 2.07 0\n312 2.07 0\n315 2.07 0\n318 2.07 0\n321 2.07 0\n324 2.07 0\n327 2.07 0\n330 2.07 0\n333 2.07 0\n336 2.07 0\n339 2.07 0\n342 2.07 0\n345 2.07 0\n348 2.07 0\n351 2.07 0\n354 2.07 0\n357 2.07 0\n360 2.07 0\n363 2.07 0\n366 2.07 0\n369 2.07 0\n372 2.07 0\n375 2.07 0\n378 2.07 0\n381 2.07 0\n384 2.07 0\n387 2.07 0\n390 2.07 0\n393 2.07 0\n396 2.07 0\n399 2.07 0\n402 2.07 0\n405 2.07 0\n408 2.07 0\n411 2.07 0\n414 2.07 0\n417 2.07 0\n420 2.07 0\n423 2.07 0\n426 2.07 0\n429 2.07 0\n432 2.07 0\n435 2.07 0\n438 2.07 0\n441 2.07 0\n444 2.07 0\n447 2.07 0\n450 2.07 0\n453 2.07 0\n456 2.07 0\n459 2.07 0\n462 2.07 0\n465 2.07 0\n468 2.07 0\n471 2.07 0\n474 2.07 0\n477 2.07 0\n480 2.07 0\n483 2.07 0\n486 2.07 0\n489 2.07 0\n492 2.07 0\n495 2.07 0\n498 2.07 0\n501 2.07 0\n504 2.07 0\n507 2.07 0\n510 2.07 0\n513 2.07 0\n516 2.07 0\n519 2.07 0\n522 2.07 0\n525 2.07 0\n528 2.07 0\n531 2.07 0\n534 2.07 0\n537 2.07 0\n540 2.07 0\n543 2.07 0\n546 2.07 0\n549 2.07 0\n552 2.07 0\n555 2.07 0\n558 2.07 0\n561 2.07 0\n564 2.07 0\n567 2.07 0\n570 2.07 0\n573 2.07 0\n576 2.07 0\n579 2.07 0\n582 2.07 0\n585 2.07 0\n588 2.07 0\n591 2.07 0\n594 2.07 0\n597 2.07 0\n600 2.07 0\n603 2.07 0\n606 2.07 0\n609 2.07 0\n612 2.07 0\n615 2.07 0\n618 2.07 0\n621 2.07 0\n624 2.07 0\n627 2.07 0\n630 2.07 0\n633 2.07 0\n636 2.07 0\n639 2.07 0\n642 2.07 0\n645 2.07 0\n648 2.07 0\n651 2.07 0\n654 2.07 0\n657 2.07 0\n660 2.07 0\n663 2.07 0\n666 2.07 0\n669 2.07 0\n672 2.07 0\n675 2.07 0\n678 2.07 0\n681 2.07 0\n684 2.07 0\n687 2.07 0\n690 2.07 0\n693 2.07 0\n696 2.07 0\n699 2.07 0\n702 2.07 0\n705 2.07 0\n708 2.07 0\n711 2.07 0\n714 2.07 0\n717 2.07 0\n720 2.07 0\n723 2.07 0\n726 2.07 0\n729 2.07 0\n732 2.07 0\n735 2.07 0\n738 2.07 0\n741 2.07 0\n744 2.07 0\n747 2.07 0\n750 2.07 0\n753 2.07 0\n756 2.07 0\n759 2.07 0\n762 2.07 0\n765 2.07 0\n768 2.07 0\n771 2.07 0\n774 2.07 0\n777 2.07 0\n780 2.07 0\n783 2.07 0\n786 2.07 0\n789 2.07 0\n792 2.07 0\n795 2.07 0\n798 2.07 0\n801 2.07 0\n804 2.07 0\n807 2.07 0\n810 2.07 0\n813 2.07 0\n816 2.07 0\n819 2.07 0\n822 2.07 0\n825 2.07 0\n828 2.07 0\n831 2.07 0\n834 2.07 0\n837 2.07 0\n840 2.07 0\n843 2.07 0\n846 2.07 0\n849 2.07 0\n852 2.07 0\n855 2.07 0\n858 2.07 0\n861 2.07 0\n864 2.07 0\n867 2.07 0\n870 2.07 0\n873 2.07 0\n876 2.07 0\n879 2.07 0\n882 2.07 0\n885 2.07 0\n888 2.07 0\n891 2.07 0\n894 2.07 0\n897 2.07 0\n900 2.07 0\n903 2.07 0\n906 2.07 0\n909 2.07 0\n912 2.07 0\n915 2.07 0\n918 2.07 0\n921 2.07 0\n924 2.07 0\n927 2.07 0\n930 2.07 0\n933 2.07 0\n936 2.07 0\n939 2.07 0\n942 2.07 0\n945 2.07 0\n948 2.07 0\n951 2.07 0\n954 2.07 0\n957 2.07 0\n960 2.07 0\n963 2.07 0\n966 2.07 0\n969 2.07 0\n972 2.07 0\n975 2.07 0\n978 2.07 0\n981 2.07 0\n984 2.07 0\n987 2.07 0\n990 2.07 0\n993 2.07 0\n996 2.07 0\n999 2.07 0\n"
+     },
+     "refl": {
+      "bytes": 50,
+      "name": "film-1-refl.dat",
+      "sha256": "f81dc472a6bdae0136b1396ddd7cd6d8b86b962d654489f4dc67082461066916",
+      "text": "# Q dQ R dR theory fresnel\n0.01 0.001 1 0.1 0.9 1\n"
+     },
+     "slabs": {
+      "bytes": 42,
+      "name": "film-1-slabs.dat",
+      "sha256": "59850edd8f4a3357d9d0bfd5fee001c19500d7cc5ca0c6c3947f8caa5251e5d0",
+      "text": "# thickness interface rho irho\n0 3 2.07 0\n"
+     }
+    }
+   ],
+   "data": {
+    "samples/S1/data/steady/REFL_234277_1_234277_autoreduction.dat": {
+     "bytes": 91,
+     "path": "samples/S1/data/steady/REFL_234277_1_234277_autoreduction.dat",
+     "role": "data:steady:REFL_234277_1_234277_autoreduction",
+     "sha256": "6708dd787067edf700e02c17b9ea89e3e6bf27d1a43678da8682a947f6b523a4",
+     "text": "# Experiment IPTS-00001 Run 234277\n# Reduction 2.10\n0.01 1.0 0.1 0.001\n0.02 0.5 0.05 0.002\n",
+     "tiled": null
+    }
+   },
+   "data_digest": null,
+   "env": {
+    "python": "3.14"
+   },
+   "files": {
+    "NOTES.md": {
+     "bytes": 8,
+     "sha256": "365d0b84ae63c2afc293dedd2b00bdf0dc8d6ef70c9297d90f9e5682ab0d72ee",
+     "text": "# Notes\n"
+    },
+    "model.py": {
+     "bytes": 42,
+     "sha256": "4e870dc9f582e975f0886bb1bcfb7636b4ebef5ef9c7bf1a88a7324202c1a2e0",
+     "text": "# generated from film.yaml\nproblem = None\n"
+    },
+    "spec.yaml": {
+     "bytes": 31,
+     "sha256": "dff86a31a7c7e82e427a126e35b14b76485e72ff5681c40d862ed82fea96fe3c",
+     "text": "schema: nrw-model/1\nname: film\n"
+    }
+   },
+   "finished_at": null,
+   "fit": {
+    "film-err.json": {
+     "bytes": 60,
+     "sha256": "ab6f6e277d4c327330c3672acfa3a77a8212544487e179519cd8ed871184386d",
+     "text": "{\"thickness\": {\"std\": 1.5, \"median\": 80.1, \"p68\": [79, 81]}}"
+    },
+    "film.par": {
+     "bytes": 15,
+     "sha256": "75d7fa99fe81bea82cbd267c13218b1f0291da2ea565bdbdc4f412e2caca68e6",
+     "text": "thickness 80.0\n"
+    }
+   },
+   "fit_id": "20260930-100000Z-aaaaaaaa",
+   "index": {
+    "chisq": 1.2,
+    "fit_id": "20260930-100000Z-aaaaaaaa",
+    "method": "dream",
+    "model": "film",
+    "n_free": 1,
+    "sample": "S1",
+    "started_at": "20260930-100000",
+    "status": "ok"
+   },
+   "inputs": {
+    "inputs": [
+     {
+      "bytes": 91,
+      "path": "samples/S1/data/steady/REFL_234277_1_234277_autoreduction.dat",
+      "role": "data:steady:REFL_234277_1_234277_autoreduction",
+      "sha256": "6708dd787067edf700e02c17b9ea89e3e6bf27d1a43678da8682a947f6b523a4"
+     },
+     {
+      "bytes": 42,
+      "path": "samples/S1/models/film.py",
+      "role": "script",
+      "sha256": "4e870dc9f582e975f0886bb1bcfb7636b4ebef5ef9c7bf1a88a7324202c1a2e0"
+     }
+    ]
+   },
+   "inputs_digest": null,
+   "ipts": "IPTS-00001",
+   "labels": [],
+   "links": {
+    "runs": [
+     "projects/isaac/IPTS-00001/context/runs/234277-steady"
+    ],
+    "sample": "projects/isaac/IPTS-00001/context/samples/S1"
+   },
+   "manifest": {
+    "info": {
+     "chisq": 1.2,
+     "n_free": 1,
+     "n_points": 30
+    },
+    "params": {
+     "burn": 50,
+     "method": "dream",
+     "samples": 1000,
+     "seed": 7
+    },
+    "status": "ok"
+   },
+   "method": "dream",
+   "model": "film",
+   "n_free": 1,
+   "n_points": 30,
+   "note": null,
+   "nr_workbench": "*",
+   "parameters": [
+    {
+     "bounds": [
+      50.0,
+      100.0
+     ],
+     "median": 80.1,
+     "name": "thickness",
+     "p68": [
+      79,
+      81
+     ],
+     "std": 1.5,
+     "value": 80.0
+    }
+   ],
+   "problem": {
+    "bytes": 76,
+    "name": "film.json",
+    "sha256": "db8ce24b8e018ea1234b1635dc930560f545ef078d78a392b6b47968d96a4c0d",
+    "text": "{\"references\": [{\"name\": \"thickness\", \"fixed\": false, \"bounds\": [50, 100]}]}"
+   },
+   "pushed_as": "someone@ornl.gov (globus)",
+   "pushed_at": "*",
+   "pushed_by": "*",
+   "run_key": null,
+   "runs": [
+    234277
+   ],
+   "sample": "S1",
+   "sample_id": "S1",
+   "script_sha256": null,
+   "stack": null,
+   "starred": true,
+   "started_at": "20260930-100000",
+   "status": "ok",
+   "written_by": "nr-workbench"
+  },
+  "specs": [
+   [
+    "analysis-fit",
+    "3"
+   ]
+  ]
+ },
+ "/context": {
+  "metadata": {
+   "experiment": {
+    "notes": "",
+    "pushed_as": "someone@ornl.gov (globus)",
+    "pushed_at": "*",
+    "pushed_by": "*",
+    "summary": "Does Li plate on Cu?"
+   },
+   "guide": {
+    "about": "Written by nr-workbench. Every link is a path on `server`, under `node`, the experiment's own node. Search keys are top-level fields. Each record, and context's `experiment`, says who wrote it: pushed_by (their login), pushed_at, and pushed_as (the identity they authenticated to this server as).",
+    "queries": {
+     "a run": "context/runs/<run>-steady, or context/runs: Key('run') == <run>",
+     "a sample's final fit": "analysis/<sample_id>: Contains('labels', 'final')",
+     "the fits of a sample": "the children of analysis/<sample_id>",
+     "the fits that used a run": "analysis/<sample_id>: Contains('runs', <run>); the sample is the run's sample_id",
+     "the reduced files of a run": "the run's links.data",
+     "the runs of a sample": "context/runs: Key('sample_id') == <sample_id>",
+     "the starred fits of a sample": "analysis/<sample_id>: Key('starred') == True"
+    },
+    "trees": {
+     "analysis/<sample_id>/<fit_id>": "one fit as analysed data (spec analysis-fit 3): sample_id, runs, labels, starred, chisq, parameters, problem (bumps' file of the fitted problem), data (each reduced file as the fit read it, with its sha256 and its `tiled` node); links.sample, links.runs",
+     "autoreduction/<file>": "one reduced file, as the facility's reduction wrote it; not written by nr-workbench",
+     "context/runs/<run>-<kind>": "one measurement (spec context-run 2): run, kind, sample_id, measurement, condition, include, note, title, start_time, ipts; links.sample, links.data (its reduced files)",
+     "context/samples/<sample_id>": "one sample (spec context-sample 2): title, description, mounting, measurement_conditions, fits_to_perform, ipts; links.fits"
+    }
+   },
+   "ipts": "IPTS-00001",
+   "node": "projects/isaac/IPTS-00001",
+   "server": "https://tiled.example.org",
+   "written_by": "nr-workbench"
+  },
+  "specs": [
+   [
+    "context-experiment",
+    "1"
+   ]
+  ]
+ },
+ "/context/runs": {
+  "metadata": {},
+  "specs": []
+ },
+ "/context/runs/234277-steady": {
+  "metadata": {
+   "condition": "OCV",
+   "include": true,
+   "ipts": "IPTS-00001",
+   "kind": "steady",
+   "links": {
+    "data": [],
+    "sample": "projects/isaac/IPTS-00001/context/samples/S1"
+   },
+   "measurement": "",
+   "note": "",
+   "pushed_as": "someone@ornl.gov (globus)",
+   "pushed_at": "*",
+   "pushed_by": "*",
+   "rev": 1,
+   "run": 234277,
+   "sample_id": "S1",
+   "start_time": "",
+   "title": "",
+   "updated_at": "2026-10-27T12:00:00Z"
+  },
+  "specs": [
+   [
+    "context-run",
+    "2"
+   ]
+  ]
+ },
+ "/context/runs/234280-steady": {
+  "metadata": {
+   "condition": "CA",
+   "include": true,
+   "ipts": "IPTS-00001",
+   "kind": "steady",
+   "links": {
+    "data": [],
+    "sample": "projects/isaac/IPTS-00001/context/samples/S1"
+   },
+   "measurement": "",
+   "note": "",
+   "pushed_as": "someone@ornl.gov (globus)",
+   "pushed_at": "*",
+   "pushed_by": "*",
+   "rev": 1,
+   "run": 234280,
+   "sample_id": "S1",
+   "start_time": "",
+   "title": "",
+   "updated_at": "2026-10-27T12:00:00Z"
+  },
+  "specs": [
+   [
+    "context-run",
+    "2"
+   ]
+  ]
+ },
+ "/context/samples": {
+  "metadata": {},
+  "specs": []
+ },
+ "/context/samples/S1": {
+  "metadata": {
+   "description": "",
+   "fits_to_perform": "",
+   "ipts": "IPTS-00001",
+   "links": {
+    "fits": "projects/isaac/IPTS-00001/analysis/S1"
+   },
+   "measurement_conditions": "",
+   "mounting": "unknown",
+   "pushed_as": "someone@ornl.gov (globus)",
+   "pushed_at": "*",
+   "pushed_by": "*",
+   "rev": 1,
+   "sample_id": "S1",
+   "title": "Cu/Pt",
+   "updated_at": "2026-10-27T12:00:00Z"
+  },
+  "specs": [
+   [
+    "context-sample",
+    "2"
+   ]
+  ]
+ }
+}

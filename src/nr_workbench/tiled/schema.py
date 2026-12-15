@@ -4,8 +4,10 @@ Each node nrw writes on Tiled names its spec, a name and a version
 (``context-run``, ``2``). Its schema is ``schemas/<set>/<name>-<version>.json``
 beside this module: what the node is, what each field means, and the rules
 for writing it, so that a program other than nrw can read it and add to it.
-A schema set holds the schemas of the specs one kind of experiment node uses;
-:data:`ISAAC` is the set of ``projects/isaac``.
+A schema set holds the schemas of the specs one kind of experiment node uses:
+:data:`ISAAC`, a project's under ``projects/isaac``, and :data:`NEUTRONS`, the
+facility's under ``neutrons/<instrument>``. The node an experiment is under
+picks its set (:func:`schema_set_for`).
 
 Every schema allows fields it does not name: another program's, which a
 write keeps.
@@ -21,8 +23,25 @@ from typing import Any
 #: Where the schema sets are, one folder each.
 SCHEMAS = Path(__file__).with_name("schemas")
 
-#: The schema set of ``projects/isaac``.
+#: The schema set of a project's experiments, under ``projects/isaac``; and
+#: of any node not named in :data:`SETS`.
 ISAAC = "isaac"
+
+#: The schema set of the facility's experiments, under ``neutrons/``.
+NEUTRONS = "neutrons"
+
+#: Each node experiments are under, and the schema set of the nodes nrw
+#: writes in them.
+SETS = {"projects/isaac": ISAAC, "neutrons": NEUTRONS}
+
+
+def schema_set_for(path: str) -> str:
+    """The schema set of the experiment whose own node is *path*, such as
+    ``neutrons/REF_L/IPTS-1``."""
+    for under, schema_set in SETS.items():
+        if path.startswith(f"{under}/"):
+            return schema_set
+    return ISAAC
 
 
 def schema_of(spec: tuple[str, str], schema_set: str = ISAAC) -> dict[str, Any]:

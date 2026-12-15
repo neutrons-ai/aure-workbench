@@ -302,7 +302,10 @@ write there too.
 is, what each field means, and how to write it. A writer replaces the fields
 it writes and keeps every other field on the node, so another program may add
 its own beside nrw's; of the fields both write, the last writer's stay. The
-`isaac` set holds the specs written under `projects/isaac`.
+node an experiment is under picks its set: `isaac` under `projects/isaac`
+(and any node nrw does not know), `neutrons` under the facility's
+`neutrons/`. A push checks each node it would write, as it would write it,
+against its schema, and writes nothing when one breaks it.
 
 **Fits.** `analysis/` holds a container per sample, and one per fit in it:
 `analysis/<sample>/<fit_id>/`, for each starred fit and each sample's final

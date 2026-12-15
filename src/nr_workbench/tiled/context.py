@@ -403,6 +403,12 @@ def push(
             push run again writes only what is still different.
     """
     Spec = server_module.library().Spec  # noqa: N806 - the client's class
+    writes = context_plan is not None and context_plan.writes
+    mark = dict(signed or {})
+    own = {**context_plan.fields, **mark} if writes else None
+    _check_schemas(
+        remote, planned, ipts=ipts, path=path, url=url, tree=tree, mark=mark, own=own
+    )
     written: list[Planned] = []
     where = f"{tree.name}/"
     unchecked = True
@@ -416,31 +422,19 @@ def push(
             _kept(parent[key], tags, where)
 
     try:
-        writes = context_plan is not None and context_plan.writes
-        mark = dict(signed or {})
-        own = {**context_plan.fields, **mark} if writes else None
         node, node_tags = remote.node, None
         if node is None:
             node_tags = _given(experiment, "The experiment's own node")
             node = experiment.create_container(
                 tree.name,
-                metadata={
-                    **header(ipts, path, url),
-                    **({EXPERIMENT: own} if writes else {}),
-                },
+                metadata=_tree_metadata(None, ipts, path, url, own),
                 specs=[Spec(*tree.spec)],
                 access_tags=node_tags,
             )
             check(experiment, tree.name, node_tags)
         else:
             metadata = dict(node.metadata)
-            wanted = {**metadata, **header(ipts, path, url)}
-            if writes:
-                there = metadata.get(EXPERIMENT)
-                there = dict(there) if isinstance(there, Mapping) else {}
-                # nrw's fields over Tiled's; a key another program keeps there
-                # stays.
-                wanted[EXPERIMENT] = {**there, **own}
+            wanted = _tree_metadata(metadata, ipts, path, url, own)
             if wanted != metadata:
                 node.replace_metadata(metadata=wanted)
         containers: dict[str, tuple[Any, list[str] | None]] = {
@@ -509,6 +503,79 @@ def push(
             "were written before it; push again to write the rest."
         ) from None
     return written
+
+
+def _tree_metadata(
+    there: Mapping[str, Any] | None,
+    ipts: str,
+    path: str,
+    url: str,
+    own: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """A tree's own metadata as a push writes it: the header over what is
+    *there*, and the experiment's context, *own*, when it is written, over
+    the context there. A key another program keeps there stays."""
+    wanted = {**(there or {}), **header(ipts, path, url)}
+    if own is not None:
+        held = (there or {}).get(EXPERIMENT)
+        wanted[EXPERIMENT] = {**(held if isinstance(held, Mapping) else {}), **own}
+    return wanted
+
+
+def _check_schemas(
+    remote: Remote,
+    planned: list[Planned],
+    *,
+    ipts: str,
+    path: str,
+    url: str,
+    tree: Tree,
+    mark: Mapping[str, Any],
+    own: Mapping[str, Any] | None,
+) -> None:
+    """Check each node a push would write, as it would write it, against its
+    spec's schema in the experiment's schema set
+    (:func:`~nr_workbench.tiled.schema.schema_set_for`).
+
+    Raises:
+        TiledSyncError: One breaks its schema; nothing is written. The message
+            names each node, its spec, and how it breaks it.
+    """
+    from nr_workbench.tiled.schema import problems, schema_set_for
+
+    schema_set = schema_set_for(path)
+    there = dict(remote.node.metadata) if remote.node is not None else None
+    nodes = [(f"{tree.name}/", tree.spec, _tree_metadata(there, ipts, path, url, own))]
+    made: set[str] = set()
+    for item in planned:
+        if item.action == "same":
+            continue
+        record = item.record
+        name = record.container
+        part = name not in tree.fixed and tree.part_spec is not None
+        if part and name not in remote.containers and name not in made:
+            made.add(name)
+            metadata = {tree.part_key: name} if tree.part_key else {}
+            nodes.append((f"{tree.name}/{name}/", tree.part_spec, metadata))
+        held = remote.records.get((name, record.key)) or {}
+        nodes.append(
+            (
+                f"{tree.name}/{record.path}",
+                record.spec,
+                {**held, **record.fields, **mark},
+            )
+        )
+    broken = [
+        f"  {where} ({' '.join(spec)}): {problem}"
+        for where, spec, metadata in nodes
+        if spec is not None
+        for problem in problems(spec, metadata, schema_set)
+    ]
+    if broken:
+        raise TiledSyncError(
+            f"Nothing was written: what nrw would write breaks the {schema_set} "
+            "schema of its spec:\n" + "\n".join(broken)
+        )
 
 
 def _kept(node: Any, given: list[str], where: str) -> None:

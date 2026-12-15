@@ -7,6 +7,7 @@ JSON Schema that what a push writes keeps."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -14,8 +15,25 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from nr_workbench.tiled.analysis import ANALYSIS_SAMPLE_SPEC, ANALYSIS_SPEC, FIT_SPEC
-from nr_workbench.tiled.context import CONTEXT_SPEC, RUN_SPEC, SAMPLE_SPEC
-from nr_workbench.tiled.schema import ISAAC, SCHEMAS, problems, schema_of
+from nr_workbench.tiled.context import (
+    CONTEXT_SPEC,
+    RUN_SPEC,
+    RUNS,
+    SAMPLE_SPEC,
+    Planned,
+    Record,
+    push,
+    read_remote,
+)
+from nr_workbench.tiled.schema import (
+    ISAAC,
+    NEUTRONS,
+    SCHEMAS,
+    problems,
+    schema_of,
+    schema_set_for,
+)
+from nr_workbench.tiled.server import TiledSyncError
 
 from .test_tiled_analysis import (  # noqa: F401 - fixtures
     experiment,
@@ -34,6 +52,10 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     tiled,
 )
 
+#: What a push of :func:`a_whole_push` wrote on an isaac node before schema
+#: sets were checked, each value that changes from push to push as ``*``.
+ISAAC_PUSH = Path(__file__).parent / "data" / "tiled" / "isaac-push.json"
+
 #: Every spec a push writes.
 SPECS = [
     CONTEXT_SPEC,
@@ -45,23 +67,43 @@ SPECS = [
 ]
 
 
+@pytest.mark.parametrize("schema_set", [ISAAC, NEUTRONS])
 @pytest.mark.parametrize("spec", SPECS, ids=lambda spec: "-".join(spec))
 def test_every_spec_nrw_writes_has_a_valid_schema_that_says_how_to_write_it(
-    spec: tuple[str, str],
+    spec: tuple[str, str], schema_set: str
 ) -> None:
-    schema = schema_of(spec)
+    schema = schema_of(spec, schema_set)
 
     Draft202012Validator.check_schema(schema)
     assert schema["title"] == " ".join(spec)
-    assert schema["$id"] == f"urn:nr-workbench:{ISAAC}:{spec[0]}:{spec[1]}"
+    assert schema["$id"] == f"urn:nr-workbench:{schema_set}:{spec[0]}:{spec[1]}"
     assert "keeps every other field" in schema["description"]
     assert schema["additionalProperties"] is True
 
 
-def test_the_isaac_set_holds_the_schemas_of_what_nrw_writes_and_no_other() -> None:
-    held = sorted(path.stem for path in (SCHEMAS / ISAAC).glob("*.json"))
+@pytest.mark.parametrize("schema_set", [ISAAC, NEUTRONS])
+def test_each_set_holds_the_schemas_of_what_nrw_writes_and_no_other(
+    schema_set: str,
+) -> None:
+    held = sorted(path.stem for path in (SCHEMAS / schema_set).glob("*.json"))
 
     assert held == sorted(f"{name}-{version}" for name, version in SPECS)
+
+
+@pytest.mark.parametrize(
+    ("path", "schema_set"),
+    [
+        ("projects/isaac/IPTS-00001", ISAAC),
+        ("neutrons/REF_L/IPTS-00001", NEUTRONS),
+        ("facility/ref_l/IPTS-00001", ISAAC),
+        ("neutronsplus/IPTS-00001", ISAAC),
+    ],
+    ids=["a-project", "the-facility", "another-node", "a-name-that-starts-alike"],
+)
+def test_the_node_an_experiment_is_under_picks_its_schema_set(
+    path: str, schema_set: str
+) -> None:
+    assert schema_set_for(path) == schema_set
 
 
 def test_a_spec_with_no_schema_is_said() -> None:
@@ -111,6 +153,80 @@ def test_each_node_a_push_to_the_facilitys_node_writes_keeps_its_schema(
 
     for path, spec, metadata in written(experiment):
         assert problems(tuple(spec), metadata) == [], path
+
+
+def steady(value: Any, key: str = "") -> Any:
+    """*value* with what changes from push to push, or from machine to
+    machine, as ``*``: when and by whom it was pushed, nrw's version, and
+    each logged change's time, id and author."""
+    if isinstance(value, dict):
+        volatile = ("pushed_at", "pushed_by", "nr_workbench")
+        return {k: "*" if k in volatile else steady(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        if key == "changes":
+            return [
+                {
+                    k: "*" if k in ("at", "id", "who") else steady(v, k)
+                    for k, v in item.items()
+                }
+                for item in value
+            ]
+        return [steady(item) for item in value]
+    return value
+
+
+def everything(node: FakeNode, path: str = "") -> dict[str, Any]:
+    """Every node under *node*, by path: its specs and its metadata."""
+    found = {
+        path or "/": {
+            "specs": [list(spec) for spec in node.specs],
+            "metadata": node.metadata,
+        }
+    }
+    for key, child in sorted(node.children.items()):
+        found.update(everything(child, f"{path}/{key}"))
+    return found
+
+
+def test_a_push_to_an_isaac_node_writes_what_it_wrote_before_schema_sets(
+    project: Path, tiled: FakeTiled, experiment: FakeNode
+) -> None:
+    a_whole_push(project)
+
+    pushed_now = json.loads(json.dumps(steady(everything(experiment))))
+
+    assert pushed_now == json.loads(ISAAC_PUSH.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("path", "schema_set"),
+    [("projects/isaac/IPTS-00001", ISAAC), ("neutrons/REF_L/IPTS-00001", NEUTRONS)],
+)
+def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
+    tiled: FakeTiled, experiment: FakeNode, path: str, schema_set: str
+) -> None:
+    record = Record(
+        RUNS, "234277-steady", {"run": "234277", "kind": "steady"}, RUN_SPEC
+    )
+
+    with pytest.raises(TiledSyncError) as raised:
+        push(
+            experiment,
+            read_remote(experiment),
+            [Planned("create", record)],
+            ipts="IPTS-00001",
+            path=path,
+        )
+
+    said = str(raised.value)
+    assert said.startswith(
+        f"Nothing was written: what nrw would write breaks the {schema_set} schema"
+    )
+    assert (
+        "context/runs/234277-steady (context-run 2): run: '234277' is not of type 'integer'"
+        in said
+    )
+    assert tiled.root.log == []
 
 
 def test_what_breaks_a_schema_is_said_field_by_field() -> None:

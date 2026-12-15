@@ -24,10 +24,13 @@ from nr_workbench.provenance import curation
 
 from .test_tiled_analysis import experiment, pushed  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
+    REDUCTIONS,
     FakeNode,
     FakeTiled,
     catalogued,
+    facility,
     nrw,
+    on_the_facilitys_node,
     tiled,
 )
 
@@ -106,6 +109,25 @@ def test_sync_pushes_what_changed_here_and_takes_what_changed_on_tiled(
     assert "CA, theirs" in (agreed / "samples/S1/sample.md").read_text()
     again = synced(agreed, "--yes")
     assert "The catalog and Tiled say the same." in again.output
+
+
+def test_sync_on_the_facilitys_node_pushes_and_takes_as_on_a_projects(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    experiment = facility(tiled, REDUCTIONS)
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    retitle(project, "Mine")
+    changed_on_tiled(experiment, "runs/234280-steady", condition="CA, theirs")
+
+    shown = synced(project, "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 1 record(s); took 1 from Tiled." in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Mine"
+    assert store(project).load().runs[RunKey(234280)].condition == "CA, theirs"
 
 
 def test_changes_to_different_fields_on_each_side_are_merged(

@@ -39,13 +39,16 @@ from .test_tiled_analysis import (  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
     KEY,
     NOW,
+    REDUCTIONS,
     SEGMENT,
     URL,
     FakeNode,
     FakeTiled,
     catalogued,
     described,
+    facility,
     nrw,
+    on_the_facilitys_node,
     on_tiled,
     project_env,
     tiled,
@@ -74,6 +77,28 @@ def catalog_of(project: Path):
 # --------------------------------------------------------------------------
 # --context
 # --------------------------------------------------------------------------
+
+
+def test_a_colleague_on_the_facilitys_node_pulls_its_catalog_and_its_fits(
+    project: Path, colleague: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    on_the_facilitys_node(colleague)
+    facility(tiled, REDUCTIONS)
+    catalogued(project)
+    described(project, summary="Does Li plate on Cu?")
+    fitted(project)
+    starred(project)
+    assert pushed(project).exit_code == 0
+
+    shown = pulled(colleague, "--context", "--fits")
+
+    assert shown.exit_code == 0, shown.output
+    assert "neutrons/REF_L/IPTS-00001/context" in shown.output
+    assert catalog_of(colleague).runs[RunKey(234277)].condition == "OCV"
+    assert catalog_of(colleague).experiment.summary == "Does Li plate on Cu?"
+    assert index_of(colleague).find(A)["chisq"] == 1.2
 
 
 def test_a_colleague_pulls_the_catalog_and_it_then_matches_tileds(
