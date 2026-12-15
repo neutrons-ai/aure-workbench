@@ -33,7 +33,7 @@
       ],
       "description": "The sample it was measured on; null when not assigned.",
       "x-writers": [
-        "nr-workbench"
+        "*"
       ]
     },
     "measurement_type": {
@@ -54,7 +54,7 @@
       "type": "boolean",
       "description": "Whether the run is used in the analysis.",
       "x-writers": [
-        "nr-workbench"
+        "*"
       ]
     },
     "note": {

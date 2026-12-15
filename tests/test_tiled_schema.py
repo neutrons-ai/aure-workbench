@@ -157,6 +157,23 @@ def test_a_measurement_says_once_and_for_good_which_run_it_is() -> None:
     assert fields["kind"][FIXED] is True
 
 
+def test_any_app_may_say_which_sample_a_measurement_is_of_and_whether_it_is_used() -> (
+    None
+):
+    """What gives an experiment its context: a note taker may write it."""
+    fields = schema_of(("context-measurement", "1"), NEUTRONS)["properties"]
+
+    assert fields["sample_id"][WRITERS] == [ANY_WRITER]
+    assert fields["include"][WRITERS] == [ANY_WRITER]
+
+
+@pytest.mark.parametrize("name", ["curation", "labels", "starred"])
+def test_only_nrw_curates_a_fit(name: str) -> None:
+    fields = schema_of(("analysis-fit", "4"), NEUTRONS)["properties"]
+
+    assert fields[name][WRITERS] == ["nr-workbench"]
+
+
 @pytest.mark.parametrize(
     ("path", "schema_set"),
     [
