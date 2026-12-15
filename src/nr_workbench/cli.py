@@ -1687,6 +1687,11 @@ def experiment_settings_command(**kwargs: object) -> None:
 @click.option(
     "--note", default=None, help="A note for the page (not written to sample.md)."
 )
+@click.option(
+    "--name",
+    default=None,
+    help="The measurement's name; empty, it reads as its first run's title.",
+)
 @click.option("--exclude", is_flag=True, help="Record the runs as not used.")
 @click.option("--include", is_flag=True, help="Record the runs as used again.")
 @click.option("--root", type=click.Path(file_okay=False), help="Project root.")

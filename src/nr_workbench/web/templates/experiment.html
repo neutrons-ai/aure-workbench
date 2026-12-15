@@ -289,6 +289,12 @@
   <form id="expt-run-form" class="small" novalidate>
     <h2 class="h6 mb-1"><span id="expt-run-dialog-title">Run</span>{{ clock(id="expt-run-clock") }}</h2>
     <p class="text-secondary mb-2" id="expt-run-dialog-about"></p>
+    <label class="form-label mb-1" for="expt-run-name">Name</label>
+    <input class="form-control form-control-sm mb-0" id="expt-run-name"
+           aria-describedby="expt-run-name-hint">
+    <div class="form-text mt-0 mb-2" id="expt-run-name-hint">
+      Left empty, the measurement reads as its first run's title.
+    </div>
     <label class="form-label mb-1" for="expt-run-sample">Sample</label>
     <select class="form-select form-select-sm mb-2" id="expt-run-sample"></select>
     <input class="form-control form-control-sm mb-2 d-none" id="expt-run-new-sample"
