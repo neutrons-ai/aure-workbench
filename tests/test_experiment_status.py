@@ -76,9 +76,9 @@ def test_judge_an_announced_run_without_files_is_awaiting_reduction() -> None:
     assert status.state == "awaiting" and not status.complete
 
 
-def test_judge_a_run_with_problems_is_quarantined() -> None:
+def test_judge_a_run_with_problems_needs_a_look_and_is_copied_all_the_same() -> None:
     status = judge(run_with([1, 2, 3], n=3, problems=["segment 2 is here twice"]))
-    assert status.state == "quarantined" and not status.complete
+    assert status.state == "needs a look" and status.complete
     assert status.reason == "segment 2 is here twice"
 
 

@@ -76,8 +76,8 @@ class SourceRun:
             ``None`` when it does not say.
         fingerprint: Digest of the file listing, to notice a rewrite between
             polls even on a filesystem with coarse timestamps.
-        problems: Why these files should not be trusted as one measurement.
-            Non-empty means the run is quarantined.
+        problems: Why these files may not be one measurement. Non-empty
+            means the run needs a look; its files are copied all the same.
     """
 
     key: RunKey

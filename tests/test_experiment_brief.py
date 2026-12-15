@@ -235,14 +235,14 @@ def test_a_measurement_that_is_not_complete_says_why(
 ) -> None:
     real = assessment.measurements
 
-    def quarantined(workspace):
+    def needs_a_look(workspace):
         rows, reachable = real(workspace)
-        rows[0] = {**rows[0], "state": "quarantined", "reason": "segment 2 is missing"}
+        rows[0] = {**rows[0], "state": "needs a look", "reason": "segment 2 is missing"}
         return rows, reachable
 
-    monkeypatch.setattr(assessment, "measurements", quarantined)
+    monkeypatch.setattr(assessment, "measurements", needs_a_look)
 
     prompt = described(expt)["prompt"]
 
-    assert "- 234277: quarantined: segment 2 is missing" in prompt
+    assert "- 234277: needs a look: segment 2 is missing" in prompt
     assert "- 234280:" not in prompt

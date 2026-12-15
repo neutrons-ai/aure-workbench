@@ -280,14 +280,11 @@ class RecordedAngle:
 
     Attributes:
         theta: Incident angle in degrees, or ``None`` when it records none.
-        planned: How many angle segments its measurement was planned with,
-            when the header says.
         why: Why there is no angle, when there is none.
         missing: The file is not there at all.
     """
 
     theta: float | None
-    planned: int | None = None
     why: str = ""
     missing: bool = False
 
@@ -313,10 +310,8 @@ def recorded_angle(path: Path) -> RecordedAngle:
     except (HeaderError, OSError) as exc:
         return RecordedAngle(None, why=f"its header cannot be read ({exc})")
     if header.theta is None:
-        return RecordedAngle(
-            None, header.n_segments, why="its header records no incident angle"
-        )
-    return RecordedAngle(float(header.theta), header.n_segments)
+        return RecordedAngle(None, why="its header records no incident angle")
+    return RecordedAngle(float(header.theta))
 
 
 def read_header_bytes(data: bytes, path: Path, *, dq: bool = True) -> ReducedHeader:

@@ -8,11 +8,12 @@ because it writes into a directory people and agents are working in.
 
 The rules, each of which exists because the obvious version fails quietly:
 
-**Only complete runs are copied.** A run is complete once its files are
-listed and nothing is wrong with them (see
-:mod:`~nr_workbench.experiment.status`); a quarantined one is not copied. A
-segment that lands after its run was copied is more data for that run, and the
-next apply copies it beside the others.
+**What is listed is copied.** A run's files are copied once they are listed
+(see :mod:`~nr_workbench.experiment.status`). One whose files do not look like
+one measurement is copied too, and the plan says what is wrong with it, for a
+person to look at: held back, it would only be hidden. A segment that lands
+after its run was copied is more data for that run, and the next apply copies
+it beside the others.
 
 **A run's files are copied together or not at all.** They are staged under
 names no reader looks for, checked, and only then renamed into ``data/steady``
@@ -56,7 +57,7 @@ from nr_workbench.experiment.render import (
     plan_sample,
     sample_md_relpath,
 )
-from nr_workbench.experiment.status import RunStatus
+from nr_workbench.experiment.status import NEEDS_LOOK, RunStatus
 from nr_workbench.fsutil import advisory_lock, atomic_write_bytes
 from nr_workbench.instrument.reduced import reduced_table
 from nr_workbench.problems import Problem
@@ -113,6 +114,7 @@ class Action(StrEnum):
     RECORD = "record"
     MOVE_OUT = "move-out"
     DEFERRED = "deferred"
+    LOOK = "look"
     SOURCE_CHANGED = "source-changed"
     LOCAL_EDITED = "local-edited"
     CONFLICT = "conflict"
@@ -128,7 +130,13 @@ WRITING_ACTIONS = frozenset(
 
 #: Actions that mean a person should look.
 ATTENTION_ACTIONS = frozenset(
-    {Action.SOURCE_CHANGED, Action.LOCAL_EDITED, Action.CONFLICT, Action.SOURCE_MISSING}
+    {
+        Action.SOURCE_CHANGED,
+        Action.LOCAL_EDITED,
+        Action.CONFLICT,
+        Action.SOURCE_MISSING,
+        Action.LOOK,
+    }
 )
 
 #: The scaffold's verdicts on ``sample.md`` that mean the catalog cannot reach
@@ -542,6 +550,8 @@ def _plan_run(
             )
 
     may_copy, why_not = _may_copy(status)
+    if status is not None and status.state == NEEDS_LOOK:
+        actions.append(FileAction(run, f"run {run}", Action.LOOK, status.reason))
     # What a fit of the sample reads, and nothing else: the segments, or the
     # combined curve when there are none. A combined curve beside segments
     # stays at the source; one nrw copied before this rule is still managed.

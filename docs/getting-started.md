@@ -765,9 +765,10 @@ its `fit_id` when it finishes (PNG `tEXt`, SVG `<desc>`). A figure saved there
 afterwards is not stamped.
 
 `nrw check` is the guard: it verifies every input hash still matches, that no
-generated script has been hand-edited, that none is stale against its spec, and
-that every promoted pointer resolves. Run it before you call anything final, and
-in CI.
+run a fit read has gained a segment since (unless its spec listed the segments it
+fits), that no generated script has been hand-edited, that none is stale against
+its spec, and that every promoted pointer resolves. Run it before you call
+anything final, and in CI.
 
 ## 9. Write down what you found
 

@@ -243,10 +243,22 @@ def test_a_sample_with_a_report_is_briefed_again(expt: Path) -> None:
 
 
 def test_a_planned_sample_without_data_waits_and_says_why(
-    expt: Path, folder: Path
+    expt: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Of another experiment: quarantined, so never copied.
-    write_autoreduced(folder, 234290, [1], ipts="IPTS-99999", mtime=time.time() - 3600)
+    # Announced before its files may be copied: not assigned, so never copied.
+    write_autoreduced(folder, 234290, [1], mtime=time.time() - 3600)
+    real = answer_module.measurements
+
+    def rows(workspace, *args, **kwargs):
+        found, reachable = real(workspace, *args, **kwargs)
+        return [
+            {**row, "state": "awaiting", "complete": False}
+            if row["run"] == 234290
+            else row
+            for row in found
+        ], reachable
+
+    monkeypatch.setattr(answer_module, "measurements", rows)
     _taken(expt, _sample("a", 234277), _sample("q", 234290), plan=["q", "a"])
 
     listed = tasks(expt)

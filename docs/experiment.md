@@ -188,7 +188,7 @@ page keeps showing what it last saw and says so, rather than hanging.
 |---|---|---|
 | **complete** | Its reduced files are listed. | Yes |
 | **awaiting** | A run feed announced it, but no reduced files exist yet. | Not yet |
-| **quarantined** | Its files do not look like one measurement. The page says why. | No |
+| **needs a look** | Its files do not look like one measurement: a segment missing or there twice, a subrun that does not follow, headers that disagree or name another experiment. The page says why. | Yes, and apply lists it for a person to look at |
 | **in sample** | The data folder does not list it, but a sample's `data/` folder holds its files. | Nothing to copy: they are in place |
 
 **What has arrived is used.** A run's angle segments are reduced as each angle
@@ -199,8 +199,9 @@ lands later is more data for the same run, and is copied beside the others.
 When the header says how many segments were planned, the reason says how many
 are here so far ("2 of 3 planned segments so far"); it holds nothing back.
 
-A fit made before a run's later segment arrived is not flagged by `nrw check`,
-so fit again once new data lands.
+A fit made before a run's later segment arrived is flagged by `nrw check`
+(`run-gained-data`): fit again to use the new data. A fit whose spec lists its
+segments by name is not, since leaving the others out was a choice.
 
 ## Organizing
 

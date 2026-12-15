@@ -521,6 +521,11 @@ def collect_problems(
                         {"fit_id": fit_id, "kind": "stale-input", "detail": status.path}
                     )
 
+        for detail in gained_segments(fit_dir, statuses, layout.root):
+            problems.append(
+                {"fit_id": fit_id, "kind": "run-gained-data", "detail": detail}
+            )
+
         if not [s for s in statuses if s.role not in MODEL_ROLES]:
             problems.append(
                 {
@@ -547,6 +552,76 @@ def collect_problems(
     problems.extend(check_report_tiers(layout))
     problems.extend(check_committed_paths(layout))
     return (checked, problems)
+
+
+def gained_segments(fit_dir: Path, inputs: list[Any], root: Path) -> list[str]:
+    """Each run a fit read segments of that now has more of them beside those.
+
+    A run is copied into a sample as its segments are reduced, so a fit can be
+    made before the last of them lands. Its inputs are then unchanged -- the
+    files it read are still the files it read -- and only this says the run
+    is no longer what the fit saw. Segments the fit's spec listed by name were
+    chosen, so a run they belong to is left alone. A hand-written script, or
+    a spec that no longer loads, says nothing about that, and is checked.
+
+    Args:
+        fit_dir: The fit's directory.
+        inputs: Its recorded inputs, as :func:`check_inputs` re-checks them.
+        root: The project root.
+
+    Returns:
+        One sentence per run that has gained a segment.
+    """
+    from nr_workbench.instrument.reduced import parse_segment_name
+    from nr_workbench.spec.resolve import segments_on_disk
+
+    read: dict[tuple[str, int], set[int]] = {}
+    for status in inputs:
+        if status.role in MODEL_ROLES:
+            continue
+        parsed = parse_segment_name(status.path)
+        if parsed is not None:
+            folder = Path(status.path).parent.as_posix()
+            read.setdefault((folder, parsed.run), set()).add(parsed.segment)
+    if not read:
+        return []
+
+    chosen = _runs_listed_by_segment(fit_dir)
+    found: list[str] = []
+    for (folder, run), segments in sorted(read.items()):
+        if run in chosen:
+            continue
+        added = sorted(set(segments_on_disk(root / folder, run)) - segments)
+        if added:
+            found.append(
+                f"run {run} has segment(s) {', '.join(map(str, added))} in "
+                f"{folder}/ that this fit did not read (it read "
+                f"{', '.join(map(str, sorted(segments)))}); fit again to use them"
+            )
+    return found
+
+
+def _runs_listed_by_segment(fit_dir: Path) -> set[int]:
+    """The runs whose segments the fit's recorded spec lists by name."""
+    from nr_workbench.instrument.reduced import parse_segment_name
+    from nr_workbench.spec.models import SpecError, load_spec
+
+    recorded = fit_dir / "spec.yaml"
+    if not recorded.is_file():
+        return set()
+    try:
+        spec = load_spec(recorded)
+    except SpecError:
+        return set()
+    runs: set[int] = set()
+    for state in spec.states:
+        if state.segments == "auto":
+            continue
+        for segment in state.segments:
+            parsed = parse_segment_name(segment.file)
+            if parsed is not None:
+                runs.add(parsed.run)
+    return runs
 
 
 #: Home directories, which is what makes a path specific to one person.

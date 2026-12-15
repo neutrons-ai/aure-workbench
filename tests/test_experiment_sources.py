@@ -99,7 +99,7 @@ def test_a_new_reduction_run_has_no_start_time_and_none_is_invented(
     assert run.start_time == ""
 
 
-def test_the_same_segment_in_two_dialects_is_quarantined(tmp_path: Path) -> None:
+def test_the_same_segment_in_two_dialects_is_a_problem(tmp_path: Path) -> None:
     """A reprocess by the other pipeline leaves both; which to use is a choice."""
     copy_reference(tmp_path)
     write_autoreduced(tmp_path, 218386, [2], ipts="IPTS-34347")
@@ -125,7 +125,7 @@ def test_segments_that_skip_one_are_a_problem(tmp_path: Path) -> None:
     assert any("not contiguous" in p for p in run.problems)
 
 
-def test_headers_disagreeing_about_the_plan_are_quarantined(tmp_path: Path) -> None:
+def test_headers_disagreeing_about_the_plan_are_a_problem(tmp_path: Path) -> None:
     """Which header to believe is a person's call, so neither sets the plan."""
     write_autoreduced(tmp_path, 234277, [1], planned=3)
     write_autoreduced(tmp_path, 234277, [2], planned=4)
@@ -136,7 +136,7 @@ def test_headers_disagreeing_about_the_plan_are_quarantined(tmp_path: Path) -> N
     assert any("disagree" in p and "(3, 4)" in p for p in run.problems)
 
 
-def test_an_unreadable_header_quarantines_the_run_and_names_the_file(
+def test_an_unreadable_header_is_a_problem_that_names_the_file(
     tmp_path: Path,
 ) -> None:
     copy_reference(tmp_path)

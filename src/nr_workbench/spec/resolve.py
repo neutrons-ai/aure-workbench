@@ -295,17 +295,11 @@ def _discover_state(state: State, root: Path) -> list[Measurement]:
             "`thetas` out to read each angle from its file, or give one per "
             "segment; to fit only some, list them under `segments`."
         )
+    # What is here is fitted, even when the headers plan more segments: a run
+    # is copied before its last one is reduced, and `nrw check` says when a
+    # fit's run has gained one since.
     files = [found[number][0] for number in numbers]
     records = [recorded_angle(path) for path in files]
-    # Segments 1 and 2 of a run whose headers plan three are contiguous, and
-    # still not the measurement: the third may not be reduced yet.
-    planned = {record.planned for record in records if record.planned is not None}
-    if len(planned) == 1 and (expected := planned.pop()) > len(numbers):
-        raise SpecError(
-            f"{owner}: run {state.run}'s headers plan {expected} segments, but "
-            f"only {len(numbers)} are in {directory}. The rest may not be "
-            "reduced yet; to fit only these, list them under `segments`."
-        )
 
     measurements: list[Measurement] = []
     for index, (number, path, record) in enumerate(

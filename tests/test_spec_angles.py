@@ -146,12 +146,20 @@ def test_more_angles_than_segments_is_refused_too(tmp_path: Path) -> None:
         discover_measurements(spec([auto(thetas=[0.45, 1.251, 3.5, 0.6])]), tmp_path)
 
 
-def test_a_run_missing_its_last_planned_segment_is_refused(tmp_path: Path) -> None:
-    """1 and 2 of a run planned with 3 are contiguous, and still not all of it."""
+def test_a_run_missing_its_last_planned_segment_is_fitted_as_it_is(
+    tmp_path: Path,
+) -> None:
+    """A run is copied before its last segment is reduced: what is here is fitted,
+    and `nrw check` flags the fit once the rest arrives."""
     write_autoreduced(tmp_path / STEADY, 100001, [1, 2], planned=3)
 
-    with pytest.raises(SpecError, match="headers plan 3 segments, but only 2"):
-        discover_measurements(spec([auto()]), tmp_path)
+    found = discover_measurements(spec([auto()]), tmp_path)
+
+    [measurements] = found.values()
+    assert [m.file.rsplit("/", 1)[-1] for m in measurements] == [
+        "REFL_100001_1_100001_autoreduction.dat",
+        "REFL_100001_2_100002_autoreduction.dat",
+    ]
 
 
 def test_a_stated_angle_further_off_than_rounding_is_refused(tmp_path: Path) -> None:

@@ -573,7 +573,7 @@ def compose(workspace: Any, *, answer: str, finished: bool = False) -> str:
     ]
     unusual = [row for row in rows if row["state"] != "complete" and row["reason"]]
     if unusual:
-        parts += ["Why some are not complete:", ""]
+        parts += ["Why some are not marked complete:", ""]
         parts += [f"- {row['run']}: {row['state']}: {row['reason']}" for row in unusual]
         parts.append("")
     parts += [

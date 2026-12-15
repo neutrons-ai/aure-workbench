@@ -515,6 +515,23 @@ def _take(root: Path, path: Path, *, write: bool = True, code: int = 0) -> str:
     return result.output
 
 
+def _awaiting(monkeypatch: pytest.MonkeyPatch, run: int) -> None:
+    """*run* as a feed announces it before its files may be copied: the take
+    leaves it unassigned, so nothing of it is copied into a sample."""
+    real = answer_module.measurements
+
+    def rows(workspace, *args, **kwargs):
+        found, reachable = real(workspace, *args, **kwargs)
+        return [
+            {**row, "state": "awaiting", "complete": False}
+            if row["run"] == run
+            else row
+            for row in found
+        ], reachable
+
+    monkeypatch.setattr(answer_module, "measurements", rows)
+
+
 def _catalog(root: Path):
     from nr_workbench.experiment.workspace import Workspace
 
@@ -534,11 +551,11 @@ def _edit(root: Path, sid: str, **changes) -> None:
 
 
 def test_without_write_it_says_what_it_would_change_and_writes_nothing(
-    expt: Path, tmp_path: Path
+    expt: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A run of another experiment is quarantined: its files may not be copied.
     folder = tmp_path / "facility" / "new_reduction"
-    write_autoreduced(folder, 234290, [1], ipts="IPTS-99999", mtime=time.time() - 3600)
+    write_autoreduced(folder, 234290, [1], mtime=time.time() - 3600)
+    _awaiting(monkeypatch, 234290)
     path = _write_answer(expt, _sample("cu", *RUNS, 234290))
 
     output = _take(expt, path, write=False)
@@ -674,11 +691,12 @@ def test_a_sample_known_by_its_id_alone_keeps_its_catalog_record(expt: Path) -> 
 
 
 def test_an_emptied_sample_goes_with_its_untouched_folder(
-    expt: Path, tmp_path: Path
+    expt: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # e's one measurement is quarantined, so nothing was ever copied into it.
+    # e's one measurement is not copied yet, so nothing was ever copied into it.
     folder = tmp_path / "facility" / "new_reduction"
-    write_autoreduced(folder, 234290, [1], ipts="IPTS-99999", mtime=time.time() - 3600)
+    write_autoreduced(folder, 234290, [1], mtime=time.time() - 3600)
+    _awaiting(monkeypatch, 234290)
     _take(expt, _write_answer(expt, _sample("a", 234277), _sample("e", 234290)))
     assert (expt / "samples" / "e" / "sample.md").is_file()
 

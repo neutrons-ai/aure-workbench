@@ -20,7 +20,7 @@
   const STATE_BADGE = {
     complete: "text-bg-success",
     awaiting: "text-bg-secondary",
-    quarantined: "text-bg-danger",
+    "needs a look": "text-bg-warning",
     "not listed": "text-bg-light",
     "in sample": "text-bg-primary",
   };
@@ -200,7 +200,7 @@
         if (state.filter === "unassigned" && row.sample) return false;
         if (state.filter === "awaiting" && row.state !== "awaiting") return false;
         if (state.filter === "attention" &&
-            ["quarantined", "not listed"].indexOf(row.state) === -1) {
+            ["needs a look", "not listed"].indexOf(row.state) === -1) {
           return false;
         }
         if (!needle) return true;

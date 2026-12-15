@@ -253,13 +253,26 @@ def test_a_segment_arriving_after_its_run_was_copied_is_copied_next_time(
     assert set(read_sources(project / "samples" / "Sample6")) == {*first, third}
 
 
-def test_a_quarantined_run_is_deferred(applier: Applier, folder: Path) -> None:
+def test_a_run_that_needs_a_look_is_copied_and_listed_for_a_person(
+    applier: Applier, project: Path, folder: Path
+) -> None:
+    """Whether its files are one measurement is a person's call; held back,
+    the run would only be hidden from them."""
     write_autoreduced(folder, 234290, [1, 3], planned=3, mtime=time.time() - 3600)
 
-    plan = applier.plan(catalog_for(234290))
+    plan, report = applier.apply(catalog_for(234290))
 
-    assert set(actions(plan).values()) == {Action.DEFERRED}
-    assert "quarantined" in plan.samples[0].files[0].detail
+    [look] = [f for f in plan.samples[0].files if f.action is Action.LOOK]
+    assert (look.name, look.run) == ("run 234290", 234290)
+    assert "not contiguous" in look.detail
+    copied = {f.name for f in plan.samples[0].files if f.action is Action.COPY}
+    assert copied == {
+        "REFL_234290_1_234290_autoreduction.dat",
+        "REFL_234290_3_234292_autoreduction.dat",
+    }
+    assert plan.needs_attention
+    assert {a.name for a in report.done} == copied
+    assert all((steady(project) / name).is_file() for name in copied)
 
 
 def test_apply_rechecks_what_it_would_do_before_writing(

@@ -7,12 +7,17 @@ measured: in the reference corpus, 218386's three segments landed 15 and then
 
 A segment that lands later is more data for the same run, and the new file is
 copied beside the others (see :mod:`~nr_workbench.experiment.apply`). A fit
-made before it landed is not flagged, so it is fitted again once the new data
-is there.
+made before it landed is flagged by ``nrw check`` (``run-gained-data``).
 
 The header's plan (:attr:`~nr_workbench.instrument.header.ReducedHeader.
 n_segments`), when it has one, only shapes the reason: "2 of 3 planned
 segments so far".
+
+A run whose files do not look like one measurement -- a segment missing or
+there twice, a subrun that does not follow, headers that disagree or name
+another experiment -- *needs a look*. Its files are copied all the same, and
+the reason says what is wrong: whether they are one measurement is a person's
+call, and a run held back is only hidden from them.
 """
 
 from __future__ import annotations
@@ -21,11 +26,14 @@ from dataclasses import dataclass
 
 from nr_workbench.experiment.inventory import SourceRun
 
+#: The state of a run whose files do not look like one measurement.
+NEEDS_LOOK = "needs a look"
+
 #: Every state a run can be in, in the order the page lists them.
 STATES = (
     "awaiting",
     "complete",
-    "quarantined",
+    NEEDS_LOOK,
 )
 
 
@@ -68,7 +76,7 @@ def judge(run: SourceRun | None) -> RunStatus:
             "announced, but no reduced files have appeared yet",
         )
     if run.problems:
-        return RunStatus("quarantined", run.problems[0])
+        return RunStatus(NEEDS_LOOK, run.problems[0], complete=True)
 
     planned = run.n_segments
     if planned is not None and run.segments != tuple(range(1, planned + 1)):
