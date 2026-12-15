@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:isaac:context-sample:2",
+  "title": "context-sample 2",
+  "description": "One sample of the experiment, as the experimenter described it: the node `context/samples/<sample_id>`. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "properties": {
+    "sample_id": {
+      "type": "string",
+      "description": "The sample's id: one word, unique in the experiment."
+    },
+    "title": {
+      "type": "string",
+      "description": "A short title for the sample."
+    },
+    "description": {
+      "type": "string",
+      "description": "What it is, in what, and what is expected."
+    },
+    "mounting": {
+      "type": "string",
+      "description": "How it was mounted across its runs: `unknown`, `once` or `remounted`."
+    },
+    "measurement_conditions": {
+      "type": "string",
+      "description": "Alignment, flatness, background, normalization."
+    },
+    "fits_to_perform": {
+      "type": "string",
+      "description": "What to fit, and what is expected to change."
+    },
+    "rev": {
+      "type": "integer",
+      "description": "The writer's own count of the record's edits."
+    },
+    "updated_at": {
+      "type": "string",
+      "description": "When the writer last changed the record, ISO-8601 UTC."
+    },
+    "ipts": {
+      "type": "string",
+      "description": "The experiment: its IPTS."
+    },
+    "links": {
+      "type": "object",
+      "description": "Paths on the server: what the sample is joined to.",
+      "properties": {
+        "fits": {
+          "type": "string",
+          "description": "The sample's fits, under `analysis/`."
+        }
+      },
+      "required": [
+        "fits"
+      ]
+    },
+    "pushed_by": {
+      "type": "string",
+      "description": "Who wrote this version: the computer login of the person."
+    },
+    "pushed_at": {
+      "type": "string",
+      "description": "When this version was written, ISO-8601 UTC."
+    },
+    "pushed_as": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+    }
+  },
+  "required": [
+    "sample_id",
+    "title",
+    "description",
+    "mounting",
+    "measurement_conditions",
+    "fits_to_perform",
+    "rev",
+    "updated_at",
+    "ipts",
+    "links"
+  ],
+  "additionalProperties": true
+}

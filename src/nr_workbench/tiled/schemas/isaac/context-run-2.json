@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:isaac:context-run:2",
+  "title": "context-run 2",
+  "description": "One measurement of the experiment, as the experimenter described it: the node `context/runs/<run>-<kind>`. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "properties": {
+    "run": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The measurement's run number: the first run of its angle segments."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "steady",
+        "series"
+      ],
+      "description": "A steady-state measurement, or a time-resolved series."
+    },
+    "sample_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The sample it was measured on; null when not assigned."
+    },
+    "measurement": {
+      "type": "string",
+      "description": "What kind of measurement, such as `full Q`."
+    },
+    "condition": {
+      "type": "string",
+      "description": "What it was measured under, such as `OCV`."
+    },
+    "include": {
+      "type": "boolean",
+      "description": "Whether the run is used in the analysis."
+    },
+    "note": {
+      "type": "string",
+      "description": "Notes on this measurement, apart from the sample as a whole."
+    },
+    "title": {
+      "type": "string",
+      "description": "The run's title, as its reduced file's header gives it."
+    },
+    "start_time": {
+      "type": "string",
+      "description": "When the run started, as its file recorded it; empty when it does not say."
+    },
+    "rev": {
+      "type": "integer",
+      "description": "The writer's own count of the record's edits."
+    },
+    "updated_at": {
+      "type": "string",
+      "description": "When the writer last changed the record, ISO-8601 UTC."
+    },
+    "ipts": {
+      "type": "string",
+      "description": "The experiment: its IPTS."
+    },
+    "links": {
+      "type": "object",
+      "description": "Paths on the server: what the run is joined to.",
+      "properties": {
+        "sample": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The sample's record, under `context/samples/`; null when none is assigned."
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each of the run's reduced files on the server."
+        }
+      },
+      "required": [
+        "sample",
+        "data"
+      ]
+    },
+    "pushed_by": {
+      "type": "string",
+      "description": "Who wrote this version: the computer login of the person."
+    },
+    "pushed_at": {
+      "type": "string",
+      "description": "When this version was written, ISO-8601 UTC."
+    },
+    "pushed_as": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+    }
+  },
+  "required": [
+    "run",
+    "kind",
+    "sample_id",
+    "measurement",
+    "condition",
+    "include",
+    "note",
+    "title",
+    "start_time",
+    "rev",
+    "updated_at",
+    "ipts",
+    "links"
+  ],
+  "additionalProperties": true
+}

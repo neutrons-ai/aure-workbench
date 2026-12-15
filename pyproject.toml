@@ -102,6 +102,8 @@ dependencies = [
   # and later send `access_tags`, which a 0.2.18 server ignores, making each
   # node its maker's alone. Move this with the server.
   "tiled[minimal-client]==0.2.18",
+  # Checks what nrw writes on Tiled against its schemas (tiled/schemas/).
+  "jsonschema>=4.0",
   "aure @ git+https://github.com/neutrons-ai/aure.git",
 ]
 
@@ -171,6 +173,7 @@ nr_workbench = [
   "codegen/templates/*",
   "web/templates/*",
   "web/static/*",
+  "tiled/schemas/**/*.json",
 ]
 
 [tool.pytest.ini_options]
