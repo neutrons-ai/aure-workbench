@@ -123,9 +123,10 @@ NEUTRONS_GUIDE: dict[str, Any] = {
         "context/measurements/<run>-<kind>": (
             "one measurement, named for its first run (spec context-measurement "
             "1): run, kind, sample_id, measurement_type, condition, include, "
-            "note, ipts, written_by; links.sample, links.data (its reduced "
-            "files), links.runs (the facility's record of each of its runs, "
-            "which holds its title and start time)"
+            "note, name (empty: its first run's title), ipts, written_by; "
+            "links.sample, links.data (its reduced files), links.runs (the "
+            "facility's record of each of its runs, which holds its title and "
+            "start time)"
         ),
         "context/runs/<run>": (
             "the facility's own record of one run (spec context-run 4): run, "
@@ -426,8 +427,8 @@ def records_of(
 ) -> list[Record]:
     """The catalog's records as a push writes them: samples, then runs, so a
     reader never meets a run whose sample is not there yet. A run's fields
-    the experiment's schema set leaves to another program are left out
-    (:func:`~nr_workbench.tiled.schema.unwritten`).
+    nrw never writes in the experiment's schema set are left out
+    (:func:`~nr_workbench.tiled.schema.never_written`).
 
     Args:
         catalog: The project's catalog.
@@ -442,10 +443,10 @@ def records_of(
             its runs.
     """
     from nr_workbench.experiment.store import run_fields, sample_fields
-    from nr_workbench.tiled.schema import schema_set_for, unwritten
+    from nr_workbench.tiled.schema import never_written, schema_set_for
 
     schema_set = schema_set_for(node)
-    left = unwritten(RUN_SPEC, schema_set)
+    left = never_written(RUN_SPEC, schema_set)
     linked = RUNS in CONTEXT_TREE.theirs.get(schema_set, {})
 
     # nrw's own fields alone: a column a newer nrw wrote is that nrw's to

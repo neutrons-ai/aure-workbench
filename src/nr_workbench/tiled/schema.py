@@ -14,9 +14,10 @@ write keeps. Each field of a :data:`NEUTRONS` schema says who may write it
 (:data:`WRITERS`), and whether it is written once, when its record is made
 (:data:`FIXED`).
 
-nrw keeps each record in one form, the isaac set's, and writes it in the form
-of the experiment's set (:func:`as_written`): the neutrons set renames some of
-its fields, keeps nrw's own bookkeeping apart under :data:`NR_WORKBENCH`, and
+nrw keeps each record in one form, the isaac set's with fields that set has
+no place for (a measurement's name), and writes it in the form of the
+experiment's set (:func:`as_written`): the neutrons set renames some of its
+fields, keeps nrw's own bookkeeping apart under :data:`NR_WORKBENCH`, and
 names each record's spec in a version of its own (:data:`FORMS`). A record is
 read back by the spec it names (:func:`as_kept`), wherever it is.
 """
@@ -90,6 +91,8 @@ class Form:
         added: Fields the set writes that nrw does not keep, with their value.
         unwritten: Fields nrw keeps that the set leaves to another program:
             nrw never writes them there, and takes what that program wrote.
+        left_out: Fields nrw keeps that the set has no place for: never
+            written there, nor read from there.
     """
 
     spec: tuple[str, str]
@@ -97,6 +100,7 @@ class Form:
     apart: Mapping[str, str] = field(default_factory=dict)
     added: Mapping[str, Any] = field(default_factory=dict)
     unwritten: tuple[str, ...] = ()
+    left_out: tuple[str, ...] = ()
 
 
 #: A catalog record's own count of its edits, and the time of the last: nrw's
@@ -127,6 +131,8 @@ _FIT_APART = {
 #: How each set writes each record nrw keeps, by the record's spec in nrw's
 #: form. A set or a spec not named writes it as nrw keeps it.
 FORMS: dict[str, dict[tuple[str, str], Form]] = {
+    # A measurement's name came after the set's schemas: they stay as they are.
+    ISAAC: {("context-run", "2"): Form(("context-run", "2"), left_out=("name",))},
     NEUTRONS: {
         ("context-run", "2"): Form(
             ("context-measurement", "1"),
@@ -143,7 +149,7 @@ FORMS: dict[str, dict[tuple[str, str], Form]] = {
             added={"written_by": "nr-workbench"},
         ),
         ("analysis-fit", "3"): Form(("analysis-fit", "4"), apart=_FIT_APART),
-    }
+    },
 }
 
 #: Each form, by the spec it names: how a node that names it is read.
@@ -161,6 +167,15 @@ def unwritten(spec: tuple[str, str], schema_set: str) -> tuple[str, ...]:
     to another program (:attr:`Form.unwritten`)."""
     form = FORMS.get(schema_set, {}).get(spec)
     return form.unwritten if form is not None else ()
+
+
+def never_written(spec: tuple[str, str], schema_set: str) -> tuple[str, ...]:
+    """The fields of a record nrw keeps as *spec* that nrw never writes in
+    *schema_set*: those it leaves to another program
+    (:attr:`Form.unwritten`), and those it has no place for
+    (:attr:`Form.left_out`)."""
+    form = FORMS.get(schema_set, {}).get(spec)
+    return form.unwritten + form.left_out if form is not None else ()
 
 
 def as_written(
@@ -215,7 +230,7 @@ def as_kept(specs: Iterable[Any], metadata: Mapping[str, Any]) -> dict[str, Any]
             kept.update(
                 {apart[key]: held for key, held in value.items() if key in apart}
             )
-        elif name not in form.added:
+        elif name not in form.added and name not in form.left_out:
             kept[renamed.get(name, name)] = value
     return kept
 

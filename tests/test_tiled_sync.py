@@ -1258,6 +1258,7 @@ def test_a_push_links_each_run_to_its_sample_and_its_reduced_files(
     run = experiment["context/runs/234277-steady"].metadata
     assert run["ipts"] == "IPTS-00001"
     assert "title" in run and "start_time" in run, "a project's node keeps both"
+    assert "name" not in run, "nor has a place for a measurement's name"
     assert run["links"] == {
         "sample": f"{place}/context/samples/S1",
         "data": [
@@ -1791,7 +1792,7 @@ SECOND_RUN = {
 
 
 def titled(project: Path, run: int, **fields: str) -> None:
-    """Run *run*'s title and start time in the project's catalog."""
+    """Run *run*'s title, start time or name in the project's catalog."""
     from nr_workbench.experiment.model import RunChange, RunKey
     from nr_workbench.experiment.store import ParquetCatalogStore
 
@@ -1853,6 +1854,31 @@ def test_a_pull_on_the_facilitys_node_takes_each_runs_title_from_the_facility(
         "Cu/Ti on Si, CA",
         "t2",
     )
+
+
+def test_on_the_facilitys_node_a_measurements_name_is_written_and_read_back(
+    project: Path, tiled: FakeTiled
+) -> None:
+    from nr_workbench.experiment.model import RunKey
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    tiled.context.kept = True
+    catalogued(project)
+    titled(project, 234277, name="Cu/Ti at OCV")
+    on_the_facilitys_node(project)
+    experiment = facility(tiled, REDUCTIONS)
+
+    assert pushed(project).exit_code == 0
+    measurement = experiment["context/measurements/234277-steady"]
+    other = experiment["context/measurements/234280-steady"].metadata
+    measurement.metadata["name"] = "Cu/Ti, first OCV"
+
+    shown = nrw("pull", "--context", "--root", str(project), "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    assert other["name"] == "", "empty: it reads as its first run's title"
+    runs = ParquetCatalogStore.for_project(project).load().runs
+    assert runs[RunKey(234277)].name == "Cu/Ti, first OCV"
 
 
 def test_a_colleague_on_the_facilitys_node_pulls_no_run_from_the_facilitys_records(

@@ -185,6 +185,21 @@ def test_a_measurement_links_the_facilitys_runs_and_leaves_their_title_to_it() -
     assert unwritten(RUN_SPEC, ISAAC) == ()
 
 
+def test_any_app_may_name_a_measurement() -> None:
+    fields = schema_of(("context-measurement", "1"), NEUTRONS)["properties"]
+
+    assert fields["name"][WRITERS] == [ANY_WRITER]
+
+
+def test_a_projects_measurements_have_no_name_there() -> None:
+    """The isaac set's schemas came first, and stay as they are: a name
+    another program wrote there is not read."""
+    from nr_workbench.tiled.schema import as_kept
+
+    assert "name" not in schema_of(RUN_SPEC, ISAAC)["properties"]
+    assert as_kept([RUN_SPEC], {"run": 234277, "name": "theirs"}) == {"run": 234277}
+
+
 @pytest.mark.parametrize("name", ["curation", "labels", "starred"])
 def test_only_nrw_curates_a_fit(name: str) -> None:
     fields = schema_of(("analysis-fit", "4"), NEUTRONS)["properties"]

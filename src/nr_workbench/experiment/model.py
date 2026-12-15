@@ -318,6 +318,8 @@ class RunEntry:
             where ``nrw model new --from-notes`` and the assistant read what
             becomes a nuisance parameter; not in the table, whose cells four
             readers parse.
+        name: The measurement's name, as the experimenter gives it; empty, it
+            reads as its first run's title (:attr:`shown_name`).
         title: The run title from the file header, kept so the catalog reads
             sensibly without the data mount. Display only -- never rendered
             into the table, where it would sit beside the condition and blind
@@ -335,6 +337,7 @@ class RunEntry:
     condition: str = ""
     include: bool = True
     note: str = ""
+    name: str = ""
     title: str = ""
     start_time: str = ""
     rev: int = 0
@@ -349,9 +352,15 @@ class RunEntry:
             self.condition,
             self.include,
             self.note,
+            self.name,
             self.title,
             self.start_time,
         )
+
+    @property
+    def shown_name(self) -> str:
+        """The measurement's name, or its first run's title when it has none."""
+        return self.name or self.title
 
     @property
     def measurement_type(self) -> str:
@@ -454,7 +463,7 @@ def clean_experiment_field(name: str, value: Any) -> str:
 
 
 #: Run fields a person may change, and how each is checked.
-RUN_FIELDS = ("sample_id", "measurement", "condition", "include", "note")
+RUN_FIELDS = ("sample_id", "measurement", "condition", "include", "note", "name")
 
 #: Run fields the page fills from the source, never typed by a person.
 RUN_SNAPSHOT_FIELDS = ("title", "start_time")
@@ -475,7 +484,7 @@ _PROSE_FIELDS = ("description", "measurement_conditions", "fits_to_perform")
 def _clean_run_field(name: str, value: Any) -> Any:
     if name == "sample_id":
         return None if value in (None, "") else validate_sample_id(value)
-    if name in ("measurement", "condition"):
+    if name in ("measurement", "condition", "name"):
         return clean_line(name, value)
     if name == "include":
         if not isinstance(value, bool):

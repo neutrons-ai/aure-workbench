@@ -87,6 +87,14 @@ def test_round_trip_preserves_every_field(store) -> None:
     assert (context.title, context.mounting, context.rev) == ("Cu/Pt", "once", 1)
 
 
+def test_a_measurements_name_is_kept(store) -> None:
+    assign(store, 218386, name="Cu/Pt at OCV")
+
+    catalog = ParquetCatalogStore(store.directory, store.cache_dir).load()
+
+    assert catalog.runs[RunKey(218386)].name == "Cu/Pt at OCV"
+
+
 def test_tables_carry_their_schema_and_name(store) -> None:
     import pyarrow.parquet as pq
 
