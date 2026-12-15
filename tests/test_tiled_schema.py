@@ -35,6 +35,7 @@ from nr_workbench.tiled.schema import (
     NR_WORKBENCH,
     SCHEMAS,
     WRITERS,
+    not_nrws,
     problems,
     schema_of,
     schema_set_for,
@@ -308,6 +309,99 @@ def test_fields_written_over_a_node_replace_their_own_and_keep_the_rest() -> Non
     out = written_over(there, {"title": "new", NR_WORKBENCH: {"rev": 2}})
 
     assert out == {"title": "new", "theirs": 1, NR_WORKBENCH: {"rev": 2, "index": {}}}
+
+
+# --------------------------------------------------------------------------
+# Who may write what
+# --------------------------------------------------------------------------
+
+#: A measurement on the facility's node.
+MEASUREMENT = ("context-measurement", "1")
+
+
+def test_nrw_may_not_change_a_fixed_field_but_may_write_it_once() -> None:
+    assert not_nrws(MEASUREMENT, {"run": 2}, {"run": 1}, NEUTRONS) == [
+        "run: fixed at 1, which nrw would change to 2"
+    ]
+    assert not_nrws(MEASUREMENT, {"run": 1}, {"run": 1}, NEUTRONS) == []
+    assert not_nrws(MEASUREMENT, {"run": 1}, {}, NEUTRONS) == [], "made now"
+
+
+def test_nrw_writes_over_an_open_field_and_one_no_schema_names() -> None:
+    held = {"condition": "OCV", "mine": 1}
+
+    said = not_nrws(MEASUREMENT, {"condition": "CA", "mine": 2}, held, NEUTRONS)
+
+    assert said == []
+
+
+def test_a_field_another_writer_owns_is_not_nrws_to_write_wherever_it_is(
+    monkeypatch,
+) -> None:
+    from nr_workbench.tiled import schema
+
+    theirs = {"type": "string", WRITERS: [FACILITY]}
+    monkeypatch.setattr(
+        schema,
+        "schema_of",
+        lambda spec, schema_set: {
+            "properties": {
+                "title": theirs,
+                "experiment": {
+                    WRITERS: [ANY_WRITER],
+                    "properties": {"summary": {}, "proposal": theirs},
+                },
+            }
+        },
+    )
+
+    said = not_nrws(
+        MEASUREMENT,
+        {"title": "x", "experiment": {"summary": "y", "proposal": "z"}},
+        {},
+        NEUTRONS,
+    )
+
+    assert said == [
+        "experiment.proposal: written by facility alone",
+        "title: written by facility alone",
+    ]
+
+
+def test_a_projects_schemas_hold_nrw_to_nothing() -> None:
+    assert not_nrws(RUN_SPEC, {"run": 2}, {"run": 1}, ISAAC) == []
+
+
+@pytest.mark.parametrize("node", ["isaac", "facility"])
+def test_a_push_over_a_run_another_app_renumbered_writes_nothing_on_the_facility(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, node: str
+) -> None:
+    """On a project's node, nrw's push puts it back, as it always has."""
+    if node == "facility":
+        experiment = on_the_facility(project, tiled)
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    runs = "measurements" if node == "facility" else "runs"
+    renumbered = experiment[f"context/{runs}/234277-steady"]
+    renumbered.replace_metadata(metadata={**renumbered.metadata, "run": 999})
+    before = list(tiled.root.log)
+
+    shown = pushed(project)
+
+    if node == "isaac":
+        assert shown.exit_code == 0, shown.output
+        assert renumbered.metadata["run"] == 234277
+        return
+    assert shown.exit_code != 0
+    assert "Nothing was written: what nrw would write is not nrw's to write" in (
+        shown.output
+    )
+    assert (
+        "context/measurements/234277-steady (context-measurement 1): run: fixed "
+        "at 999, which nrw would change to 234277"
+    ) in shown.output
+    assert renumbered.metadata["run"] == 999
+    assert tiled.root.log == before
 
 
 def steady(value: Any, key: str = "") -> Any:

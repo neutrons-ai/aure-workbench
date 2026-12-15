@@ -696,14 +696,18 @@ def _check_schemas(
 ) -> None:
     """Check each node a push would write, as it would write it, against its
     spec's schema in the experiment's schema set
-    (:func:`~nr_workbench.tiled.schema.schema_set_for`).
+    (:func:`~nr_workbench.tiled.schema.schema_set_for`): what it would hold,
+    and who may write what in it
+    (:func:`~nr_workbench.tiled.schema.not_nrws`).
 
     Raises:
-        TiledSyncError: One breaks its schema; nothing is written. The message
-            names each node, its spec, and how it breaks it.
+        TiledSyncError: One breaks its schema, or writes a field that is not
+            nrw's to write or changes a fixed one; nothing is written. The
+            message names each node, its spec, and how.
     """
     from nr_workbench.tiled.schema import (
         as_written,
+        not_nrws,
         problems,
         schema_set_for,
         spec_in,
@@ -711,12 +715,19 @@ def _check_schemas(
     )
 
     schema_set = schema_set_for(path)
-    there = dict(remote.node.metadata) if remote.node is not None else None
+    there = dict(remote.node.metadata) if remote.node is not None else {}
+    wanted = _tree_metadata(there or None, ipts, path, url, own, tree)
+    writes = [
+        *header(ipts, path, url, tree),
+        *([EXPERIMENT] if own is not None else []),
+    ]
+    # Each node: where it is, its spec, the fields nrw writes, what it holds.
     nodes = [
         (
             f"{tree.name}/",
             spec_in(tree.spec, schema_set),
-            _tree_metadata(there, ipts, path, url, own, tree),
+            {name: wanted[name] for name in writes},
+            there,
         )
     ]
     made: set[str] = set()
@@ -734,27 +745,38 @@ def _check_schemas(
                     f"{tree.name}/{tree.on_tiled(name, schema_set)}/",
                     spec_in(tree.part_spec, schema_set),
                     metadata,
+                    {},
                 )
             )
-        held = remote.raw.get((name, record.key)) or {}
         fields = as_written(record.spec, record.fields, schema_set)
         nodes.append(
             (
                 f"{tree.name}/{tree.shown(record.path, schema_set)}",
                 spec_in(record.spec, schema_set),
-                {**written_over(held, fields), **mark},
+                {**fields, **mark},
+                remote.raw.get((name, record.key)) or {},
             )
         )
+    checked = [node for node in nodes if node[1] is not None]
     broken = [
         f"  {where} ({' '.join(spec)}): {problem}"
-        for where, spec, metadata in nodes
-        if spec is not None
-        for problem in problems(spec, metadata, schema_set)
+        for where, spec, written, held in checked
+        for problem in problems(spec, written_over(held, written), schema_set)
     ]
     if broken:
         raise TiledSyncError(
             f"Nothing was written: what nrw would write breaks the {schema_set} "
             "schema of its spec:\n" + "\n".join(broken)
+        )
+    theirs = [
+        f"  {where} ({' '.join(spec)}): {problem}"
+        for where, spec, written, held in checked
+        for problem in not_nrws(spec, written, held, schema_set)
+    ]
+    if theirs:
+        raise TiledSyncError(
+            "Nothing was written: what nrw would write is not nrw's to write, "
+            f"as the {schema_set} schema of its spec says:\n" + "\n".join(theirs)
         )
 
 

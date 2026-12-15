@@ -60,6 +60,9 @@ FACILITY = "facility"
 #: The writer that names any program: of the values written, the last stays.
 ANY_WRITER = "*"
 
+#: How nrw names itself as a writer.
+PROGRAM = "nr-workbench"
+
 
 def schema_set_for(path: str) -> str:
     """The schema set of the experiment whose own node is *path*, such as
@@ -230,6 +233,50 @@ def _read(schema_set: str, name: str, version: str) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise KeyError(f"{schema_set} has no schema of {name} {version}") from None
+
+
+def not_nrws(
+    spec: tuple[str, str],
+    written: Mapping[str, Any],
+    held: Mapping[str, Any],
+    schema_set: str = ISAAC,
+) -> list[str]:
+    """How writing *written* over *held*, what a node of *spec* holds, would
+    break who may write what in *schema_set*: one line for each field nrw may
+    not write, and for each fixed field it would change; empty when it keeps
+    to both, and for a schema that names no writers."""
+    return sorted(_not_nrws(schema_of(spec, schema_set), written, held))
+
+
+def _not_nrws(
+    schema: Mapping[str, Any],
+    written: Mapping[str, Any],
+    held: Mapping[str, Any],
+    within: str = "",
+) -> list[str]:
+    """:func:`not_nrws` against *schema*, a schema or one of its fields',
+    for the fields *within* names the place of."""
+    fields = schema.get("properties")
+    found: list[str] = []
+    for name, value in written.items():
+        field = fields.get(name) if isinstance(fields, Mapping) else None
+        if not isinstance(field, Mapping):
+            # A field no schema names is the program's that adds it.
+            continue
+        writers = field.get(WRITERS)
+        where = f"{within}{name}"
+        if writers is not None and not {PROGRAM, ANY_WRITER} & set(writers):
+            found.append(f"{where}: written by {', '.join(writers)} alone")
+        elif field.get(FIXED) and name in held and held[name] != value:
+            found.append(
+                f"{where}: fixed at {held[name]!r}, which nrw would change to {value!r}"
+            )
+        elif isinstance(value, Mapping):
+            there = held.get(name)
+            found += _not_nrws(
+                field, value, there if isinstance(there, Mapping) else {}, f"{where}."
+            )
+    return found
 
 
 def problems(
