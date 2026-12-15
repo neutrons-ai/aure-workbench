@@ -33,14 +33,14 @@ machine: its runs, its samples and its fits.
 2. **Paste the `nrw join` line you were sent.** It names the experiment:
 
    ```bash
-   nrw join https://tiled.example.org/projects/isaac/IPTS-34567
+   nrw join https://tiled.example.org/neutrons/REF_L/IPTS-34567
    ```
 
    It logs you in to Tiled: answer `globus` when it asks which login, then
    enter the code it prints in the browser page that opens. It then makes the
-   project in a new folder, `IPTS-34567/`, holding the experiment's samples,
-   its reduced data and its fits, and opens its Experiment page in your
-   browser. `Ctrl-C` in the terminal stops the server.
+   project in a new folder, `IPTS-34567/`, holding the experiment's samples
+   and its fits, and opens its Experiment page in your browser. Reduced data
+   is copied when you choose it: `nrw tiled pull --data --runs RUN`. `Ctrl-C` in the terminal stops the server.
 
 3. **Open the folder in VS Code** when you want to work on the analysis with
    Claude Code or GitHub Copilot: **File → Open Folder…**, or from the project

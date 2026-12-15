@@ -2,15 +2,19 @@
 
 The one command a collaborator runs, pasted from the line the experiment's
 owner sends (``nrw tiled status`` prints it). It finds the experiment on the
-address's server, logging in when no login is kept; saves the server, and the
-node its experiments are under, in ``~/.nrw``; pulls the experiment as
-``nrw tiled pull --ipts`` does; and serves the project, opening its
-Experiment page.
+address's server, logging in when no login is kept; saves the server in
+``~/.nrw`` and the node the experiment is under in the project's own
+``.env``; pulls the experiment's catalog and fits, as ``nrw tiled pull --ipts
+--context --fits`` does; and serves the project, opening its Experiment page.
+Reduced files are pulled when the person chooses them.
 
-``~/.nrw`` is every project's, so nothing is written to it until every check
-has passed: a setting that would win over it stops the join, a server or a
-key the person's other projects use is asked about, and the experiment must
-be on the server.
+An experiment may be under the facility's node (``neutrons/REF_L``) or a
+project's (``projects/isaac``); each project names its own, so joining one
+changes nothing for the person's other projects. ``~/.nrw`` is every
+project's, so nothing is written until every check has passed: a setting in
+the shell that would win stops the join; a server or a key the person's other
+projects use, and moving a project already made to another node, are asked
+about; and the experiment must be on the server.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from typing import TYPE_CHECKING
 
 import click
 
+from nr_workbench.project.envfile import ENV_FILE
 from nr_workbench.tiled.server import Address, Server
 
 if TYPE_CHECKING:
@@ -33,7 +38,8 @@ NOTHING_DONE = "Nothing was written or pulled."
 
 
 def run_join(*, address: str) -> None:
-    """Join the experiment at *address*: find it, save its server, pull, serve.
+    """Join the experiment at *address*: find it, save its server and node,
+    pull its catalog and fits, serve.
 
     Pasted again, the same line updates the project and serves it again. A
     project made by this run takes Tiled's catalog without asking, as it has
@@ -41,10 +47,11 @@ def run_join(*, address: str) -> None:
 
     Raises:
         click.ClickException: The address is not one; the folder is another
-            experiment's project; another setting wins over ``~/.nrw``; the
-            person keeps the server or the key they have; the experiment is
-            not on the server, or the login failed; ``~/.nrw`` cannot be
-            written; or the pull failed.
+            experiment's project; a setting in the shell names another server
+            or node; the person keeps the server, the key or the project's
+            node they have; the experiment is not on the server, or the login
+            failed; ``~/.nrw`` or the project's ``.env`` cannot be written; or
+            the pull failed.
     """
     from nr_workbench.commands.serve import run_serve
     from nr_workbench.commands.tiled_cmd import project_folder, run_pull
@@ -60,12 +67,19 @@ def run_join(*, address: str) -> None:
     new = not (project / CONFIG_FILENAME).is_file()
     settings = settings_for(project, to_make=True)
     _check_wins(given, settings, project)
-    _ask_first(given, settings, project)
+    _ask_first(given, settings, project, new=new)
     who = _find(given, _target(given, settings, project), project)
     for change in save_server(given):
         click.echo(f"~/.nrw: {change}")
+    for change in save_node(given, project):
+        click.echo(f"{_shown(project / ENV_FILE)}: {change}")
     click.echo(f"Logged in to {given.url} as {who}.\n")
-    run_pull(ipts=given.ipts, yes=new)
+    # Before the pull, which reads the node from the project's `.env`.
+    run_pull(ipts=given.ipts, context=True, fits=True, yes=new)
+    click.echo(
+        "\nNo reduced file was copied: `nrw tiled pull --data --runs RUN` copies "
+        "a run's, `nrw tiled pull --data` all of them."
+    )
     click.echo()
     run_serve(root=str(project), open_page=PAGE)
 
@@ -95,37 +109,48 @@ def _in_effect(settings: dict[str, Setting]) -> tuple[str, str]:
 
 
 def _check_wins(given: Address, settings: dict[str, Setting], project: Path) -> None:
-    """Stop when the shell or a project's ``.env`` names another server or
-    node than *given*: it is read before ``~/.nrw``, so the pull would go
-    there.
+    """Stop when a setting that wins over what ``nrw join`` writes names
+    another server or node than *given*, so the pull would go there: a server
+    named by the shell or a project's ``.env``, which are read before
+    ``~/.nrw``; a node named by the shell, which is read before the project's
+    ``.env``.
 
     Raises:
         click.ClickException: Naming the setting, and where it is set.
     """
-    from nr_workbench.env import shown_source
+    from nr_workbench.env import ENVIRONMENT, shown_source
 
     url, experiments = _in_effect(settings)
-    found = {"TILED_URL": url, "TILED_EXPERIMENT_PATH": experiments}
-    wanted = {"TILED_URL": given.url, "TILED_EXPERIMENT_PATH": given.experiments}
-    for name, value in wanted.items():
+    checks = (
+        ("TILED_URL", url, given.url, "~/.nrw"),
+        ("TILED_EXPERIMENT_PATH", experiments, given.experiments, "the project's .env"),
+    )
+    for name, found, wanted, over in checks:
         setting = settings.get(name)
-        if setting is None or _is_persons(setting) or found[name] == value:
+        if setting is None or _is_persons(setting) or found == wanted:
             continue
+        if name == "TILED_EXPERIMENT_PATH" and setting.source != ENVIRONMENT:
+            continue  # the project's own: asked about, and replaced
         raise click.ClickException(
-            f"{name} is {found[name]} in {shown_source(setting.source, project)}, "
-            f"which nrw reads before ~/.nrw: remove it there to join "
+            f"{name} is {found} in {shown_source(setting.source, project)}, "
+            f"which nrw reads before {over}: remove it there to join "
             f"{given.url}/{given.experiments}. {NOTHING_DONE}"
         )
 
 
-def _ask_first(given: Address, settings: dict[str, Setting], project: Path) -> None:
-    """Ask, once, before joining changes what the person's other projects
-    use, or sends a key to another server.
+def _ask_first(
+    given: Address, settings: dict[str, Setting], project: Path, *, new: bool
+) -> None:
+    """Ask, once, before joining changes the server the person's other
+    projects use, sends a key to another server, or moves a project already
+    made to another node.
 
     The other projects read ``~/.nrw`` and ``~/.aure``, whatever *settings*,
     read here, take from the shell or a project's ``.env``. A key is named
     when this join would send it to the address's server, and when one kept
-    in those files would then be sent there by the other projects.
+    in those files would then be sent there by the other projects. The node
+    is each project's own: only this one's is asked about, when it is *new*
+    no longer.
 
     Raises:
         click.ClickException: The person said no.
@@ -136,20 +161,21 @@ def _ask_first(given: Address, settings: dict[str, Setting], project: Path) -> N
         return shown_source(setting.source, project)
 
     mine = persons_settings()
-    url, experiments = _in_effect(mine)
+    url, _ = _in_effect(mine)
     said: list[str] = []
-    if url and (url, experiments) != (given.url, given.experiments):
-        sources = sorted(
-            {
-                where(mine[name])
-                for name in ("TILED_URL", "TILED_EXPERIMENT_PATH")
-                if name in mine
-            }
-        )
+    if url and url != given.url:
         said.append(
-            f"Your Tiled server is {url}, with its experiments under "
-            f"{experiments} (set in {' and '.join(sources)}), and your other "
-            "projects use it too."
+            f"Your Tiled server is {url} (set in {where(mine['TILED_URL'])}), "
+            "and your other projects use it too."
+        )
+    here = _in_effect(settings)[1]
+    if not new and here != given.experiments:
+        node = settings.get("TILED_EXPERIMENT_PATH")
+        source = where(node) if node is not None else "nrw's default"
+        said.append(
+            f"This project's experiment is under {here} ({source}): joining "
+            f"moves it to {given.experiments}, where its catalog and fits are "
+            "then pushed and pulled."
         )
     keys: list[str] = []
     # The key this join sends: the one read here, when the server read here
@@ -240,7 +266,8 @@ def _find(given: Address, target: Server, project: Path) -> str:
 
 
 def values_of(given: Address) -> dict[str, str]:
-    """What ``nrw join`` writes into ``~/.nrw`` for *given*.
+    """What ``nrw join`` writes for *given*: the server, into ``~/.nrw``, and
+    the node, into the project's ``.env``.
 
     Raises:
         click.ClickException: A value is not one nrw writes.
@@ -256,8 +283,41 @@ def values_of(given: Address) -> dict[str, str]:
     return values
 
 
+def save_node(given: Address, project: Path) -> list[str]:
+    """Write *given*'s node into the project's ``.env``, changing no other
+    line; the project's folder is made when there is none yet.
+
+    Returns:
+        What changed, one line each; empty when it held the node already.
+
+    Raises:
+        click.ClickException: The folder or its ``.env`` cannot be made,
+            read or written.
+    """
+    from nr_workbench.project.envfile import EnvFileError, read_env_file, set_values
+
+    name = "TILED_EXPERIMENT_PATH"
+    try:
+        project.mkdir(exist_ok=True)
+        return set_values(
+            project,
+            {name: values_of(given)[name]},
+            base_revision=read_env_file(project).revision,
+        )
+    except (EnvFileError, OSError) as exc:
+        raise click.ClickException(
+            f"{_shown(project / ENV_FILE)} could not be written: {exc}"
+        ) from exc
+
+
+def _shown(path: Path) -> str:
+    """*path* as it is typed from the working directory."""
+    here = Path.cwd().resolve()
+    return str(path.relative_to(here)) if path.is_relative_to(here) else str(path)
+
+
 def save_server(given: Address) -> list[str]:
-    """Write *given*'s server and node into ``~/.nrw``, changing no other line.
+    """Write *given*'s server into ``~/.nrw``, changing no other line.
 
     A new ``~/.nrw`` is readable by its owner only.
 
@@ -273,7 +333,7 @@ def save_server(given: Address) -> list[str]:
     from nr_workbench.project.envfile import NEW_FILE_MODE, edited
 
     path = env.USER_ENV_PATH
-    values = values_of(given)
+    values = {"TILED_URL": values_of(given)["TILED_URL"]}
     try:
         text = path.read_bytes().decode("utf-8") if path.is_file() else None
     except (OSError, UnicodeError) as exc:

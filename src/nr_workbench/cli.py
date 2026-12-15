@@ -1092,15 +1092,18 @@ def join_command(address: str) -> None:
     """Join an experiment shared on Tiled, from the line you were sent.
 
     ADDRESS is the experiment's, such as
-    https://tiled.example.org/projects/isaac/IPTS-34567; `nrw tiled status`
+    https://tiled.example.org/neutrons/REF_L/IPTS-34567; `nrw tiled status`
     prints the line to send. It finds the experiment there, logging you in
-    when you are not; then saves the server in ~/.nrw, makes the experiment's
-    project in ./IPTS-34567 or updates it, as `nrw tiled pull --ipts` does,
-    and serves it, opening its Experiment page. Ctrl-C stops the server;
+    when you are not; then saves the server in ~/.nrw and the node in the
+    project's .env, makes the experiment's project in ./IPTS-34567 or updates
+    it with the experiment's catalog and fits, as `nrw tiled pull --ipts
+    --context --fits` does, and serves it, opening its Experiment page.
+    Reduced files are copied when you pull them. Ctrl-C stops the server;
     paste the line again to update.
 
     Nothing is written before it asks you, when your other projects use
-    another server, or when your TILED_API_KEY would be sent to a new one.
+    another server, when your TILED_API_KEY would be sent to a new one, or
+    when the project is under another node already.
     """
     from nr_workbench.commands.join import run_join
 

@@ -241,7 +241,7 @@ Content-Security-Policy, that only its own scripts run. Other commands that chan
 
 | Command | What it does |
 |---|---|
-| `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` and `TILED_EXPERIMENT_PATH` into `~/.nrw`, pulls as `nrw tiled pull --ipts` does, and serves the project, opening its Experiment page |
+| `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/neutrons/REF_L/IPTS-37602` or `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` into `~/.nrw` and `TILED_EXPERIMENT_PATH` into the project's `.env`, pulls the catalog and the fits as `nrw tiled pull --ipts --context --fits` does (reduced files are copied by `nrw tiled pull --data`), and serves the project, opening its Experiment page |
 | `nrw tiled login`, `logout` | Tiled's device-code login through Globus (the facility's server first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
 | `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, each record not the same on both sides marked with the side that changed it since both last agreed (↑ here, ↓ on Tiled, ⇅ both, merged, ! a conflict), whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
 | `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>`, whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
@@ -265,14 +265,17 @@ The server is `TILED_URL`, which has no default: until it is set, every
 instead of a login when set. All three are read as nrw's other settings are,
 from the shell, the project's `.env`, `~/.nrw`, then `~/.aure`.
 
-`nrw join` writes the first two into `~/.nrw`, which every project reads, so
-it writes nothing until each check has passed. It stops when the shell or a
-project's `.env` names another server or node, which would win over
-`~/.nrw`. It asks, once, when `~/.nrw` or `~/.aure` names another server or
-node, which the person's other projects use whatever the shell or this
-project's `.env` names; and when a `TILED_API_KEY` would reach the address's
-server, sent by this join or, once `~/.nrw` names it, by the other projects.
-Last, it finds the experiment on the address's server.
+`nrw join` writes the server into `~/.nrw`, which every project reads, and
+the node into the project's own `.env`, so each project names the node its
+experiment is under and joining one changes no other project's. It writes
+nothing until each check has passed. It stops when the shell names another
+server or node, or a project's `.env` another server, which would win over
+what it writes. It asks, once, when `~/.nrw` or `~/.aure` names another
+server, which the person's other projects use whatever the shell or this
+project's `.env` names; when a `TILED_API_KEY` would reach the address's
+server, sent by this join or, once `~/.nrw` names it, by the other projects;
+and when a project made already is under another node, which joining moves it
+from. Last, it finds the experiment on the address's server.
 
 **What a push writes.** In the experiment's node, `context/` holds `runs/`
 and `samples/`, with one container per record: nrw's fields are its metadata,

@@ -36,6 +36,7 @@ from .test_tiled_analysis import (  # noqa: F401 - fixtures
 from .test_tiled_pull import catalog_of, desk, index_of  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
     KEY,
+    SEGMENT,
     URL,
     FakeNode,
     FakeTiled,
@@ -47,6 +48,9 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
 
 #: The line the owner of the experiment IPTS-00001 sends.
 ADDRESS = f"{URL}/projects/isaac/IPTS-00001"
+
+#: The same experiment's address under the facility's node.
+FACILITY = f"{URL}/neutrons/REF_L/IPTS-00001"
 
 
 @pytest.fixture
@@ -67,6 +71,17 @@ def joining(address: str = ADDRESS, answers: str = ""):
 def settings() -> str:
     """The person's ``~/.nrw``."""
     return env_module.USER_ENV_PATH.read_text(encoding="utf-8")
+
+
+def on_the_facilitys_node(fake: FakeTiled) -> FakeNode:
+    """IPTS-00001 under ``neutrons/REF_L`` on the fake server, logged in."""
+    fake.context.kept = True
+    experiment = FakeNode(tags=("neutrons",))
+    fake.root.children["neutrons"] = FakeNode(
+        {"REF_L": FakeNode({"IPTS-00001": experiment})}
+    )
+    experiment.share(fake.root.log)
+    return experiment
 
 
 # --------------------------------------------------------------------------
@@ -128,7 +143,7 @@ def test_parse_address_says_why_in_its_own_error() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_join_saves_the_server_makes_the_project_pulls_it_and_serves_it(
+def test_join_saves_the_server_and_node_makes_the_project_pulls_it_and_serves_it(
     project: Path, desk: Path, tiled: FakeTiled, experiment: FakeNode, served: list
 ) -> None:
     """A collaborator's whole start, on a machine with no ``~/.nrw``."""
@@ -142,14 +157,105 @@ def test_join_saves_the_server_makes_the_project_pulls_it_and_serves_it(
 
     made = desk / "IPTS-00001"
     assert shown.exit_code == 0, shown.output
-    assert settings() == f"TILED_URL={URL}\nTILED_EXPERIMENT_PATH=projects/isaac\n"
+    assert settings() == f"TILED_URL={URL}\n"
     assert stat.S_IMODE(env_module.USER_ENV_PATH.stat().st_mode) == 0o600
+    own = made / ".env"
+    assert own.read_text(encoding="utf-8") == "TILED_EXPERIMENT_PATH=projects/isaac\n"
+    assert stat.S_IMODE(own.stat().st_mode) == 0o600
+    assert "IPTS-00001/.env: added TILED_EXPERIMENT_PATH=projects/isaac" in shown.output
     assert f"Logged in to {URL} as someone@ornl.gov (globus)." in shown.output
     assert catalog_of(made).runs[RunKey(234277)].condition == "OCV"
     assert index_of(made).find(A)["chisq"] == 1.2
     # A project just made has no catalog of its own to lose: no question.
     assert "Write Tiled's copy" not in shown.output
     assert served == [{"root": str(made), "open_page": "/experiment"}]
+
+
+def test_join_copies_no_reduced_file(
+    desk: Path, tiled: FakeTiled, experiment: FakeNode, served: list
+) -> None:
+    """Reduced files are the person's to choose: join pulls the catalog and
+    the fits alone."""
+    node = FakeNode(content=b"0.01 1.0 0.1\n")
+    node.key = SEGMENT
+    experiment.children["autoreduction"] = FakeNode({SEGMENT: node})
+
+    shown = joining()
+
+    made = desk / "IPTS-00001"
+    assert shown.exit_code == 0, shown.output
+    assert not list(made.rglob(SEGMENT))
+    assert "No reduced file was copied" in shown.output
+    assert "nrw tiled pull --data --runs RUN" in shown.output
+
+
+def test_join_under_the_facilitys_node_saves_it_in_the_project_alone(
+    desk: Path, tiled: FakeTiled, served: list
+) -> None:
+    """The person's other projects keep the node they read from ``~/.nrw``."""
+    on_the_facilitys_node(tiled)
+    before = settings()
+
+    shown = joining(FACILITY)
+
+    made = desk / "IPTS-00001"
+    assert shown.exit_code == 0, shown.output
+    assert "[y/N]" not in shown.output
+    assert settings() == before
+    assert (made / ".env").read_text(encoding="utf-8") == (
+        "TILED_EXPERIMENT_PATH=neutrons/REF_L\n"
+    )
+    assert server(made).experiment_path("IPTS-00001") == "neutrons/REF_L/IPTS-00001"
+    assert server(desk).experiments == "projects/isaac"
+    assert served == [{"root": str(made), "open_page": "/experiment"}]
+
+
+def test_a_node_in_the_persons_settings_is_left_for_their_other_projects(
+    desk: Path, tiled: FakeTiled, experiment: FakeNode, served: list
+) -> None:
+    own_settings("TILED_EXPERIMENT_PATH=facility/ref_l\n")
+    before = settings()
+
+    shown = joining()
+
+    made = desk / "IPTS-00001"
+    assert shown.exit_code == 0, shown.output
+    assert "[y/N]" not in shown.output and settings() == before
+    assert server(made).experiments == "projects/isaac"
+
+
+def test_joining_a_project_under_another_node_asks_first_and_a_no_does_nothing(
+    project: Path, tiled: FakeTiled, served: list, monkeypatch
+) -> None:
+    on_the_facilitys_node(tiled)
+    monkeypatch.chdir(project)
+
+    shown = joining(FACILITY, answers="n\n")
+
+    assert shown.exit_code == 1
+    assert "This project's experiment is under projects/isaac (nrw's default)" in (
+        shown.output
+    )
+    assert "moves it to neutrons/REF_L" in shown.output
+    assert "Nothing was written or pulled." in shown.output
+    assert not (project / ".env").exists() and served == []
+
+
+def test_a_project_moved_to_another_node_keeps_the_rest_of_its_env(
+    project: Path, tiled: FakeTiled, served: list, monkeypatch
+) -> None:
+    on_the_facilitys_node(tiled)
+    monkeypatch.chdir(project)
+    project_env(project, "# mine\nTILED_EXPERIMENT_PATH=projects/isaac\nX=1\n")
+
+    shown = joining(FACILITY, answers="y\n")
+
+    assert shown.exit_code == 0, shown.output
+    assert "under projects/isaac (.env)" in shown.output
+    assert (project / ".env").read_text(encoding="utf-8") == (
+        "# mine\nTILED_EXPERIMENT_PATH=neutrons/REF_L\nX=1\n"
+    )
+    assert server(project).experiments == "neutrons/REF_L"
 
 
 def test_join_logs_in_when_no_login_is_kept(
@@ -188,7 +294,8 @@ def test_joining_again_updates_the_same_project_and_writes_no_setting(
     made = desk / "IPTS-00001"
     assert first.exit_code == 0, first.output
     assert second.exit_code == 0, second.output
-    assert "~/.nrw:" in first.output and "~/.nrw:" not in second.output
+    assert ".env: added" in first.output and ".env:" not in second.output
+    assert "~/.nrw:" not in first.output + second.output
     assert [folder.name for folder in desk.iterdir()] == ["IPTS-00001"]
     # A project there already is asked, as a pull asks.
     assert "Write Tiled's copy over this project's catalog" in second.output
@@ -208,8 +315,7 @@ def test_join_changes_no_other_line_of_the_persons_settings(
 
     assert shown.exit_code == 0, shown.output
     assert env_module.USER_ENV_PATH.read_bytes() == (
-        b"# mine\r\nLLM_PROVIDER=claude_code\r\nTILED_URL=https://tiled.example.org"
-        b"\r\nTILED_EXPERIMENT_PATH=projects/isaac\r\n"
+        b"# mine\r\nLLM_PROVIDER=claude_code\r\nTILED_URL=https://tiled.example.org\r\n"
     )
     assert stat.S_IMODE(env_module.USER_ENV_PATH.stat().st_mode) == 0o640
 
@@ -223,10 +329,9 @@ def untouched(desk: Path, tiled: FakeTiled, served: list) -> bool:
     ("nrw", "aure", "named"),
     [
         ("TILED_URL=https://other.example.org\n", None, "https://other.example.org"),
-        ("TILED_EXPERIMENT_PATH=facility/ref_l\n", None, "under facility/ref_l"),
         (None, "TILED_URL=https://other.example.org\n", "https://other.example.org"),
     ],
-    ids=["another-server", "another-node", "a-server-in-aure"],
+    ids=["another-server", "a-server-in-aure"],
 )
 def test_join_asks_before_changing_what_other_projects_use_and_a_no_does_nothing(
     desk: Path,
@@ -284,9 +389,7 @@ def test_a_key_is_sent_to_the_address_once_the_person_says_it_is_its(
 
     assert shown.exit_code == 0, shown.output
     assert set(tiled.asked) == {(URL, KEY)}
-    assert settings() == (
-        f"TILED_API_KEY={KEY}\nTILED_URL={URL}\nTILED_EXPERIMENT_PATH=projects/isaac\n"
-    )
+    assert settings() == f"TILED_API_KEY={KEY}\nTILED_URL={URL}\n"
 
 
 def test_a_key_and_another_server_are_asked_about_in_one_question(
@@ -310,7 +413,7 @@ def test_join_replaces_another_server_once_the_person_says_so(
     shown = joining(answers="y\n")
 
     assert shown.exit_code == 0, shown.output
-    assert settings() == f"TILED_URL={URL}\nTILED_EXPERIMENT_PATH=projects/isaac\n"
+    assert settings() == f"TILED_URL={URL}\n"
     assert server(desk).url == URL
 
 
@@ -361,20 +464,22 @@ def test_a_key_in_the_shell_does_not_hide_the_one_other_projects_send(
     assert settings() == before and untouched(desk, tiled, served)
 
 
-def test_a_node_named_here_alone_is_asked_about_for_other_projects(
+def test_a_project_under_the_addresss_node_already_is_joined_without_a_question(
     project: Path, tiled: FakeTiled, served: list, monkeypatch
 ) -> None:
     """`~/.nrw` names the same server with nrw's default node; the project's
     `.env` names another, which the address names too."""
+    on_the_facilitys_node(tiled)
     monkeypatch.chdir(project)
-    project_env(project, "TILED_EXPERIMENT_PATH=facility/ref_l\n")
+    project_env(project, "TILED_EXPERIMENT_PATH=neutrons/REF_L\n")
     before = settings()
 
-    shown = joining(f"{URL}/facility/ref_l/IPTS-00001", answers="n\n")
+    shown = joining(FACILITY)
 
-    assert shown.exit_code == 1
-    assert "with its experiments under projects/isaac" in shown.output
-    assert settings() == before and served == [] and tiled.asked == []
+    assert shown.exit_code == 0, shown.output
+    assert "[y/N]" not in shown.output and ".env:" not in shown.output
+    assert settings() == before
+    assert served == [{"root": str(project), "open_page": "/experiment"}]
 
 
 @pytest.mark.parametrize(
