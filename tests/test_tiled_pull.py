@@ -803,8 +803,9 @@ def test_no_reduced_data_on_tiled_is_said_and_the_rest_is_pulled(
 
     assert shown.exit_code == 0, shown.output
     assert (
-        "projects/isaac/IPTS-00001/autoreduction is not on Tiled, or not shared "
-        "with this login: no reduced file to copy."
+        "Neither projects/isaac/IPTS-00001/reduced nor projects/isaac/IPTS-00001/"
+        "autoreduction is on Tiled, or shared with this login: no reduced file "
+        "to copy."
     ) in shown.output
     assert catalog_of(colleague).runs[RunKey(234277)].condition == "OCV"
     assert index_of(colleague).find(A)["chisq"] == 1.2

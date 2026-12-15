@@ -94,7 +94,10 @@ class FakeNode:
         """What the client keeps of the node: its own address, and its tags as
         a tiled 0.2.23 server sends them."""
         return {
-            "attributes": {"access_tags": list(self.tags)},
+            "attributes": {
+                "access_tags": list(self.tags),
+                "structure_family": "container" if self.content is None else "bytes",
+            },
             "links": {"self": f"{URL}/api/v1/metadata/{self.key}"},
         }
 
@@ -1296,6 +1299,64 @@ def reduced(fake: FakeTiled, files: dict[str, bytes]) -> FakeNode:
     return experiment
 
 
+#: The facility's node, which experiments are under as it registers them.
+FACILITY_NODE = "neutrons/REF_L"
+
+#: A file the facility's reduction writes beside the reduced files.
+TEMPLATE = "REF_L_234280_auto_template.xml"
+
+#: Two runs on the facility's node: the first reduced twice, the newest
+#: reduction keeping its file in a folder; the second once, with a template.
+REDUCTIONS: dict[str, dict[str, dict[str, Any]]] = {
+    "234277": {
+        "20261210T170000Z": {SEGMENT: b"first"},
+        "20261210T180000Z": {"new_reduction": {SEGMENT: b"again"}},
+    },
+    "234280": {"20261210T190000Z": {OTHER_RUN: b"x", TEMPLATE: b"<x/>"}},
+}
+
+
+def folder_of(files: dict[str, Any]) -> FakeNode:
+    """A container of *files*: bytes, each a file; a dict, a folder of them."""
+    nodes = {}
+    for name, held in files.items():
+        node = folder_of(held) if isinstance(held, dict) else FakeNode(content=held)
+        node.key = name
+        nodes[name] = node
+    return FakeNode(nodes)
+
+
+def facility(
+    fake: FakeTiled, runs: dict[str, dict[str, dict[str, Any]]] | None = None
+) -> FakeNode:
+    """IPTS-00001 under the facility's node, tagged as the facility tags it:
+    its ``reduced/`` holding *runs*, each run's reductions by name, oldest
+    first, and ``latest``, a copy of the newest naming it. No ``reduced/``
+    without *runs*."""
+    reduced = {}
+    for run, versions in (runs or {}).items():
+        children = {version: folder_of(files) for version, files in versions.items()}
+        newest = list(versions)[-1]
+        latest = folder_of(versions[newest])
+        latest.metadata = {"version": newest}
+        reduced[run] = FakeNode({**children, "latest": latest})
+    experiment = FakeNode(
+        {"reduced": FakeNode(reduced)} if runs is not None else {},
+        tags=("neutrons",),
+    )
+    fake.root.children["neutrons"] = FakeNode(
+        {"REF_L": FakeNode({"IPTS-00001": experiment})}
+    )
+    experiment.share(fake.root.log)
+    return experiment
+
+
+def on_the_facilitys_node(project: Path) -> None:
+    """The project's experiment under the facility's node, as `nrw join`
+    names it."""
+    project_env(project, f"TILED_EXPERIMENT_PATH={FACILITY_NODE}\n")
+
+
 def pulled(project: Path, folder: Path, *args: str):
     return nrw("pull", "--data", "--root", str(project), "--into", str(folder), *args)
 
@@ -1593,7 +1654,88 @@ def test_an_experiment_with_no_reduced_data_on_tiled_says_so(
 
     shown = pulled(project, away)
 
-    assert shown.exit_code == 1 and "autoreduction is not on Tiled" in shown.output
+    assert shown.exit_code == 1
+    assert (
+        "Neither projects/isaac/IPTS-00001/reduced nor "
+        "projects/isaac/IPTS-00001/autoreduction is on Tiled" in shown.output
+    )
+
+
+def test_a_facility_nodes_reduced_files_are_each_runs_newest_at_any_depth(
+    tiled: FakeTiled,
+) -> None:
+    from nr_workbench.tiled.data import reduced_by_run, reduced_files
+
+    experiment = facility(tiled, REDUCTIONS)
+
+    found = reduced_files(experiment)
+
+    assert found is not None and found.tree == "reduced"
+    newest = "reduced/234277/20261210T180000Z/new_reduction"
+    assert {name: file.path for name, file in found.files.items()} == {
+        SEGMENT: f"{newest}/{SEGMENT}",
+        OTHER_RUN: f"reduced/234280/20261210T190000Z/{OTHER_RUN}",
+        TEMPLATE: f"reduced/234280/20261210T190000Z/{TEMPLATE}",
+    }
+    assert found.files[SEGMENT].node.content == b"again"
+    # Of the files, the reduction's own, by run: what records link.
+    assert reduced_by_run(experiment) == {
+        234277: {SEGMENT: f"{newest}/{SEGMENT}"},
+        234280: {OTHER_RUN: f"reduced/234280/20261210T190000Z/{OTHER_RUN}"},
+    }
+
+
+def test_a_latest_naming_no_reduction_of_its_run_is_linked_as_latest(
+    tiled: FakeTiled,
+) -> None:
+    from nr_workbench.tiled.data import reduced_files
+
+    experiment = facility(tiled, {"234280": {"20261210T190000Z": {OTHER_RUN: b"x"}}})
+    experiment["reduced/234280/latest"].metadata = {"version": "elsewhere"}
+
+    found = reduced_files(experiment)
+
+    assert found is not None
+    assert found.files[OTHER_RUN].path == f"reduced/234280/latest/{OTHER_RUN}"
+
+
+def test_a_pull_from_the_facilitys_node_copies_each_runs_newest_files(
+    project: Path, tiled: FakeTiled, away: Path
+) -> None:
+    on_the_facilitys_node(project)
+    facility(tiled, REDUCTIONS)
+
+    shown = pulled(project, away)
+
+    assert shown.exit_code == 0, shown.output
+    assert f"{FACILITY_NODE}/IPTS-00001/reduced -> {away}: 2 file(s)" in shown.output
+    assert (away / SEGMENT).read_bytes() == b"again"
+    assert (away / OTHER_RUN).read_bytes() == b"x"
+    assert not (away / TEMPLATE).exists()
+
+
+def test_a_push_to_the_facilitys_node_links_each_run_to_its_newest_files(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    catalogued(project)
+    on_the_facilitys_node(project)
+    experiment = facility(tiled, REDUCTIONS)
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    place = f"{FACILITY_NODE}/IPTS-00001"
+    assert ("create", "context", "neutrons") in tiled.root.log
+    assert experiment["context/runs/234277-steady"].metadata["links"]["data"] == [
+        f"{place}/reduced/234277/20261210T180000Z/new_reduction/{SEGMENT}"
+    ]
+    assert experiment["context/runs/234280-steady"].metadata["links"]["data"] == [
+        f"{place}/reduced/234280/20261210T190000Z/{OTHER_RUN}"
+    ]
+    status = json.loads(nrw("status", "--root", str(project), "--json").output)
+    assert len(status["records"]["same"]) == 3
+    assert status["data"]["files"] == 2
 
 
 def test_status_says_which_reduced_files_on_tiled_the_data_folder_lacks(

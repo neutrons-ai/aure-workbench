@@ -83,10 +83,14 @@ Rules a source must keep:
   watched and no other.
 
 **Where Tiled keeps an experiment.** On the facility server an experiment is
-the container `projects/isaac/IPTS-<n>/`, which another process makes
-(`TILED_EXPERIMENT_PATH` names another node than `projects/isaac`). Its
-`autoreduction/` holds the reduced files as flat `bytes` nodes, named as the
-files in `new_reduction/`, which carry no metadata. A Tiled *source* is not
+a container another process makes: the facility's `neutrons/REF_L/IPTS-<n>/`,
+or a project's `projects/isaac/IPTS-<n>/` (`TILED_EXPERIMENT_PATH` names the
+node it is under, `projects/isaac` when none is named). The facility's keeps
+the reduced files in `reduced/<run>/`: a node per reduction of the run, named
+for its time, and `latest`, the newest, each holding that reduction's files
+as `bytes` nodes, sometimes in a folder (`new_reduction/`); nrw reads each
+run's newest. A project's keeps them in `autoreduction/`, as flat `bytes`
+nodes named as the files. A Tiled *source* is not
 planned: the folder stays the source, and away from the mount `nrw tiled pull
 --data` copies those files into it ([Tiled](#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled),
 below). Nor is a Tiled feed: nothing the poller runs talks to Tiled.
@@ -255,7 +259,7 @@ Content-Security-Policy, that only its own scripts run. Other commands that chan
 
 `nrw tiled pull` with none of `--context`, `--data` and `--fits` pulls all
 three. Reduced files that cannot be copied, because Tiled has no
-`autoreduction/` for the experiment yet or the data folder is not one nrw
+`reduced/` or `autoreduction/` for the experiment yet or the data folder is not one nrw
 can write (the facility's mount, for one), are then said, and the catalog and
 the fits are still pulled. With `--data`, either stops the pull.
 
@@ -281,7 +285,8 @@ from. Last, it finds the experiment on the address's server.
 and `samples/`, with one container per record: nrw's fields are its metadata,
 and one spec names it (`context-run` or `context-sample`, version 2). Each
 record links what it is joined to, as paths on the server: a run its sample
-and its files in `autoreduction/`, a sample its fits, a fit its sample, its
+and its files in `reduced/` (of the run's newest reduction) or
+`autoreduction/`, a sample its fits, a fit its sample, its
 runs and each reduced file it read; `ipts`, `sample_id`, `run`, `runs`,
 `labels` and `starred` are top-level fields, for search. `context/` and
 `analysis/` each carry a header (`ipts`, `written_by`, `server`, `node`,

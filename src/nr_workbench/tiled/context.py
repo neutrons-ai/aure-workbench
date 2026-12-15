@@ -22,7 +22,7 @@ says what each field is and which query answers which question.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,10 +35,6 @@ CONTEXT = "context"
 RUNS = "runs"
 SAMPLES = "samples"
 ANALYSIS = "analysis"
-
-#: The facility's reduced files, in the experiment's own node: read, never
-#: written, by nrw.
-AUTOREDUCTION = "autoreduction"
 
 #: Where in ``context/``'s own metadata the experiment's context is kept:
 #: one key, so nrw's three fields sit apart from what other programs write
@@ -256,7 +252,11 @@ def plan_experiment(catalog: Catalog, remote: Remote) -> ExperimentPlan:
 
 
 def records_of(
-    catalog: Catalog, *, ipts: str, node: str, reduced: Mapping[int, Sequence[str]]
+    catalog: Catalog,
+    *,
+    ipts: str,
+    node: str,
+    reduced: Mapping[int, Mapping[str, str]],
 ) -> list[Record]:
     """The catalog's records as a push writes them: samples, then runs, so a
     reader never meets a run whose sample is not there yet.
@@ -265,7 +265,8 @@ def records_of(
         catalog: The project's catalog.
         ipts: The experiment.
         node: Its own node's path, which every link is under.
-        reduced: The reduced files in ``autoreduction/``, by run
+        reduced: The reduced files in the experiment's node, by run, each
+            one's path there by name
             (:func:`~nr_workbench.tiled.data.reduced_by_run`): a run's record
             links each of its own.
     """
@@ -300,8 +301,8 @@ def records_of(
                         else None
                     ),
                     "data": [
-                        path_in(node, AUTOREDUCTION, name)
-                        for name in reduced.get(key.run, ())
+                        path_in(node, where)
+                        for where in reduced.get(key.run, {}).values()
                     ],
                 },
             },

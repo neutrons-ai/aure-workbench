@@ -343,7 +343,7 @@ def _analysis_status(
     *,
     ipts: str,
     path: str,
-    reduced: dict[int, list[str]],
+    reduced: dict[int, dict[str, str]],
 ) -> dict[str, Any]:
     """``analysis/`` on Tiled against this project's fits; *path* is the
     experiment's node."""
@@ -381,15 +381,13 @@ def _analysis_status(
 def _data_status(experiment: Any, project: Path) -> dict[str, Any]:
     """The reduced files in *experiment* on Tiled against the data folder
     nrw.toml names: what `nrw tiled pull --data` would copy into it."""
-    from nr_workbench.tiled.data import autoreduction_of, plan_pull, run_of
+    from nr_workbench.tiled.data import plan_pull, reduced_files, run_of
 
     folder = _folder_of(project)
-    autoreduction = autoreduction_of(experiment)
-    missing, held = (
-        plan_pull(autoreduction, folder) if autoreduction is not None else ([], 0)
-    )
+    found = reduced_files(experiment)
+    missing, held = plan_pull(found.files, folder) if found is not None else ([], 0)
     return {
-        "on_tiled": autoreduction is not None,
+        "on_tiled": found is not None,
         "folder": str(folder) if folder is not None else None,
         "files": len(missing) + held,
         "held": held,
@@ -1313,19 +1311,28 @@ def _pull_data(
     """Each reduced file on Tiled the data folder lacks, copied in from the
     experiment at *path*. Tiled holding none stops the pull when the reduced
     files are *required*, and is said when they are not."""
-    from nr_workbench.tiled.data import AUTOREDUCTION, autoreduction_of, plan_pull, pull
+    from nr_workbench.tiled.data import (
+        AUTOREDUCTION,
+        REDUCED,
+        plan_pull,
+        pull,
+        reduced_files,
+    )
     from nr_workbench.tiled.server import TiledSyncError
 
     assert folder is not None
-    where = f"{path}/{AUTOREDUCTION}"
-    autoreduction = autoreduction_of(experiment) if experiment is not None else None
-    if autoreduction is None:
-        absent = f"{where} is not on Tiled, or not shared with this login"
+    found = reduced_files(experiment) if experiment is not None else None
+    if found is None:
+        absent = (
+            f"Neither {path}/{REDUCED} nor {path}/{AUTOREDUCTION} is on Tiled, "
+            "or shared with this login"
+        )
         if required:
             raise TiledSyncError(f"{absent}: nothing was copied.")
         click.echo(f"{absent}: no reduced file to copy.")
         return
-    missing, held = plan_pull(autoreduction, folder, runs=runs)
+    where = f"{path}/{found.tree}"
+    missing, held = plan_pull(found.files, folder, runs=runs)
     click.echo(
         f"{where} -> {folder}: {len(missing)} file(s) to copy, {held} held "
         "already (left as they are: delete one to copy it again)"

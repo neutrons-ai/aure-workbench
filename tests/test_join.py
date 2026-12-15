@@ -41,6 +41,7 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     FakeNode,
     FakeTiled,
     catalogued,
+    facility,
     own_settings,
     project_env,
     tiled,
@@ -73,15 +74,10 @@ def settings() -> str:
     return env_module.USER_ENV_PATH.read_text(encoding="utf-8")
 
 
-def on_the_facilitys_node(fake: FakeTiled) -> FakeNode:
+def logged_in_on_the_facilitys_node(fake: FakeTiled) -> FakeNode:
     """IPTS-00001 under ``neutrons/REF_L`` on the fake server, logged in."""
     fake.context.kept = True
-    experiment = FakeNode(tags=("neutrons",))
-    fake.root.children["neutrons"] = FakeNode(
-        {"REF_L": FakeNode({"IPTS-00001": experiment})}
-    )
-    experiment.share(fake.root.log)
-    return experiment
+    return facility(fake)
 
 
 # --------------------------------------------------------------------------
@@ -193,7 +189,7 @@ def test_join_under_the_facilitys_node_saves_it_in_the_project_alone(
     desk: Path, tiled: FakeTiled, served: list
 ) -> None:
     """The person's other projects keep the node they read from ``~/.nrw``."""
-    on_the_facilitys_node(tiled)
+    logged_in_on_the_facilitys_node(tiled)
     before = settings()
 
     shown = joining(FACILITY)
@@ -227,7 +223,7 @@ def test_a_node_in_the_persons_settings_is_left_for_their_other_projects(
 def test_joining_a_project_under_another_node_asks_first_and_a_no_does_nothing(
     project: Path, tiled: FakeTiled, served: list, monkeypatch
 ) -> None:
-    on_the_facilitys_node(tiled)
+    logged_in_on_the_facilitys_node(tiled)
     monkeypatch.chdir(project)
 
     shown = joining(FACILITY, answers="n\n")
@@ -244,7 +240,7 @@ def test_joining_a_project_under_another_node_asks_first_and_a_no_does_nothing(
 def test_a_project_moved_to_another_node_keeps_the_rest_of_its_env(
     project: Path, tiled: FakeTiled, served: list, monkeypatch
 ) -> None:
-    on_the_facilitys_node(tiled)
+    logged_in_on_the_facilitys_node(tiled)
     monkeypatch.chdir(project)
     project_env(project, "# mine\nTILED_EXPERIMENT_PATH=projects/isaac\nX=1\n")
 
@@ -469,7 +465,7 @@ def test_a_project_under_the_addresss_node_already_is_joined_without_a_question(
 ) -> None:
     """`~/.nrw` names the same server with nrw's default node; the project's
     `.env` names another, which the address names too."""
-    on_the_facilitys_node(tiled)
+    logged_in_on_the_facilitys_node(tiled)
     monkeypatch.chdir(project)
     project_env(project, "TILED_EXPERIMENT_PATH=neutrons/REF_L\n")
     before = settings()
