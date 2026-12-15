@@ -563,21 +563,27 @@ def run_push(
     root: str | None = None,
     only: str | None = None,
     dry_run: bool = False,
+    overwrite: bool = False,
     yes: bool = False,
 ) -> None:
     """Write this project's catalog to ``context/``, and its starred and final
     fits to ``analysis/``, in its experiment's node on Tiled.
 
-    The last writer wins: each record that differs is written over Tiled's
-    copy, keeping the fields other programs keep on it; one that matches is
-    left alone. One confirmation covers both trees. ``--only`` narrows the
-    push to one; ``--dry-run`` says what would be written, and writes nothing.
+    Each record that differs is written over Tiled's copy, keeping the fields
+    other programs keep on it; one that matches is left alone. One whose copy
+    on Tiled changed since the two sides last agreed, or that differs when
+    nothing says they agreed (:func:`~nr_workbench.tiled.sync.changed_on_tiled`),
+    is held back and named, for ``nrw tiled sync``; ``--overwrite`` writes it
+    too. One confirmation covers both trees. ``--only`` narrows the push to
+    one; ``--dry-run`` says what would be written, and writes nothing.
     """
+    from nr_workbench.experiment.changelog import EXPERIMENT_RECORD
     from nr_workbench.project.layout import ProjectLayout
     from nr_workbench.provenance.index import FitIndex
     from nr_workbench.tiled.analysis import ANALYSIS, ANALYSIS_TREE, fit_records
     from nr_workbench.tiled.context import (
         CONTEXT,
+        ExperimentPlan,
         facility_runs,
         plan_experiment,
         plan_push,
@@ -586,12 +592,14 @@ def run_push(
         records_of,
     )
     from nr_workbench.tiled.data import reduced_by_run
+    from nr_workbench.tiled.fit_sync import base_of, fit_name, fit_states
     from nr_workbench.tiled.server import (
         TiledSyncError,
         connect,
         experiment_node,
         identity,
     )
+    from nr_workbench.tiled.sync import SyncBase, changed_on_tiled, states
 
     project = _project(root)
     ipts = _ipts(project)
@@ -622,6 +630,8 @@ def run_push(
         remote = remote_fits = context_plan = None
         planned: list[Any] = []
         planned_fits: list[Any] = []
+        held: list[Any] = []
+        held_fits: list[Any] = []
         if with_catalog:
             remote = read_remote(experiment, path=path)
             planned = plan_push(
@@ -635,8 +645,20 @@ def run_push(
                 remote,
             )
             context_plan = plan_experiment(catalog, remote)
+            if not overwrite:
+                base = SyncBase(project, f"{place}/{CONTEXT}")
+                changed = {
+                    state.name: state
+                    for state in changed_on_tiled(
+                        states(catalog, remote, base.load(), base.revs())
+                    )
+                }
+                planned, held = _held_back(planned, changed, lambda r: r.path)
+                if context_plan.writes and EXPERIMENT_RECORD in changed:
+                    held.insert(0, changed[EXPERIMENT_RECORD])
+                    context_plan = ExperimentPlan("none")
             _echo_context_push(
-                f"{place}/{CONTEXT}", planned, context_plan, _shown_in(path)
+                f"{place}/{CONTEXT}", planned, context_plan, _shown_in(path), held
             )
         if with_fits:
             if not dry_run:
@@ -658,8 +680,14 @@ def run_push(
                 pushed_as=pushed_as,
             )
             planned_fits = plan_push(fits, remote_fits, ANALYSIS_TREE)
-            if planned_fits or left:
-                _echo_fits_push(f"{place}/{ANALYSIS}", planned_fits, left)
+            if not overwrite:
+                found = fit_states(project, remote_fits, base_of(project, place).load())
+                changed = {state.name: state for state in changed_on_tiled(found)}
+                planned_fits, held_fits = _held_back(
+                    planned_fits, changed, lambda r: fit_name(r.key)
+                )
+            if planned_fits or left or held_fits:
+                _echo_fits_push(f"{place}/{ANALYSIS}", planned_fits, left, held_fits)
             else:
                 click.echo(
                     f"{place}/{ANALYSIS}: no fit is starred or final, so none is pushed"
@@ -668,17 +696,20 @@ def run_push(
             _changes(planned) or context_plan.writes
         )
         writes_fits = bool(_changes(planned_fits))
+        held_back = len(held) + len(held_fits)
         if not writes_context and not writes_fits:
-            held = ["this catalog"] if with_catalog else []
+            alike = ["this catalog"] if with_catalog else []
             if planned_fits:
-                held.append("these fits")
-            if held:
-                click.echo(f"Tiled already holds {' and '.join(held)}.")
+                alike.append("these fits")
+            if alike and not held_back:
+                click.echo(f"Tiled already holds {' and '.join(alike)}.")
             if not dry_run and remote is not None and catalog is not None:
                 _agreed(project, f"{place}/{CONTEXT}", catalog, remote)
+            _say_held_back(held_back)
             return
         if dry_run:
             click.echo("Nothing written (--dry-run).")
+            _say_held_back(held_back)
             return
         if not yes:
             click.confirm(
@@ -722,6 +753,33 @@ def run_push(
             )
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
             _keep_fits_agreed(project, place, experiment)
+    _say_held_back(held_back)
+
+
+def _held_back(
+    planned: list[Any], changed: Mapping[str, Any], name_of: Callable[[Any], str]
+) -> tuple[list[Any], list[Any]]:
+    """*planned* without each record it would write over a copy on Tiled in
+    *changed* (states by name, :func:`~nr_workbench.tiled.sync.changed_on_tiled`),
+    each record named by *name_of*; and the states of those left out."""
+    kept, held = [], []
+    for item in planned:
+        state = changed.get(name_of(item.record))
+        if state is not None and item.action != "same":
+            held.append(state)
+        else:
+            kept.append(item)
+    return kept, held
+
+
+def _say_held_back(count: int) -> None:
+    """What to do about the records a push held back, when it held any."""
+    if count:
+        click.echo(
+            f"Held back {count} record(s) changed on Tiled, marked above: `nrw "
+            "tiled sync` takes Tiled's changes and keeps yours; `nrw tiled push "
+            "--overwrite` writes yours over them."
+        )
 
 
 def run_history(
@@ -1102,7 +1160,8 @@ def _stop_on(conflicts: list[Any], *, unpushed: bool = False) -> None:
         raise click.ClickException(
             f"{len(conflicts)} conflict(s) left as they are. Resolve each on the "
             "Experiment page of `nrw serve` (Tiled panel, Resolve…); or keep this "
-            "project's with `nrw tiled push --only context`, or Tiled's with "
+            "project's with `nrw tiled push --only context --overwrite`, or "
+            "Tiled's with "
             "`nrw tiled pull --context`, for every record at once."
         )
     if unpushed:
@@ -1117,20 +1176,27 @@ def _changes(planned: list[Any]) -> list[Any]:
     return [item for item in planned if item.action != "same"]
 
 
-def _tally(actions: list[str]) -> str:
-    """``2 new, 1 changed, 85 the same``: what a push or a pull does."""
+def _tally(actions: list[str], held: int = 0) -> str:
+    """``2 new, 1 changed, 85 the same``: what a push or a pull does, and how
+    many records a push holds back, when it holds any."""
     return (
         f"{actions.count('create')} new, {actions.count('replace')} changed, "
         f"{actions.count('same')} the same"
-    )
+    ) + (f", {held} held back" if held else "")
 
 
 def _echo_context_push(
-    place: str, planned: list[Any], context_plan: Any, shown: Callable[[str], str]
+    place: str,
+    planned: list[Any],
+    context_plan: Any,
+    shown: Callable[[str], str],
+    held: list[Any] | None = None,
 ) -> None:
     """What a push writes in ``context/``, for a person, each record's path
-    *shown* as Tiled names it."""
-    click.echo(f"{place}: {_tally([item.action for item in planned])}")
+    *shown* as Tiled names it; and each record it holds back, by its state
+    (:func:`_held_back`)."""
+    held = held or []
+    click.echo(f"{place}: {_tally([item.action for item in planned], len(held))}")
     if context_plan.writes:
         mark = "+" if context_plan.action == "create" else "~"
         click.echo(
@@ -1139,19 +1205,28 @@ def _echo_context_push(
     for item in _changes(planned):
         mark = "+" if item.action == "create" else "~"
         click.echo(f"  {mark} {shown(item.record.path)}")
+    _echo_states(held, shown=shown)
 
 
-def _echo_fits_push(place: str, planned: list[Any], left: list[Any]) -> None:
-    """What a push writes in ``analysis/``, for a person."""
+def _echo_fits_push(
+    place: str,
+    planned: list[Any],
+    left: list[Any],
+    held: list[Any] | None = None,
+) -> None:
+    """What a push writes in ``analysis/``, for a person; and each fit it
+    holds back, by its state (:func:`_held_back`)."""
     from nr_workbench.tiled.analysis import label_of
 
-    click.echo(f"{place}: {_tally([item.action for item in planned])}")
+    held = held or []
+    click.echo(f"{place}: {_tally([item.action for item in planned], len(held))}")
     for item in _changes(planned):
         label = label_of(dict(item.record.fields))
         if item.action == "create":
             click.echo(f"  + {item.record.path}  ({label})")
         else:
             click.echo(f"  ~ {item.record.path}  ({label}; {', '.join(item.changed)})")
+    _echo_states(held)
     for fit in left:
         click.echo(f"  left: {fit.fit_id}, {fit.why}")
 

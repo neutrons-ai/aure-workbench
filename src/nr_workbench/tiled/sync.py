@@ -231,6 +231,19 @@ def held(catalog: Catalog, remote: Remote) -> set[str]:
     return set(here_fields(catalog)) | set(tiled_fields(remote))
 
 
+def changed_on_tiled(found: Iterable[RecordState]) -> list[RecordState]:
+    """The records held on both sides whose copy on Tiled changed since both
+    last agreed: taken, merged or a conflict. Without a base, each the two
+    sides hold differently: nothing says Tiled's did not change."""
+    return [
+        state
+        for state in found
+        if state.state in (THEIRS, BOTH, CONFLICT)
+        and state.here is not None
+        and state.tiled is not None
+    ]
+
+
 def agreed(found: Iterable[RecordState]) -> dict[str, dict[str, Any]]:
     """The records whose two sides say the same, by name, with their fields:
     what to keep as their base."""

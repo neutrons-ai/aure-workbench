@@ -976,7 +976,7 @@ def test_a_push_of_what_tiled_holds_already_writes_nothing(
     assert tiled.root.log == before
 
 
-def test_the_last_writer_wins_and_another_programs_fields_stay(
+def test_an_overwrite_writes_over_tileds_copy_and_another_programs_fields_stay(
     project: Path, tiled: FakeTiled, ready: FakeNode
 ) -> None:
     pushed(project)
@@ -993,7 +993,7 @@ def test_the_last_writer_wins_and_another_programs_fields_stay(
         how="test",
     )
 
-    shown = pushed(project)
+    shown = pushed(project, "--overwrite")
 
     assert shown.exit_code == 0, shown.output
     assert "0 new, 1 changed, 2 the same" in shown.output

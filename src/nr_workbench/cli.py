@@ -1004,12 +1004,19 @@ def tiled_history_command(**kwargs: object) -> None:
 @click.option(
     "--dry-run", is_flag=True, help="Say what would be written; write nothing."
 )
+@click.option(
+    "--overwrite",
+    is_flag=True,
+    help="Write the records changed on Tiled over Tiled's copy too.",
+)
 @click.option("--yes", is_flag=True, help="Skip the confirmation.")
 def tiled_push_command(**kwargs: object) -> None:
     """Write the catalog to context/, and the starred and final fits to analysis/.
 
-    The last writer wins: a record that differs is written over Tiled's copy,
-    keeping fields other programs keep on it. Records Tiled alone holds stay.
+    A record that differs is written over Tiled's copy, keeping fields other
+    programs keep on it, unless Tiled's copy changed since the two sides last
+    agreed: that one is held back and named, for `nrw tiled sync`; with
+    --overwrite it is written too. Records Tiled alone holds stay.
     """
     from nr_workbench.commands.tiled_cmd import run_push
 
