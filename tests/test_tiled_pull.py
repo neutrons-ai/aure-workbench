@@ -86,7 +86,7 @@ def test_a_colleague_on_the_facilitys_node_pulls_its_catalog_and_its_fits(
     on_the_facilitys_node(project)
     on_the_facilitys_node(colleague)
     facility(tiled, REDUCTIONS)
-    catalogued(project)
+    catalogued(project, fits_to_perform="Fit the SEI thickness.")
     described(project, summary="Does Li plate on Cu?")
     fitted(project)
     starred(project)
@@ -96,9 +96,17 @@ def test_a_colleague_on_the_facilitys_node_pulls_its_catalog_and_its_fits(
 
     assert shown.exit_code == 0, shown.output
     assert "neutrons/REF_L/IPTS-00001/context" in shown.output
-    assert catalog_of(colleague).runs[RunKey(234277)].condition == "OCV"
-    assert catalog_of(colleague).experiment.summary == "Does Li plate on Cu?"
-    assert index_of(colleague).find(A)["chisq"] == 1.2
+    catalog = catalog_of(colleague)
+    assert catalog.runs[RunKey(234277)].condition == "OCV"
+    assert catalog.samples["S1"].fits_to_perform == "Fit the SEI thickness.", (
+        "read back from the facility's analysis_plan"
+    )
+    assert catalog.experiment.summary == "Does Li plate on Cu?"
+    assert index_of(colleague).find(A)["chisq"] == 1.2, "kept under nr_workbench"
+    # The same records, revisions and all: a push from here has nothing to
+    # write.
+    again = nrw("push", "--root", str(colleague), "--yes")
+    assert "Tiled already holds this catalog and these fits." in again.output
 
 
 def test_a_colleague_pulls_the_catalog_and_it_then_matches_tileds(

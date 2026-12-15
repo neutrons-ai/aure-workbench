@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:nr-workbench:neutrons:context-run:2",
-  "title": "context-run 2",
+  "$id": "urn:nr-workbench:neutrons:context-run:3",
+  "title": "context-run 3",
   "description": "One measurement of the experiment, as the experimenter described it: the node `context/runs/<run>-<kind>`. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
   "type": "object",
   "properties": {
@@ -25,7 +25,7 @@
       ],
       "description": "The sample it was measured on; null when not assigned."
     },
-    "measurement": {
+    "measurement_type": {
       "type": "string",
       "description": "What kind of measurement, such as `full Q`."
     },
@@ -48,14 +48,6 @@
     "start_time": {
       "type": "string",
       "description": "When the run started, as its file recorded it; empty when it does not say."
-    },
-    "rev": {
-      "type": "integer",
-      "description": "The writer's own count of the record's edits."
-    },
-    "updated_at": {
-      "type": "string",
-      "description": "When the writer last changed the record, ISO-8601 UTC."
     },
     "ipts": {
       "type": "string",
@@ -99,22 +91,39 @@
         "null"
       ],
       "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+    },
+    "written_by": {
+      "type": "string",
+      "description": "The program that wrote this version, such as `nr-workbench`."
+    },
+    "nr_workbench": {
+      "type": "object",
+      "description": "nr-workbench's own bookkeeping on the record, apart from the fields any program reads; written by nr-workbench alone.",
+      "properties": {
+        "rev": {
+          "type": "integer",
+          "description": "The writer's own count of the record's edits."
+        },
+        "updated_at": {
+          "type": "string",
+          "description": "When the writer last changed the record, ISO-8601 UTC."
+        }
+      }
     }
   },
   "required": [
     "run",
     "kind",
     "sample_id",
-    "measurement",
+    "measurement_type",
     "condition",
     "include",
     "note",
     "title",
     "start_time",
-    "rev",
-    "updated_at",
     "ipts",
-    "links"
+    "links",
+    "written_by"
   ],
   "additionalProperties": true
 }

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
+from nr_workbench.provenance import curation
 from nr_workbench.tiled.analysis import ANALYSIS_SAMPLE_SPEC, ANALYSIS_SPEC, FIT_SPEC
 from nr_workbench.tiled.context import (
     CONTEXT_SPEC,
@@ -28,16 +29,21 @@ from nr_workbench.tiled.context import (
 from nr_workbench.tiled.schema import (
     ISAAC,
     NEUTRONS,
+    NR_WORKBENCH,
     SCHEMAS,
     problems,
     schema_of,
     schema_set_for,
+    spec_in,
+    written_over,
 )
 from nr_workbench.tiled.server import TiledSyncError
 
 from .test_tiled_analysis import (  # noqa: F401 - fixtures
+    A,
     experiment,
     fitted,
+    layout,
     pushed,
     starred,
 )
@@ -58,7 +64,7 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
 #: ``*`` too. Its records are as they were written before schema sets.
 ISAAC_PUSH = Path(__file__).parent / "data" / "tiled" / "isaac-push.json"
 
-#: Every spec a push writes.
+#: Every spec a push writes, as nrw keeps its records.
 SPECS = [
     CONTEXT_SPEC,
     RUN_SPEC,
@@ -69,8 +75,20 @@ SPECS = [
 ]
 
 
-@pytest.mark.parametrize("schema_set", [ISAAC, NEUTRONS])
-@pytest.mark.parametrize("spec", SPECS, ids=lambda spec: "-".join(spec))
+def specs_in(schema_set: str, specs: list[tuple[str, str]] = SPECS) -> list:
+    """*specs* as the nodes of *schema_set* name them."""
+    return [spec_in(spec, schema_set) for spec in specs]
+
+
+@pytest.mark.parametrize(
+    ("spec", "schema_set"),
+    [
+        (spec, schema_set)
+        for schema_set in (ISAAC, NEUTRONS)
+        for spec in specs_in(schema_set)
+    ],
+    ids=lambda value: "-".join(value) if isinstance(value, tuple) else value,
+)
 def test_every_spec_nrw_writes_has_a_valid_schema_that_says_how_to_write_it(
     spec: tuple[str, str], schema_set: str
 ) -> None:
@@ -89,7 +107,21 @@ def test_each_set_holds_the_schemas_of_what_nrw_writes_and_no_other(
 ) -> None:
     held = sorted(path.stem for path in (SCHEMAS / schema_set).glob("*.json"))
 
-    assert held == sorted(f"{name}-{version}" for name, version in SPECS)
+    assert held == sorted(f"{name}-{version}" for name, version in specs_in(schema_set))
+
+
+def test_the_facilitys_set_names_its_own_version_of_each_record_it_writes_otherwise() -> (
+    None
+):
+    assert specs_in(NEUTRONS) == [
+        CONTEXT_SPEC,
+        ("context-run", "3"),
+        ("context-sample", "3"),
+        ANALYSIS_SPEC,
+        ANALYSIS_SAMPLE_SPEC,
+        ("analysis-fit", "4"),
+    ]
+    assert specs_in(ISAAC) == SPECS
 
 
 @pytest.mark.parametrize(
@@ -122,9 +154,10 @@ def written(node: FakeNode, path: str = "") -> list[tuple[str, Any, dict]]:
     return found
 
 
-def a_whole_push(project: Path) -> None:
-    """A catalog, the experiment's context and a starred fit, pushed."""
-    catalogued(project)
+def a_whole_push(project: Path, **sample: Any) -> None:
+    """A catalog, its sample with *sample*, the experiment's context and a
+    starred fit, pushed."""
+    catalogued(project, **sample)
     described(project, summary="Does Li plate on Cu?")
     fitted(project)
     starred(project)
@@ -153,8 +186,78 @@ def test_each_node_a_push_to_the_facilitys_node_writes_keeps_its_schema(
 
     a_whole_push(project)
 
-    for path, spec, metadata in written(experiment):
-        assert problems(tuple(spec), metadata) == [], path
+    nodes = written(experiment)
+
+    assert {tuple(spec) for _, spec, _ in nodes} == set(specs_in(NEUTRONS))
+    for path, spec, metadata in nodes:
+        assert problems(tuple(spec), metadata, NEUTRONS) == [], path
+
+
+def on_the_facility(project: Path, tiled: FakeTiled) -> FakeNode:
+    """*project* under the facility's node, logged in, and the experiment's
+    node there."""
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    return facility(tiled, REDUCTIONS)
+
+
+def test_the_facilitys_records_name_shared_fields_and_keep_nrws_own_apart(
+    project: Path, tiled: FakeTiled
+) -> None:
+    experiment = on_the_facility(project, tiled)
+
+    a_whole_push(project, fits_to_perform="Fit the SEI thickness.")
+
+    run = experiment["context"]["runs"]["234277-steady"].metadata
+    assert "measurement" not in run and "measurement_type" in run
+    assert run["written_by"] == "nr-workbench"
+    assert set(run[NR_WORKBENCH]) == {"rev", "updated_at"}
+    assert "rev" not in run and "updated_at" not in run
+    sample = experiment["context"]["samples"]["S1"].metadata
+    assert sample["analysis_plan"] == "Fit the SEI thickness."
+    assert "fits_to_perform" not in sample
+    assert sample["written_by"] == "nr-workbench"
+    assert set(sample[NR_WORKBENCH]) == {"rev", "updated_at"}
+    (fit,) = [node.metadata for node in experiment["analysis"]["S1"].children.values()]
+    apart = {
+        "index",
+        "sample",
+        "run_key",
+        "inputs_digest",
+        "data_digest",
+        "script_sha256",
+        "stack",
+        "changes",
+        "manifest",
+        "version",
+    }
+    assert apart <= set(fit[NR_WORKBENCH])
+    assert not apart & set(fit), "nrw's own fields are apart, and only there"
+
+
+def test_a_fits_curation_alone_pushed_to_the_facility_keeps_the_rest_of_it(
+    project: Path, tiled: FakeTiled
+) -> None:
+    experiment = on_the_facility(project, tiled)
+    a_whole_push(project)
+    (key,) = experiment["analysis"]["S1"].children
+    before = experiment["analysis"]["S1"][key].metadata[NR_WORKBENCH]
+
+    curation.star(layout(project), A, starred=False)
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    after = experiment["analysis"]["S1"][key].metadata
+    assert after["starred"] is False
+    assert after[NR_WORKBENCH] == before
+
+
+def test_fields_written_over_a_node_replace_their_own_and_keep_the_rest() -> None:
+    there = {"title": "old", "theirs": 1, NR_WORKBENCH: {"rev": 1, "index": {}}}
+
+    out = written_over(there, {"title": "new", NR_WORKBENCH: {"rev": 2}})
+
+    assert out == {"title": "new", "theirs": 1, NR_WORKBENCH: {"rev": 2, "index": {}}}
 
 
 def steady(value: Any, key: str = "") -> Any:
@@ -201,11 +304,14 @@ def test_a_push_to_an_isaac_node_writes_its_records_as_before_schema_sets(
 
 
 @pytest.mark.parametrize(
-    ("path", "schema_set"),
-    [("projects/isaac/IPTS-00001", ISAAC), ("neutrons/REF_L/IPTS-00001", NEUTRONS)],
+    ("path", "schema_set", "named"),
+    [
+        ("projects/isaac/IPTS-00001", ISAAC, "context-run 2"),
+        ("neutrons/REF_L/IPTS-00001", NEUTRONS, "context-run 3"),
+    ],
 )
 def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
-    tiled: FakeTiled, experiment: FakeNode, path: str, schema_set: str
+    tiled: FakeTiled, experiment: FakeNode, path: str, schema_set: str, named: str
 ) -> None:
     record = Record(
         RUNS, "234277-steady", {"run": "234277", "kind": "steady"}, RUN_SPEC
@@ -225,7 +331,7 @@ def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
         f"Nothing was written: what nrw would write breaks the {schema_set} schema"
     )
     assert (
-        "context/runs/234277-steady (context-run 2): run: '234277' is not of type 'integer'"
+        f"context/runs/234277-steady ({named}): run: '234277' is not of type 'integer'"
         in said
     )
     assert tiled.root.log == []
@@ -249,7 +355,7 @@ def test_each_trees_header_carries_the_schemas_of_its_nodes(
         schemas = experiment[tree].metadata["schemas"]
         assert schemas == {
             name: {version: schema_of((name, version), schema_set)}
-            for name, version in specs
+            for name, version in specs_in(schema_set, specs)
         }
 
 

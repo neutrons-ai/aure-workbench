@@ -192,8 +192,10 @@ class Remote:
         node: Its container; ``None`` when it is not made yet.
         metadata: Its container's own metadata, as read.
         containers: The containers in it, by name.
-        records: Each record's metadata there, by container and key.
+        records: Each record there, as nrw keeps it
+            (:func:`~nr_workbench.tiled.schema.as_kept`), by container and key.
         others: What else the tree holds, which nrw neither reads nor writes.
+        raw: Each record's metadata as it is there, by container and key.
     """
 
     node: Any = None
@@ -201,6 +203,7 @@ class Remote:
     containers: dict[str, Any] = field(default_factory=dict)
     records: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     others: list[str] = field(default_factory=list)
+    raw: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
 def run_key(key: RunKey) -> str:
@@ -221,11 +224,12 @@ def header(
     and version, from the experiment's schema set. ``node`` is the
     experiment's path: not ``experiment``, which is where ``context/`` keeps
     the experiment's own context."""
-    from nr_workbench.tiled.schema import schema_of, schema_set_for
+    from nr_workbench.tiled.schema import schema_of, schema_set_for, spec_in
 
     schema_set = schema_set_for(node)
     schemas: dict[str, dict[str, Any]] = {}
-    for name, version in tree.specs:
+    for kept in tree.specs:
+        name, version = spec_in(kept, schema_set)
         schemas.setdefault(name, {})[version] = schema_of((name, version), schema_set)
     return {
         "ipts": ipts,
@@ -358,6 +362,8 @@ def read_remote(experiment: Any, tree: Tree = CONTEXT_TREE) -> Remote:
         node = experiment[tree.name]
     except KeyError:
         return Remote()
+    from nr_workbench.tiled.schema import as_kept
+
     remote = Remote(node=node, metadata=dict(node.metadata))
     for name, container in node.items():
         if (tree.fixed and name not in tree.fixed) or (
@@ -367,7 +373,9 @@ def read_remote(experiment: Any, tree: Tree = CONTEXT_TREE) -> Remote:
             continue
         remote.containers[name] = container
         for key, child in container.items():
-            remote.records[(name, key)] = dict(child.metadata)
+            raw = dict(child.metadata)
+            remote.raw[(name, key)] = raw
+            remote.records[(name, key)] = as_kept(_specs_of(child), raw)
     remote.others.sort()
     return remote
 
@@ -441,7 +449,16 @@ def push(
             write failed. The message names what was written before it: a
             push run again writes only what is still different.
     """
+    from nr_workbench.tiled.schema import (
+        as_kept,
+        as_written,
+        schema_set_for,
+        spec_in,
+        written_over,
+    )
+
     Spec = server_module.library().Spec  # noqa: N806 - the client's class
+    schema_set = schema_set_for(path)
     writes = context_plan is not None and context_plan.writes
     mark = dict(signed or {})
     own = {**context_plan.fields, **mark} if writes else None
@@ -467,7 +484,7 @@ def push(
             node = experiment.create_container(
                 tree.name,
                 metadata=_tree_metadata(None, ipts, path, url, own, tree),
-                specs=[Spec(*tree.spec)],
+                specs=[Spec(*spec_in(tree.spec, schema_set))],
                 access_tags=node_tags,
             )
             check(experiment, tree.name, node_tags)
@@ -490,7 +507,11 @@ def push(
                 made = node.create_container(
                     name,
                     metadata={tree.part_key: name} if part and tree.part_key else None,
-                    specs=[Spec(*tree.part_spec)] if part and tree.part_spec else None,
+                    specs=(
+                        [Spec(*spec_in(tree.part_spec, schema_set))]
+                        if part and tree.part_spec
+                        else None
+                    ),
                     access_tags=tags,
                 )
                 check(node, name, tags)
@@ -505,35 +526,37 @@ def push(
             record = item.record
             parent, tags = container(record.container)
             where = record.path
+            spec = spec_in(record.spec, schema_set)
+            fields = as_written(record.spec, record.fields, schema_set)
             if item.action == "create":
                 if unless_moved and record.key in parent:
                     continue
                 given = tags or _given(parent, f"{record.container}/")
                 parent.create_container(
                     record.key,
-                    metadata={**record.fields, **mark},
-                    specs=[Spec(*record.spec)],
+                    metadata={**fields, **mark},
+                    specs=[Spec(*spec)],
                     access_tags=given,
                 )
                 check(parent, record.key, given)
             else:
                 there = parent[record.key]
-                if unless_moved and dict(there.metadata) != remote.records.get(
-                    (record.container, record.key)
-                ):
+                if unless_moved and as_kept(
+                    _specs_of(there), there.metadata
+                ) != remote.records.get((record.container, record.key)):
                     continue
                 # Fields another program keeps on it stay; nrw's are written
                 # over theirs. It says what it is now in the record's spec,
                 # which replaces any version of it; another program's specs
                 # and its tags stay.
                 others = [
-                    spec
-                    for spec in getattr(there, "specs", None) or ()
-                    if getattr(spec, "name", None) != record.spec[0]
+                    own
+                    for own in _specs_of(there)
+                    if getattr(own, "name", None) != spec[0]
                 ]
                 there.replace_metadata(
-                    metadata={**dict(there.metadata), **record.fields, **mark},
-                    specs=[Spec(*record.spec), *others],
+                    metadata={**written_over(there.metadata, fields), **mark},
+                    specs=[Spec(*spec), *others],
                 )
             written.append(item)
     except server_module.http_errors() as exc:
@@ -581,12 +604,22 @@ def _check_schemas(
         TiledSyncError: One breaks its schema; nothing is written. The message
             names each node, its spec, and how it breaks it.
     """
-    from nr_workbench.tiled.schema import problems, schema_set_for
+    from nr_workbench.tiled.schema import (
+        as_written,
+        problems,
+        schema_set_for,
+        spec_in,
+        written_over,
+    )
 
     schema_set = schema_set_for(path)
     there = dict(remote.node.metadata) if remote.node is not None else None
     nodes = [
-        (f"{tree.name}/", tree.spec, _tree_metadata(there, ipts, path, url, own, tree))
+        (
+            f"{tree.name}/",
+            spec_in(tree.spec, schema_set),
+            _tree_metadata(there, ipts, path, url, own, tree),
+        )
     ]
     made: set[str] = set()
     for item in planned:
@@ -598,13 +631,16 @@ def _check_schemas(
         if part and name not in remote.containers and name not in made:
             made.add(name)
             metadata = {tree.part_key: name} if tree.part_key else {}
-            nodes.append((f"{tree.name}/{name}/", tree.part_spec, metadata))
-        held = remote.records.get((name, record.key)) or {}
+            nodes.append(
+                (f"{tree.name}/{name}/", spec_in(tree.part_spec, schema_set), metadata)
+            )
+        held = remote.raw.get((name, record.key)) or {}
+        fields = as_written(record.spec, record.fields, schema_set)
         nodes.append(
             (
                 f"{tree.name}/{record.path}",
-                record.spec,
-                {**held, **record.fields, **mark},
+                spec_in(record.spec, schema_set),
+                {**written_over(held, fields), **mark},
             )
         )
     broken = [
@@ -637,6 +673,11 @@ def _kept(node: Any, given: list[str], where: str) -> None:
         "was made. A server keeps only tags sent as its own version of Tiled "
         "sends them: the Tiled client here and the server differ in version."
     )
+
+
+def _specs_of(node: Any) -> list[Any]:
+    """The specs *node* names, as the client gives them."""
+    return list(getattr(node, "specs", None) or ())
 
 
 def _says(node: Any, spec: tuple[str, str]) -> bool:

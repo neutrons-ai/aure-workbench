@@ -1,20 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:nr-workbench:neutrons:analysis-fit:3",
-  "title": "analysis-fit 3",
+  "$id": "urn:nr-workbench:neutrons:analysis-fit:4",
+  "title": "analysis-fit 4",
   "description": "One fit of a sample, as analysed data: the node `analysis/<sample_id>/<fit_id>`. It carries the fitted problem whole (`problem`: bumps' serialized FitProblem, model, best-fit parameters and the data), the parameters with their uncertainties, the computed curves, the reduced files as the fit read them, and its provenance and curation. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
   "type": "object",
   "properties": {
     "fit_id": {
       "type": "string",
       "description": "The fit's id."
-    },
-    "sample": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The sample fitted; null for a fit of no sample."
     },
     "model": {
       "type": [
@@ -79,37 +72,6 @@
       ],
       "description": "The note given when the fit was run."
     },
-    "stack": {
-      "description": "The layer stack fitted, as the fit recorded it."
-    },
-    "run_key": {
-      "description": "What identifies the fit's inputs and model, as the fit recorded it."
-    },
-    "inputs_digest": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "A digest of the fit's inputs."
-    },
-    "data_digest": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "A digest of the data the fit read."
-    },
-    "script_sha256": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The sha256 of the model script."
-    },
-    "index": {
-      "type": "object",
-      "description": "The fit's line in the project's fit index, whole."
-    },
     "curation": {
       "type": "object",
       "description": "What people have said of the fit.",
@@ -140,13 +102,6 @@
         "labels",
         "promotions"
       ]
-    },
-    "manifest": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "description": "The fit's provenance package (manifest.json)."
     },
     "inputs": {
       "type": [
@@ -325,14 +280,6 @@
         "runs"
       ]
     },
-    "changes": {
-      "type": "array",
-      "description": "Each change made to the fit's files since it ran."
-    },
-    "nr_workbench": {
-      "type": "string",
-      "description": "The version of nr-workbench that wrote it."
-    },
     "written_by": {
       "type": "string",
       "description": "The program that wrote it: `nr-workbench`."
@@ -351,6 +298,65 @@
         "null"
       ],
       "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+    },
+    "nr_workbench": {
+      "type": "object",
+      "description": "nr-workbench's own bookkeeping on the record, apart from the fields any program reads; written by nr-workbench alone. For a fit: its line in nr-workbench's fit index, its provenance (digests, stack, manifest), its log of changes, and the version of nr-workbench that wrote it.",
+      "properties": {
+        "index": {
+          "type": "object",
+          "description": "The fit's line in the project's fit index, whole."
+        },
+        "sample": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The sample fitted; null for a fit of no sample."
+        },
+        "run_key": {
+          "description": "What identifies the fit's inputs and model, as the fit recorded it."
+        },
+        "inputs_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A digest of the fit's inputs."
+        },
+        "data_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A digest of the data the fit read."
+        },
+        "script_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The sha256 of the model script."
+        },
+        "stack": {
+          "description": "The layer stack fitted, as the fit recorded it."
+        },
+        "changes": {
+          "type": "array",
+          "description": "Each change made to the fit's files since it ran."
+        },
+        "manifest": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The fit's provenance package (manifest.json)."
+        },
+        "version": {
+          "type": "string",
+          "description": "The version of nr-workbench that wrote it."
+        }
+      }
     }
   },
   "required": [

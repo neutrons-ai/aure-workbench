@@ -147,6 +147,8 @@ def versions(node: Any, part: str | None = None) -> list[Version]:
         part: The key of *node*'s metadata the record is under, from
             :func:`find_record`; ``None`` when the metadata is the record.
     """
+    from nr_workbench.tiled.schema import as_kept
+
     revisions = node.metadata_revisions
     found = []
     for position in range(len(revisions)):
@@ -155,13 +157,16 @@ def versions(node: Any, part: str | None = None) -> list[Version]:
         found.append(
             Version(
                 number=int(revision.get("revision_number") or position + 1),
-                record=dict(attributes.get("metadata") or {}),
+                record=as_kept(
+                    attributes.get("specs") or (), attributes.get("metadata") or {}
+                ),
                 replaced_at=_stamp(attributes.get("time_updated")),
             )
         )
     found.sort(key=lambda version: version.number)
     last = found[-1].number if found else 0
-    found.append(Version(number=last + 1, record=dict(node.metadata), current=True))
+    now = as_kept(getattr(node, "specs", None) or (), node.metadata)
+    found.append(Version(number=last + 1, record=now, current=True))
     return found if part is None else _of_part(found, part)
 
 
