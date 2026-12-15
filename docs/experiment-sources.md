@@ -283,7 +283,8 @@ from. Last, it finds the experiment on the address's server.
 
 **What a push writes.** In the experiment's node, `context/` holds `runs/`
 and `samples/`, with one container per record: nrw's fields are its metadata,
-and one spec names it (`context-run` or `context-sample`, version 2). Each
+and one spec names it (`context-run` or `context-sample`: version 2 under
+`projects/isaac`, 3 under `neutrons/`). Each
 record links what it is joined to, as paths on the server: a run its sample
 and its files in `reduced/` (of the run's newest reduction) or
 `autoreduction/`, a sample its fits, a fit its sample, its
@@ -308,10 +309,29 @@ node an experiment is under picks its set: `isaac` under `projects/isaac`
 `neutrons/`. A push checks each node it would write, as it would write it,
 against its schema, and writes nothing when one breaks it.
 
+The two sets describe the same records. `neutrons` keeps at the top level
+the fields another program reads, named as the facility names them, and
+nrw's own bookkeeping apart, under `nr_workbench`:
+
+| Record | `isaac` | `neutrons` |
+|---|---|---|
+| run | `measurement` | `measurement_type` |
+| sample | `fits_to_perform` | `analysis_plan` |
+| run, sample | `rev`, `updated_at` | `nr_workbench.rev`, `nr_workbench.updated_at`; and `written_by`, the program that wrote it |
+| fit | `index`, `sample`, `run_key`, `inputs_digest`, `data_digest`, `script_sha256`, `stack`, `changes`, `manifest` | the same names, under `nr_workbench` |
+| fit | `nr_workbench`, nrw's version | `nr_workbench.version` |
+
+So a record names its own version in each set: `context-run` and
+`context-sample` 2 in `isaac`, 3 in `neutrons`; `analysis-fit` 3 and 4. nrw
+reads a record by the spec it names (`tiled/schema.py`), so pull, sync and
+history work the same on either node. A write merges `nr_workbench` with what
+is there field by field, as it does the node's other fields: a fit's curation
+pushed alone leaves the rest of it as it was.
+
 **Fits.** `analysis/` holds a container per sample, and one per fit in it:
 `analysis/<sample>/<fit_id>/`, for each starred fit and each sample's final
 one. Tiled 0.2.18 takes no file from a project member, so a fit's record is
-its metadata (spec `analysis-fit`, version 3). It is the fit as analysed
+its metadata (spec `analysis-fit`, version 3, or 4 under `neutrons/`). It is the fit as analysed
 data, in four parts, each file as text with its sha256:
 
 - **The model**: bumps' own file of the fitted problem, `fit/<model>.json`.
