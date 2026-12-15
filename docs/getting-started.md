@@ -702,6 +702,9 @@ nrw serve
   http://127.0.0.1:8765/api/overview    the same data as JSON
 ```
 
+When another program holds port 8765, `nrw serve` serves on the next free
+port and says which; `--port` chooses one.
+
 `/s/Sample6` is the sample landscape: every steady-state segment as R(Q), the
 tNR run as a time–Q map of fractional change, and a(t) beneath it on the **same
 time axis**. Click or drag on either lower panel to move the time cursor and

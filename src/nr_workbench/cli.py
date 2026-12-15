@@ -1761,7 +1761,11 @@ def import_command(**kwargs: object) -> None:
 @main.command("serve")
 @click.option("--root", type=click.Path(file_okay=False), help="Project root.")
 @click.option("--host", default="127.0.0.1", show_default=True, help="Interface.")
-@click.option("--port", default=8765, show_default=True, type=int, help="Port.")
+@click.option(
+    "--port",
+    type=int,
+    help="Port. [default: 8765, or the next free one when another program holds it]",
+)
 @click.option(
     "--debug",
     is_flag=True,

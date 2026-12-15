@@ -527,6 +527,97 @@ def test_serve_beyond_loopback_says_view_only(expt: Path, monkeypatch) -> None:
     assert "not edited" in result.output
 
 
+@pytest.fixture
+def held():
+    """A port another program listens on, as a web server does."""
+    import socket
+
+    with socket.socket() as other:
+        other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        yield other.getsockname()[1]
+
+
+def served(expt: Path, *args: str, monkeypatch) -> tuple:
+    """`nrw serve` on *expt*, and the port it would have served on; none when
+    it stopped first."""
+    from click.testing import CliRunner
+
+    import nr_workbench.web.app as web_app
+    from nr_workbench.cli import main
+
+    ports: list[int] = []
+    monkeypatch.setattr(
+        web_app, "run_app", lambda app, *, host, port, debug: ports.append(port)
+    )
+    result = CliRunner().invoke(main, ["serve", "--root", str(expt), *args])
+    return result, ports
+
+
+def test_serve_takes_the_next_free_port_when_another_program_holds_its_own(
+    expt: Path, held: int, monkeypatch
+) -> None:
+    from nr_workbench.commands import serve
+
+    monkeypatch.setattr(serve, "DEFAULT_PORT", held)
+
+    result, ports = served(expt, monkeypatch=monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    (port,) = ports
+    assert port > held
+    assert f"Port {held} is in use by another program: serving on {port}." in (
+        result.output
+    )
+    assert f"http://127.0.0.1:{port}/experiment" in result.output
+
+
+def test_serve_on_its_own_port_when_it_is_free_says_nothing_of_ports(
+    expt: Path, monkeypatch
+) -> None:
+    import socket
+
+    from nr_workbench.commands import serve
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        free = probe.getsockname()[1]
+    monkeypatch.setattr(serve, "DEFAULT_PORT", free)
+
+    result, ports = served(expt, monkeypatch=monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert ports == [free]
+    assert "in use" not in result.output
+
+
+def test_a_chosen_port_another_program_holds_stops_serve_before_any_address(
+    expt: Path, held: int, monkeypatch
+) -> None:
+    result, ports = served(expt, "--port", str(held), monkeypatch=monkeypatch)
+
+    assert result.exit_code == 1
+    assert f"Port {held} is in use by another program" in result.output
+    assert "http://" not in result.output
+    assert ports == []
+
+
+def test_serve_with_every_port_it_tries_held_says_how_to_choose_one(
+    expt: Path, held: int, monkeypatch
+) -> None:
+    from nr_workbench.commands import serve
+
+    monkeypatch.setattr(serve, "DEFAULT_PORT", held)
+    monkeypatch.setattr(serve, "PORTS_TRIED", 1)
+
+    result, ports = served(expt, monkeypatch=monkeypatch)
+
+    assert result.exit_code == 1
+    assert "all in use by other programs: `nrw serve --port PORT`" in result.output
+    assert ports == []
+
+
 # --------------------------------------------------------------------------
 # The sample-context and adopt routes
 # --------------------------------------------------------------------------

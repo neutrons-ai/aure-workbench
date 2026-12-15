@@ -8,12 +8,18 @@ import click
 
 from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
 
+#: The port served on when none is chosen and no other program holds it.
+DEFAULT_PORT = 8765
+
+#: How many ports, from :data:`DEFAULT_PORT` on, are tried when none is chosen.
+PORTS_TRIED = 20
+
 
 def run_serve(
     *,
     root: str | None = None,
     host: str = "127.0.0.1",
-    port: int = 8765,
+    port: int | None = None,
     debug: bool = False,
     open_page: str | None = None,
 ) -> None:
@@ -22,13 +28,15 @@ def run_serve(
     Args:
         root: Project root. Discovered from the working directory if omitted.
         host: Interface to bind to.
-        port: Port to listen on.
+        port: Port to listen on. ``None``: :data:`DEFAULT_PORT`, or the next
+            one free when another program holds it.
         debug: Enable the Flask reloader and debugger.
         open_page: A page, such as ``/experiment``, to open in the browser
             once the server answers.
 
     Raises:
-        click.ClickException: If no project can be found or the port is taken.
+        click.ClickException: If no project can be found, *port* is taken, or
+            no port tried is free.
     """
     # Imported here rather than at module scope so that `nrw --help` does not
     # pay for Flask, matching how every other command treats its heavy deps.
@@ -43,6 +51,7 @@ def run_serve(
     except ProjectNotFoundError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    port = port_for(host, port)
     loopback = is_loopback(host)
     reason = ""
     if not loopback:
@@ -108,6 +117,52 @@ def run_serve(
         stopped = app.config["NRW_MODELS"].jobs.stop()
         if stopped is not None:
             click.echo(f"  Stopped the {stopped.label}.")
+
+
+def port_for(host: str, port: int | None) -> int:
+    """The port to serve on: *port*, the person's choice; without one,
+    :data:`DEFAULT_PORT` or, when another program holds it, the next free one,
+    which is said.
+
+    Raises:
+        click.ClickException: *port* is taken, or no port tried is free.
+    """
+    if port is not None:
+        if not is_free(host, port):
+            raise click.ClickException(
+                f"Port {port} is in use by another program: stop it, or choose "
+                "another with --port."
+            )
+        return port
+    last = DEFAULT_PORT + PORTS_TRIED - 1
+    for candidate in range(DEFAULT_PORT, last + 1):
+        if is_free(host, candidate):
+            if candidate != DEFAULT_PORT:
+                click.echo(
+                    f"  Port {DEFAULT_PORT} is in use by another program: "
+                    f"serving on {candidate}."
+                )
+            return candidate
+    raise click.ClickException(
+        f"Ports {DEFAULT_PORT} to {last} are all in use by other programs: "
+        "`nrw serve --port PORT` serves on another."
+    )
+
+
+def is_free(host: str, port: int) -> bool:
+    """Whether the web server could listen on *host* and *port*: bound as it
+    binds, by the same address family and reusing an address no server
+    listens on."""
+    import socket
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError:
+            return False
+    return True
 
 
 def open_when_up(host: str, port: int, page: str) -> None:
