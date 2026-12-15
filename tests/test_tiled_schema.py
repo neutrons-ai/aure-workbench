@@ -27,10 +27,14 @@ from nr_workbench.tiled.context import (
     read_remote,
 )
 from nr_workbench.tiled.schema import (
+    ANY_WRITER,
+    FACILITY,
+    FIXED,
     ISAAC,
     NEUTRONS,
     NR_WORKBENCH,
     SCHEMAS,
+    WRITERS,
     problems,
     schema_of,
     schema_set_for,
@@ -122,6 +126,35 @@ def test_the_facilitys_set_names_its_own_version_of_each_record_it_writes_otherw
         ("analysis-fit", "4"),
     ]
     assert specs_in(ISAAC) == SPECS
+
+
+@pytest.mark.parametrize("spec", specs_in(NEUTRONS), ids=" ".join)
+def test_each_field_of_a_facility_schema_names_who_may_write_it(
+    spec: tuple[str, str],
+) -> None:
+    schema = schema_of(spec, NEUTRONS)
+
+    for name, field in schema["properties"].items():
+        writers = field.get(WRITERS)
+        assert writers, f"{name} names no writer"
+        assert set(writers) <= {"nr-workbench", FACILITY, ANY_WRITER}, name
+        assert field.get(FIXED, True) is True, name
+    assert WRITERS in schema["description"]
+    assert FIXED in schema["description"]
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=" ".join)
+def test_a_projects_schemas_say_nothing_of_writers(spec: tuple[str, str]) -> None:
+    fields = schema_of(spec, ISAAC)["properties"].values()
+
+    assert not [field for field in fields if WRITERS in field or FIXED in field]
+
+
+def test_a_measurement_says_once_and_for_good_which_run_it_is() -> None:
+    fields = schema_of(("context-measurement", "1"), NEUTRONS)["properties"]
+
+    assert fields["run"][FIXED] is True
+    assert fields["kind"][FIXED] is True
 
 
 @pytest.mark.parametrize(

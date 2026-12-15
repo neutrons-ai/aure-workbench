@@ -2,75 +2,106 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:nr-workbench:neutrons:analysis-fit:4",
   "title": "analysis-fit 4",
-  "description": "One fit of a sample, as analysed data: the node `analysis/<sample_id>/<fit_id>`. It carries the fitted problem whole (`problem`: bumps' serialized FitProblem, model, best-fit parameters and the data), the parameters with their uncertainties, the computed curves, the reduced files as the fit read them, and its provenance and curation. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "description": "One fit of a sample, as analysed data: the node `analysis/<sample_id>/<fit_id>`. It carries the fitted problem whole (`problem`: bumps' serialized FitProblem, model, best-fit parameters and the data), the parameters with their uncertainties, the computed curves, the reduced files as the fit read them, and its provenance and curation. Writing: each field names in `x-writers` who may write it: `nr-workbench`, `facility` (the facility's own programs), or `*` (any program); what a field holds is written by its writers, unless a field within it names its own. A writer writes only the fields it may, replaces those, and keeps every other field on the node; of a field several may write, the last writer's value stays. A field marked `x-fixed` is written once, when its record is made, and never changed. A field no schema names is the program's that adds it. Tiled keeps each version it replaces as a metadata revision.",
   "type": "object",
   "properties": {
     "fit_id": {
       "type": "string",
-      "description": "The fit's id."
+      "description": "The fit's id.",
+      "x-writers": [
+        "nr-workbench"
+      ],
+      "x-fixed": true
     },
     "model": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The model's name."
+      "description": "The model's name.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "method": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The fitter: `dream`, `de`, `lm`, ..."
+      "description": "The fitter: `dream`, `de`, `lm`, ...",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "status": {
       "type": [
         "string",
         "null"
       ],
-      "description": "How the fit ended."
+      "description": "How the fit ended.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "chisq": {
       "type": [
         "number",
         "null"
       ],
-      "description": "The reduced chi-squared of the best fit."
+      "description": "The reduced chi-squared of the best fit.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "n_free": {
       "type": [
         "integer",
         "null"
       ],
-      "description": "The number of free parameters."
+      "description": "The number of free parameters.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "converged": {
       "type": [
         "boolean",
         "null"
       ],
-      "description": "Whether the fitter says it converged; null when it does not say."
+      "description": "Whether the fitter says it converged; null when it does not say.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "started_at": {
       "type": [
         "string",
         "null"
       ],
-      "description": "When the fit started, ISO-8601 UTC."
+      "description": "When the fit started, ISO-8601 UTC.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "finished_at": {
       "type": [
         "string",
         "null"
       ],
-      "description": "When the fit finished, ISO-8601 UTC."
+      "description": "When the fit finished, ISO-8601 UTC.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "note": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The note given when the fit was run."
+      "description": "The note given when the fit was run.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "curation": {
       "type": "object",
@@ -101,6 +132,9 @@
         "starred",
         "labels",
         "promotions"
+      ],
+      "x-writers": [
+        "nr-workbench"
       ]
     },
     "inputs": {
@@ -108,28 +142,40 @@
         "object",
         "null"
       ],
-      "description": "Every input the fit read, with its role, path and sha256 (inputs.json)."
+      "description": "Every input the fit read, with its role, path and sha256 (inputs.json).",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "env": {
       "type": [
         "object",
         "null"
       ],
-      "description": "The versions of the software the fit ran with."
+      "description": "The versions of the software the fit ran with.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "assessment": {
       "type": [
         "object",
         "null"
       ],
-      "description": "The fit's assessment, when one was made."
+      "description": "The fit's assessment, when one was made.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "n_points": {
       "type": [
         "integer",
         "null"
       ],
-      "description": "The number of data points fitted."
+      "description": "The number of data points fitted.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "parameters": {
       "type": "array",
@@ -144,7 +190,10 @@
         "required": [
           "name"
         ]
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "files": {
       "type": "object",
@@ -168,14 +217,20 @@
           "sha256",
           "bytes"
         ]
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "problem": {
       "type": [
         "object",
         "null"
       ],
-      "description": "bumps' serialized FitProblem: the file's name, its text, sha256 and size."
+      "description": "bumps' serialized FitProblem: the file's name, its text, sha256 and size.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "fit": {
       "type": "object",
@@ -199,14 +254,20 @@
           "sha256",
           "bytes"
         ]
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "curves": {
       "type": "array",
       "description": "Each data segment's computed curves: R(q) with the data (refl), the slabs, and the SLD profile thinned for a plot.",
       "items": {
         "type": "object"
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "data": {
       "type": "object",
@@ -233,33 +294,52 @@
         "required": [
           "tiled"
         ]
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "labels": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Labels it holds: for search."
+      "description": "Labels it holds: for search.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "starred": {
       "type": "boolean",
-      "description": "Whether it is starred: for search."
+      "description": "Whether it is starred: for search.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "ipts": {
       "type": "string",
-      "description": "The experiment: its IPTS."
+      "description": "The experiment: its IPTS.",
+      "x-writers": [
+        "nr-workbench"
+      ],
+      "x-fixed": true
     },
     "sample_id": {
       "type": "string",
-      "description": "The sample: for search."
+      "description": "The sample: for search.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "runs": {
       "type": "array",
       "items": {
         "type": "integer"
       },
-      "description": "The runs whose reduced files it read: for search."
+      "description": "The runs whose reduced files it read: for search.",
+      "x-writers": [
+        "nr-workbench"
+      ]
     },
     "links": {
       "type": "object",
@@ -278,26 +358,41 @@
       "required": [
         "sample",
         "runs"
+      ],
+      "x-writers": [
+        "nr-workbench"
       ]
     },
     "written_by": {
       "type": "string",
-      "description": "The program that wrote it: `nr-workbench`."
+      "description": "The program that wrote it: `nr-workbench`.",
+      "x-writers": [
+        "*"
+      ]
     },
     "pushed_by": {
       "type": "string",
-      "description": "Who wrote this version: the computer login of the person."
+      "description": "Who wrote this version: the computer login of the person.",
+      "x-writers": [
+        "*"
+      ]
     },
     "pushed_at": {
       "type": "string",
-      "description": "When this version was written, ISO-8601 UTC."
+      "description": "When this version was written, ISO-8601 UTC.",
+      "x-writers": [
+        "*"
+      ]
     },
     "pushed_as": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none.",
+      "x-writers": [
+        "*"
+      ]
     },
     "nr_workbench": {
       "type": "object",
@@ -356,7 +451,10 @@
           "type": "string",
           "description": "The version of nr-workbench that wrote it."
         }
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     }
   },
   "required": [

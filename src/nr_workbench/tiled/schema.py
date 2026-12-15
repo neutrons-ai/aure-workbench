@@ -10,7 +10,9 @@ facility's under ``neutrons/<instrument>``. The node an experiment is under
 picks its set (:func:`schema_set_for`).
 
 Every schema allows fields it does not name: another program's, which a
-write keeps.
+write keeps. Each field of a :data:`NEUTRONS` schema says who may write it
+(:data:`WRITERS`), and whether it is written once, when its record is made
+(:data:`FIXED`).
 
 nrw keeps each record in one form, the isaac set's, and writes it in the form
 of the experiment's set (:func:`as_written`): the neutrons set renames some of
@@ -41,6 +43,22 @@ NEUTRONS = "neutrons"
 #: Each node experiments are under, and the schema set of the nodes nrw
 #: writes in them.
 SETS = {"projects/isaac": ISAAC, "neutrons": NEUTRONS}
+
+
+#: The keyword of a field's schema that names who may write it: a program,
+#: such as ``nr-workbench``; :data:`FACILITY`; or :data:`ANY_WRITER`. What the
+#: field holds is its writers' too, unless a field within it names its own.
+WRITERS = "x-writers"
+
+#: The keyword of a field's schema that marks it written once, when its
+#: record is made, and never changed.
+FIXED = "x-fixed"
+
+#: The writer that names the facility's own programs.
+FACILITY = "facility"
+
+#: The writer that names any program: of the values written, the last stays.
+ANY_WRITER = "*"
 
 
 def schema_set_for(path: str) -> str:

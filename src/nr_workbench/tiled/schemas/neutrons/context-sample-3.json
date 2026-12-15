@@ -2,36 +2,59 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:nr-workbench:neutrons:context-sample:3",
   "title": "context-sample 3",
-  "description": "One sample of the experiment, as the experimenter described it: the node `context/samples/<sample_id>`. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "description": "One sample of the experiment, as the experimenter described it: the node `context/samples/<sample_id>`. Writing: each field names in `x-writers` who may write it: `nr-workbench`, `facility` (the facility's own programs), or `*` (any program); what a field holds is written by its writers, unless a field within it names its own. A writer writes only the fields it may, replaces those, and keeps every other field on the node; of a field several may write, the last writer's value stays. A field marked `x-fixed` is written once, when its record is made, and never changed. A field no schema names is the program's that adds it. Tiled keeps each version it replaces as a metadata revision.",
   "type": "object",
   "properties": {
     "sample_id": {
       "type": "string",
-      "description": "The sample's id: one word, unique in the experiment."
+      "description": "The sample's id: one word, unique in the experiment.",
+      "x-writers": [
+        "nr-workbench"
+      ],
+      "x-fixed": true
     },
     "title": {
       "type": "string",
-      "description": "A short title for the sample."
+      "description": "A short title for the sample.",
+      "x-writers": [
+        "*"
+      ]
     },
     "description": {
       "type": "string",
-      "description": "What it is, in what, and what is expected."
+      "description": "What it is, in what, and what is expected.",
+      "x-writers": [
+        "*"
+      ]
     },
     "mounting": {
       "type": "string",
-      "description": "How it was mounted across its runs: `unknown`, `once` or `remounted`."
+      "description": "How it was mounted across its runs: `unknown`, `once` or `remounted`.",
+      "x-writers": [
+        "*"
+      ]
     },
     "measurement_conditions": {
       "type": "string",
-      "description": "Alignment, flatness, background, normalization."
+      "description": "Alignment, flatness, background, normalization.",
+      "x-writers": [
+        "*"
+      ]
     },
     "analysis_plan": {
       "type": "string",
-      "description": "What to fit, and what is expected to change."
+      "description": "What to fit, and what is expected to change.",
+      "x-writers": [
+        "*"
+      ]
     },
     "ipts": {
       "type": "string",
-      "description": "The experiment: its IPTS."
+      "description": "The experiment: its IPTS.",
+      "x-writers": [
+        "nr-workbench"
+      ],
+      "x-fixed": true
     },
     "links": {
       "type": "object",
@@ -44,26 +67,41 @@
       },
       "required": [
         "fits"
+      ],
+      "x-writers": [
+        "nr-workbench"
       ]
     },
     "pushed_by": {
       "type": "string",
-      "description": "Who wrote this version: the computer login of the person."
+      "description": "Who wrote this version: the computer login of the person.",
+      "x-writers": [
+        "*"
+      ]
     },
     "pushed_at": {
       "type": "string",
-      "description": "When this version was written, ISO-8601 UTC."
+      "description": "When this version was written, ISO-8601 UTC.",
+      "x-writers": [
+        "*"
+      ]
     },
     "pushed_as": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none.",
+      "x-writers": [
+        "*"
+      ]
     },
     "written_by": {
       "type": "string",
-      "description": "The program that wrote this version, such as `nr-workbench`."
+      "description": "The program that wrote this version, such as `nr-workbench`.",
+      "x-writers": [
+        "*"
+      ]
     },
     "nr_workbench": {
       "type": "object",
@@ -77,7 +115,10 @@
           "type": "string",
           "description": "When the writer last changed the record, ISO-8601 UTC."
         }
-      }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
     }
   },
   "required": [
