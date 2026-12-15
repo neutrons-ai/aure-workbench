@@ -8,6 +8,8 @@ into the catalog with people's edits winning, and applied.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import time
 from pathlib import Path
 
@@ -723,3 +725,88 @@ def test_no_answer_is_taken_when_the_data_source_cannot_be_listed(
     output = _take(project, _write_answer(project, _sample("a", 1)), code=1)
 
     assert "cannot be listed" in output
+
+
+# ---------------------------------------------------------------------------
+# What a session could have left in the project
+#
+# The take runs with the person's rights, after a session that could write
+# anything in the project.
+
+
+@pytest.fixture
+def outside(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A folder outside the project, with a file the take must not touch."""
+    folder = tmp_path_factory.mktemp("outside")
+    (folder / "victim.md").write_text("Not the project's.\n", encoding="utf-8")
+    return folder
+
+
+def _untouched(folder: Path) -> None:
+    assert sorted(path.name for path in folder.iterdir()) == ["victim.md"]
+    assert (folder / "victim.md").read_text() == "Not the project's.\n"
+
+
+@pytest.mark.parametrize("where", ["samples", "plan"])
+@pytest.mark.parametrize("climbs", [True, False], ids=["dotdot", "absolute"])
+def test_a_sample_id_nrw_would_not_write_in_current_json_stops_the_take(
+    expt: Path, outside: Path, where: str, climbs: bool
+) -> None:
+    plan = {"approach": "a", "next": [{"sample_id": "cu", "why": "first"}]}
+    _take(expt, _write_answer(expt, _sample("cu", *RUNS), plan=plan))
+    tasks = answer_module.task_path(expt, "cu").parent
+    # Joined into .nrw/assessment/tasks/<id>.md, it names outside/victim.md.
+    bad = (
+        os.path.relpath(outside / "victim", tasks)
+        if climbs
+        else str(outside / "victim")
+    )
+    current = answer_module.current_path(expt)
+    kept = json.loads(current.read_text())
+    kept[where][0]["sample_id"] = bad
+    current.write_text(json.dumps(kept), encoding="utf-8")
+
+    output = _take(expt, _write_answer(expt, _sample("cu", *RUNS)), code=1)
+
+    assert f"{current} was not written by nrw: {bad!r} is not a usable" in output
+    _untouched(outside)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        ".nrw/assessment/tasks",
+        "samples",
+        "experiment/changes.jsonl",
+        "ASSESSMENT.md",
+    ],
+)
+def test_no_answer_is_taken_into_a_project_with_a_link_where_it_writes(
+    expt: Path, outside: Path, link: str
+) -> None:
+    path = _write_answer(expt, _sample("cu", *RUNS))
+    planted = expt / link
+    if planted.is_dir():
+        shutil.rmtree(planted)
+    planted.parent.mkdir(parents=True, exist_ok=True)
+    planted.symlink_to(outside / "victim.md" if planted.suffix else outside)
+
+    output = _take(expt, path, code=1)
+
+    assert f"Nothing was taken: {planted} is a link" in output
+    _untouched(outside)
+    assert not _catalog(expt).samples
+    assert not answer_module.current_path(expt).exists()
+
+
+def test_apply_writes_nothing_through_a_link_in_a_samples_folder(
+    expt: Path, outside: Path
+) -> None:
+    (expt / "samples" / "cu").mkdir()
+    (expt / "samples" / "cu" / "data").symlink_to(outside)
+
+    output = _take(expt, _write_answer(expt, _sample("cu", *RUNS)), code=1)
+
+    assert "apply could not run: Nothing was applied:" in output
+    assert f"{expt / 'samples' / 'cu' / 'data'} is a link" in output
+    _untouched(outside)

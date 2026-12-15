@@ -527,7 +527,7 @@ def compose(
     Raises:
         SessionError: If the sample does not exist, declares no task and was
             given none, or has already been reported on and ``again`` was not
-            given.
+            given; or a file its prompt quotes leads out of the project.
     """
     if not SAFE_SAMPLE.fullmatch(sample):
         raise SessionError(
@@ -536,6 +536,7 @@ def compose(
             "project and writes the transcript outside .nrw/agent/."
         )
 
+    _refuse_links_out(Path(root), sample)
     notes_path = Path(root) / "samples" / sample / "sample.md"
     if not notes_path.is_file():
         raise SessionError(f"No sample notes at {notes_path}")
@@ -600,6 +601,44 @@ def compose(
             experiment=quotable(Path(root)),
         ),
     )
+
+
+def _refuse_links_out(root: Path, sample: str) -> None:
+    """Refuse a sample whose quoted files lead out of the project.
+
+    The prompt quotes ``sample.md`` and the reports, and what the checks find
+    in the models. It is composed outside the session's sandbox, from files an
+    earlier session could have written: a link it left among them would put
+    in front of the next session what it may not read. A link that stays in
+    the project, and leads to nothing a session may not read, is read.
+
+    Raises:
+        SessionError: Naming each file that leads out, and where.
+    """
+    from nr_workbench.agent.brief import is_unreadable
+
+    folder = root / "samples" / sample
+    project = root.resolve()
+    quoted_files = [
+        folder / "sample.md",
+        *sorted(folder.glob("reports/*.md")),
+        *sorted(folder.glob("models/*.yaml")),
+    ]
+    out = [
+        path
+        for path in quoted_files
+        if not path.resolve().is_relative_to(project) or is_unreadable(root, path)
+    ]
+    if out:
+        listing = "\n".join(
+            f"  {path.relative_to(root)} -> {path.resolve()}" for path in out
+        )
+        raise SessionError(
+            f"No session is briefed over {sample}: these lead out of the project, "
+            f"or to a file a session may not read, and its prompt would quote "
+            f"them:\n{listing}\n"
+            "Put the file itself in place of each link, or remove it."
+        )
 
 
 def _experiment_section(sample: str, experiment: Quotable | None) -> str:

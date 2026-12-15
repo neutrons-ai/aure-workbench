@@ -63,6 +63,7 @@ from nr_workbench.problems import Problem
 from nr_workbench.project.layout import ProjectLayout
 from nr_workbench.project.render import RenderContext
 from nr_workbench.project.scaffold import (
+    NEW_SUFFIX,
     Outcome,
     PlannedFile,
     apply_scaffold,
@@ -798,6 +799,7 @@ def apply(
     expected_plan_id: str,
     samples: Collection[str] | None = None,
     wait: float = 0.0,
+    confined: bool = False,
 ) -> ApplyReport:
     """Carry out a reviewed plan.
 
@@ -815,11 +817,14 @@ def apply(
         samples: Restrict to these samples; all the catalog manages if omitted.
         wait: Seconds to wait for another apply in this process to finish;
             none by default.
+        confined: Write nothing through a link: for an apply whose project a
+            session may have written, ``nrw experiment answer --write``'s.
 
     Raises:
         ApplyBusy: Another apply is running in this process, and did not
             finish within *wait*.
-        ApplyRefused: The plan has a problem that stops everything.
+        ApplyRefused: The plan has a problem that stops everything, or, when
+            *confined*, a link where it writes.
         PlanChanged: The plan is not the one that was reviewed.
     """
     with _applying(root, wait):
@@ -839,6 +844,8 @@ def apply(
                 "What apply would do has changed since it was reviewed -- a "
                 "file arrived, or the catalog was edited. Review it again."
             )
+        if confined:
+            _confine(Path(root), plan)
         return _carry_out(Path(root), plan, source)
 
 
@@ -908,6 +915,36 @@ def _applying(root: Path, wait: float) -> Iterator[None]:
             yield
     finally:
         _APPLY_LOCK.release()
+
+
+def _confine(root: Path, plan: ApplyPlan) -> None:
+    """Refuse *plan* if there is a link on the way to anything it writes.
+
+    Raises:
+        ApplyRefused: Naming the link, before anything is written.
+    """
+    from nr_workbench.fsutil import ConfinementError, confined
+
+    moved = {Action.COPY, Action.RESTORE, Action.MOVE_OUT}
+    paths = [ProjectLayout(root=root).scaffold_lock]
+    for sample in plan.samples:
+        if sample.problems:
+            continue
+        data = root / "samples" / sample.sample_id / "data"
+        paths += [data / SOURCES_FILE, data / STEADY_DIR]
+        for planned in sample.scaffold:
+            paths += [root / planned.relpath, root / (planned.relpath + NEW_SUFFIX)]
+        for action in sample.files:
+            if action.action in moved:
+                paths += [
+                    data / STEADY_DIR / action.name,
+                    data / EXCLUDED_DIR / str(action.run) / action.name,
+                ]
+    try:
+        for path in paths:
+            confined(root, path)
+    except ConfinementError as exc:
+        raise ApplyRefused(f"Nothing was applied: {exc}") from exc
 
 
 def _carry_out(root: Path, plan: ApplyPlan, source: Any) -> ApplyReport:

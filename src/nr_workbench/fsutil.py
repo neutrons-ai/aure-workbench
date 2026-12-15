@@ -1,4 +1,4 @@
-"""Two file operations several modules need, done one way.
+"""File operations several modules need, done one way.
 
 The fit index, the scaffold lock, the experiment catalog and the copy record
 are each written by more than one process at once -- ``nrw serve``'s request
@@ -6,6 +6,9 @@ threads, a terminal, an unattended agent -- and each of them once had its own
 lock or its own temp-file-and-rename. Copies drift: one fsynced and another did
 not, one named its temp file per writer and another shared a single name
 between writers. They live here instead.
+
+So does the check that a path stays in the project (:func:`confined`), for nrw
+run with a person's rights on a project an agent's session may have written.
 """
 
 from __future__ import annotations
@@ -92,3 +95,44 @@ def atomic_write_bytes(
         os.replace(temp, target)
     finally:
         temp.unlink(missing_ok=True)
+
+
+class ConfinementError(Exception):
+    """A path leads through a link, or out of the folder it must stay in."""
+
+
+def confined(root: Path, path: Path) -> Path:
+    """*path*, once it is known to stay in *root* through no link.
+
+    For nrw run with a person's rights on a folder something else may have
+    written -- an agent's session, in the project. A link there, anywhere from
+    *root* down to *path* itself, would carry a write or a read out of it.
+    *root* itself may be a link: the person chose it. A part that does not
+    exist yet passes: what creates it makes a folder or a file.
+
+    Args:
+        root: The folder *path* must stay in.
+        path: A path in it, built from *root*.
+
+    Returns:
+        *path*.
+
+    Raises:
+        ConfinementError: Naming the link, or saying *path* is not in *root*.
+    """
+    root, path = Path(root), Path(path)
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        raise ConfinementError(f"{path} is not in {root}.") from None
+    here = root
+    for part in parts:
+        here = here / part
+        if here.is_symlink():
+            raise ConfinementError(
+                f"{here} is a link, which nrw does not follow here: it could "
+                f"lead out of {root}."
+            )
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise ConfinementError(f"{path} leads out of {root}.")
+    return path

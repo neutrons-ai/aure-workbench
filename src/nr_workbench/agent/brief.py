@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from nr_workbench.agent.guard import AGENT_ENV
-from nr_workbench.agent.session import DEFAULT_TURNS, SESSION_DIR, compose
+from nr_workbench.agent.session import (
+    DEFAULT_TURNS,
+    SESSION_DIR,
+    SessionError,
+    compose,
+)
 
 #: Caches a session's fits write, relative to the project, by the variable
 #: that moves each. Their own places are beside bumps' installed source
@@ -77,6 +82,53 @@ def unreadable(root: Path) -> tuple[list[Path], list[Path]]:
     # Where Tiled keeps a person's login: its user cache, on macOS and Linux.
     folders = [home / "Library" / "Caches" / "tiled", home / ".cache" / "tiled"]
     return files, folders
+
+
+def is_unreadable(root: Path, path: Path) -> bool:
+    """Whether *path* is, or leads to, a file or folder a session may not read.
+
+    Args:
+        root: The project.
+        path: The path, which may be a link.
+    """
+    files, folders = unreadable(root)
+    target = Path(path).resolve()
+    return target in files or any(target.is_relative_to(f) for f in folders)
+
+
+def read_task(root: Path, task_file: str | Path) -> str:
+    """The task in *task_file*, for ``nrw agent brief --task-file``.
+
+    The prompt is composed outside the session's sandbox, so nothing the
+    session may not read reaches it from here. A file in the project
+    (``nrw experiment tasks`` gives one) must be a file there, not a link a
+    session could have left; one elsewhere is a person's to give, as
+    aure-validation's runner does. Neither may lead to a file
+    :func:`unreadable` lists.
+
+    Args:
+        root: The project.
+        task_file: The file.
+
+    Raises:
+        SessionError: Saying why it is not read.
+    """
+    from nr_workbench.fsutil import ConfinementError, confined
+
+    root, path = Path(root), Path(task_file).absolute()
+    if path.is_relative_to(root):
+        try:
+            confined(root, path)
+        except ConfinementError as exc:
+            raise SessionError(f"The task file is not read: {exc}") from exc
+        if not path.is_file():
+            raise SessionError(f"The task file is not read: {path} is not a file.")
+    if is_unreadable(root, path):
+        raise SessionError(
+            f"The task file is not read: {path} is, or leads to, a file a "
+            "session may not read."
+        )
+    return path.read_text(encoding="utf-8")
 
 
 def session_variables(root: Path) -> tuple[dict[str, str], list[str]]:

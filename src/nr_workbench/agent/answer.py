@@ -34,7 +34,10 @@ file. ``nrw experiment answer <file>`` shows what taking it would change; with
    declares none (``nrw experiment tasks``).
 
 An answer that places none of the measurements is refused: the session did not
-see them. Ported from nr-watcher's ``assess.py`` and ``catalog.py`` at
+see them. Nothing is taken into a project with a link where the take writes,
+nor with a sample id in ``current.json`` that nrw would not have written: the
+take runs with the person's rights, after a session that could write anything
+in the project. Ported from nr-watcher's ``assess.py`` and ``catalog.py`` at
 ``f55a3c7``.
 """
 
@@ -170,16 +173,34 @@ def current_path(root: Path) -> Path:
 def load_current(root: Path) -> Assessment | None:
     """The assessment as last taken, or ``None`` before the first.
 
+    A session can write the file, and its sample ids name files, folders and
+    command lines, so each sample's and each step of the plan's is held to the
+    catalog's rule for a sample id: nrw writes no other.
+
     Raises:
-        AnswerError: If it cannot be read: a merge would lose what it holds.
+        AnswerError: If it cannot be read, since a merge would lose what it
+            holds; or it names a sample by an id nrw would not have written.
     """
+    from nr_workbench.experiment.model import (
+        CatalogValidationError,
+        validate_sample_id,
+    )
+
     path = current_path(root)
     if not path.is_file():
         return None
     try:
-        return Assessment.from_dict(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError) as exc:
+        current = Assessment.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        ids = [s.sample_id for s in current.samples]
+        ids += [step["sample_id"] for step in current.plan]
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         raise AnswerError(f"{path} cannot be read: {exc}") from exc
+    for sample_id in ids:
+        try:
+            validate_sample_id(sample_id)
+        except CatalogValidationError as exc:
+            raise AnswerError(f"{path} was not written by nrw: {exc}") from exc
+    return current
 
 
 # ---------------------------------------------------------------------------
@@ -1257,6 +1278,7 @@ def _apply(workspace: Any) -> tuple[Any, Any]:
         workspace.source,
         context,
         expected_plan_id=plan.plan_id,
+        confined=True,
     )
     return plan, report
 
@@ -1344,6 +1366,7 @@ def take(root: Path, answer_file: Path, *, write: bool = False) -> Taken:
             sync=plan_sync(workspace.root, catalog, result, rows, people),
         )
 
+    _confine(workspace.root, result)
     sync, refused = _write(workspace, result, rows)
     taken = Taken(assessment=result, sync=sync, written=True, refused=refused)
     taken.kept = _settle_removed(workspace.root, sync.removed, workspace.store.load())
@@ -1404,10 +1427,50 @@ def _keep_tasks(root: Path, assessment: Assessment) -> None:
     }
     if folder.is_dir():
         for path in folder.glob("*.md"):
-            if path.stem not in tasks:
+            if path.stem not in tasks and path.is_file() and not path.is_symlink():
                 path.unlink()
     for sample_id, task in tasks.items():
         _write_text(task_path(root, sample_id), task + "\n")
+
+
+def _confine(root: Path, assessment: Assessment) -> None:
+    """Refuse to take *assessment* into a project with a link where it writes.
+
+    The take runs with the person's rights, after a session that could write
+    anything in the project: a link it left where the take writes or removes
+    would carry that out of the project. Apply checks what it writes in the
+    samples' folders itself (``apply(confined=True)``), and a sample's folder
+    that is a link is never removed.
+
+    Raises:
+        AnswerError: Naming the link, before anything is written.
+    """
+    from nr_workbench.experiment.changelog import CHANGES_FILE
+    from nr_workbench.experiment.store import CATALOG_FILES
+    from nr_workbench.fsutil import ConfinementError, confined
+    from nr_workbench.project.layout import ProjectLayout
+
+    root = Path(root)
+    layout = ProjectLayout(root=root)
+    paths = [
+        *(layout.experiment_dir / name for name in (*CATALOG_FILES, CHANGES_FILE)),
+        layout.experiment_cache_dir,
+        layout.scaffold_lock,
+        layout.samples_dir,
+        current_path(root),
+        root / ASSESSMENT_DIR / TASKS_DIR,
+        *(
+            task_path(root, s.sample_id)
+            for s in assessment.samples
+            if s.fits_to_perform
+        ),
+        root / ASSESSMENT_MD,
+    ]
+    try:
+        for path in paths:
+            confined(root, path)
+    except ConfinementError as exc:
+        raise AnswerError(f"Nothing was taken: {exc}") from exc
 
 
 #: The time stamp ``nrw experiment brief`` puts in an answer's file name.

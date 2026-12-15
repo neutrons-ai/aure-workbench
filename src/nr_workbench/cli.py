@@ -1164,7 +1164,7 @@ def agent_brief_command(
     """
     import json
 
-    from nr_workbench.agent.brief import brief
+    from nr_workbench.agent.brief import brief, read_task
     from nr_workbench.agent.session import SessionError
     from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
 
@@ -1173,15 +1173,14 @@ def agent_brief_command(
     except ProjectNotFoundError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    task = None
-    if task_file is not None:
-        from pathlib import Path
-
-        task = Path(task_file).read_text(encoding="utf-8").strip()
-        if not task:
-            raise click.ClickException(f"{task_file} is empty: there is no task in it.")
-
     try:
+        task = None
+        if task_file is not None:
+            task = read_task(root, task_file).strip()
+            if not task:
+                raise click.ClickException(
+                    f"{task_file} is empty: there is no task in it."
+                )
         described = brief(root, sample, again=again, task=task)
     except SessionError as exc:
         raise click.ClickException(str(exc)) from exc

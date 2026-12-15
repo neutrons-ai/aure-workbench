@@ -279,3 +279,19 @@ def test_the_command_prints_them(expt: Path) -> None:
     assert json.loads(as_json.output)["tasks"][0]["kind"] == "assessment"
     assert text.output.startswith(f"1. assessment {SESSION_NAME}: ")
     assert "   take:  " in text.output
+
+
+def test_a_plan_naming_a_sample_nrw_would_not_write_waits(expt: Path) -> None:
+    # The session can write current.json; a step's id goes on a command line.
+    _planned(expt)
+    current = answer_module.current_path(expt)
+    kept = json.loads(current.read_text())
+    kept["plan"][0]["sample_id"] = "--task-file=/elsewhere"
+    current.write_text(json.dumps(kept), encoding="utf-8")
+
+    listed = tasks(expt)
+
+    assert listed["tasks"] == []
+    (waiting,) = listed["waiting"]
+    assert waiting["name"] == SESSION_NAME
+    assert "was not written by nrw: '--task-file=/elsewhere'" in waiting["why"]

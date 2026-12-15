@@ -91,7 +91,9 @@ Whoever starts a session can give it its task instead, with `nrw agent brief
 Fits to perform`. Whoever plans the whole experiment does this, since they
 have a task for each sample whether or not its `sample.md` holds it yet. The
 task is still words a person or a planner wrote,
-never one the session chooses.
+never one the session chooses. A task file in the project must be a file there,
+not a link; and none is read that is, or leads to, a file the session may not
+read.
 
 Everything in `sample.md` matters here, not just this section — the
 measurement table is what the header checks are compared against, and the
@@ -209,6 +211,11 @@ nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # ta
   `.nrw/assessment/current.json` for the next one.
 - An answer that places none of the measurements is refused, and nothing is
   written.
+- So is one taken into a project with a link where it writes, in `samples/`,
+  `experiment/` or `.nrw/`, or at `ASSESSMENT.md`. It is run with your rights,
+  after a session that could write anything in the project, and a link the
+  session left would carry the write out of it. A sample id in `current.json`
+  that nrw would not have written stops it the same way.
 
 A session may run `nrw experiment answer FILE` without `--write` to check its
 answer. The guard refuses `--write` to it, as it refuses `nrw experiment apply
@@ -347,6 +354,12 @@ errors that cost the most time were visible in the file headers **before the
 first fit ran** — a run written up as OCV that was not, which sent five fits
 down the wrong path, and a 27.6% segment normalisation difference. Nothing was
 looking at them. These checks help whoever is driving, agent or not.
+
+The prompt also quotes the sample's `sample.md` and its reports, and what the
+checks find in its models. It is composed outside the session's sandbox, from
+files an earlier session could have written, so no session is briefed over a
+sample whose `sample.md`, report or model is a link leading out of the project
+or to a file a session may not read: the brief says which, and stops.
 
 ---
 

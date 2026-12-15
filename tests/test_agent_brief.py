@@ -183,3 +183,122 @@ def test_agent_brief_reads_its_task_from_a_file(
 
     missing = CliRunner().invoke(main, ["agent", "brief", "S1"])
     assert missing.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# What a session could have left in the project
+#
+# The brief is composed outside the session's sandbox, so nothing the session
+# may not read reaches its prompt.
+
+SECRET = "SITE_TOKEN=not-for-a-session"
+
+
+@pytest.fixture
+def secret(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A file outside the project, which reads as a sample's notes with a task."""
+    path = tmp_path_factory.mktemp("elsewhere") / "secret.md"
+    path.write_text(f"## {session.TASK_HEADING}\n\n{SECRET}\n", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("link", ["file", "folder"])
+def test_a_task_file_in_the_project_is_not_read_through_a_link(
+    root: Path, secret: Path, monkeypatch: pytest.MonkeyPatch, link: str
+) -> None:
+    tasks = root / ".nrw" / "assessment" / "tasks"
+    if link == "file":
+        tasks.mkdir(parents=True)
+        (tasks / "S1.md").symlink_to(secret)
+    else:
+        tasks.parent.mkdir(parents=True)
+        tasks.symlink_to(secret.parent)
+        (secret.parent / "S1.md").write_text(SECRET, encoding="utf-8")
+    monkeypatch.chdir(root)
+
+    given = CliRunner().invoke(
+        main, ["agent", "brief", "S1", "--json", "--task-file", str(tasks / "S1.md")]
+    )
+
+    assert given.exit_code != 0
+    planted = tasks / "S1.md" if link == "file" else tasks
+    assert f"The task file is not read: {planted} is a link" in given.output
+    assert SECRET not in given.output
+
+
+@pytest.mark.parametrize("which", ["project", "user"])
+def test_a_task_file_a_session_may_not_read_is_not_read(
+    root: Path, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    from nr_workbench import env as env_module
+
+    path = root / ".env" if which == "project" else env_module.USER_ENV_PATH
+    path.write_text(SECRET + "\n", encoding="utf-8")
+    monkeypatch.chdir(root)
+
+    given = CliRunner().invoke(main, ["agent", "brief", "S1", "--task-file", str(path)])
+
+    assert given.exit_code != 0
+    assert "a file a session may not read" in given.output
+    assert SECRET not in given.output
+
+
+def test_a_task_file_outside_the_project_is_a_persons_to_give(
+    root: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = tmp_path_factory.mktemp("validation") / "task.md"
+    task.write_text("Fit 218386 with one Cu layer.\n", encoding="utf-8")
+    monkeypatch.chdir(root)
+
+    given = CliRunner().invoke(
+        main, ["agent", "brief", "S1", "--json", "--task-file", str(task)]
+    )
+
+    assert given.exit_code == 0, given.output
+    assert json.loads(given.output)["task"] == "Fit 218386 with one Cu layer."
+
+
+@pytest.mark.parametrize(
+    ("planted", "to"),
+    [
+        ("sample.md", "secret"),
+        ("reports/first.md", "secret"),
+        ("reports", "its folder"),
+        ("models/two-layer.yaml", "secret"),
+        ("sample.md", "the project's .env"),
+    ],
+)
+def test_no_session_is_briefed_over_a_file_that_leads_out(
+    root: Path, secret: Path, planted: str, to: str
+) -> None:
+    (root / ".env").write_text(f"## {session.TASK_HEADING}\n\n{SECRET}\n")
+    target = {
+        "secret": secret,
+        "its folder": secret.parent,
+        "the project's .env": root / ".env",
+    }[to]
+    link = root / "samples" / "S1" / planted
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(target)
+
+    with pytest.raises(session.SessionError, match="these lead out") as refused:
+        brief_module.brief(root, "S1", again=True)
+
+    assert f"samples/S1/{planted.split('/')[0]}" in str(refused.value)
+    assert SECRET not in str(refused.value)
+
+
+def test_a_report_linked_within_the_project_is_read(root: Path) -> None:
+    shared = root / "shared" / "first.md"
+    shared.parent.mkdir()
+    shared.write_text("The film is 512 Å thick, with no oxide.\n", encoding="utf-8")
+    reports = root / "samples" / "S1" / "reports"
+    reports.mkdir()
+    (reports / "first.md").symlink_to(shared)
+
+    prompt = brief_module.brief(root, "S1", again=True)["prompt"]
+
+    assert "The film is 512 Å thick" in prompt
