@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from typing import Any
-
-from nr_workbench.harness import driver
+from collections.abc import Iterable
+from dataclasses import dataclass
 
 
 class HarnessError(Exception):
@@ -36,18 +33,9 @@ class Harness:
             relative to the project root, or None.
         vscode_extension: Marketplace id to recommend in
             ``.vscode/extensions.json``, or None.
-        drives_sessions: Whether ``nrw agent run`` can drive this harness
-            unattended.
-        binary: The executable that starts it, when it drives sessions.
-        build_argv: Builds the headless command line. See
-            :func:`nr_workbench.harness.driver.claude_argv`.
-        read_event: Turns one decoded output event into ``(tool, target)``, or
-            None for events it does not recognise.
-        read_outcome: Turns a finished run's stdout into what it answered, for
-            `nrw check-llm`.
-        provider_env: Prefixes of the environment variables it reads to reach
-            its own model. A session keeps these even when nrw's settings
-            files name them; see :func:`nr_workbench.agent.session.run`.
+        drives_sessions: Whether an unattended session can run in it, held by
+            the guard nrw writes for it: the harnesses ``nrw agent brief``
+            offers.
     """
 
     name: str
@@ -58,17 +46,6 @@ class Harness:
     local_settings: str | None = None
     vscode_extension: str | None = None
     drives_sessions: bool = False
-    binary: str | None = None
-    build_argv: Callable[..., driver.Invocation] | None = field(
-        default=None, compare=False
-    )
-    read_event: Callable[[dict[str, Any]], tuple[str, str] | None] | None = field(
-        default=None, compare=False
-    )
-    read_outcome: Callable[[str], driver.Outcome] | None = field(
-        default=None, compare=False
-    )
-    provider_env: tuple[str, ...] = ()
 
 
 #: Every harness this package knows, in the order their files are planned.
@@ -87,20 +64,6 @@ HARNESSES: tuple[Harness, ...] = (
         local_settings=".claude/settings.local.json",
         vscode_extension="anthropic.claude-code",
         drives_sessions=True,
-        binary="claude",
-        build_argv=driver.claude_argv,
-        read_event=driver.claude_event,
-        read_outcome=driver.claude_outcome,
-        # Anthropic's API, Bedrock, Vertex and Foundry, as Claude Code's
-        # documentation names their settings.
-        provider_env=(
-            "ANTHROPIC_",
-            "CLAUDE_CODE_",
-            "AWS_",
-            "CLOUD_ML_",
-            "GOOGLE_",
-            "VERTEX_",
-        ),
     ),
     Harness(
         name="opencode",
@@ -118,22 +81,6 @@ HARNESSES: tuple[Harness, ...] = (
         # guard plugin's `tool.execute.before` hook actually fires under
         # `--auto` and blocks the call.
         drives_sessions=True,
-        binary="opencode",
-        build_argv=driver.opencode_argv,
-        read_event=driver.opencode_event,
-        read_outcome=driver.opencode_outcome,
-        # OpenCode reads a provider's key from whatever variable its
-        # opencode.json names; these cover the providers it is pointed at
-        # here, and its own settings.
-        provider_env=(
-            "OPENCODE_",
-            "ANTHROPIC_",
-            "OPENAI_",
-            "AZURE_",
-            "GEMINI_",
-            "GOOGLE_",
-            "AWS_",
-        ),
     ),
     Harness(
         name="copilot",
@@ -212,7 +159,7 @@ def agent_dirs(harnesses: Iterable[Harness]) -> tuple[str, ...]:
 
 
 def session_harnesses() -> tuple[Harness, ...]:
-    """Every harness ``nrw agent run`` can drive unattended.
+    """Every harness an unattended session can run in: what ``nrw agent brief`` offers.
 
     Returns:
         The harnesses with :attr:`Harness.drives_sessions` set.

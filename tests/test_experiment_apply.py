@@ -964,3 +964,40 @@ def test_an_excluded_run_placed_by_hand_says_it_stays_in_the_fit(
     action = next(f for f in sample.files if f.name == placed[0].name)
     assert action.action is Action.NOT_MANAGED
     assert "is excluded, but nrw did not copy this file" in action.detail
+
+
+# --------------------------------------------------------------------------
+# A confined apply: nrw experiment answer --write's
+# --------------------------------------------------------------------------
+
+
+def test_a_confined_apply_writes_nothing_through_a_link(
+    applier: Applier, project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    sample = project / "samples" / "Sample6"
+    sample.mkdir(parents=True)
+    (sample / "data").symlink_to(outside)
+    catalog = catalog_for(*RUNS)
+    plan = applier.plan(catalog)
+    runs, statuses = observe(applier.source)
+
+    with pytest.raises(ApplyRefused, match="is a link") as refused:
+        apply(
+            project,
+            catalog,
+            runs,
+            statuses,
+            applier.source,
+            applier.context,
+            expected_plan_id=plan.plan_id,
+            confined=True,
+        )
+
+    assert str(sample / "data") in str(refused.value)
+    assert not list(outside.iterdir())
+    assert not (sample / "sample.md").exists()
+
+    # A person's own apply follows their link, as it always has.
+    applier.apply(catalog)
+    assert list((outside / "steady").glob("REFL_*"))

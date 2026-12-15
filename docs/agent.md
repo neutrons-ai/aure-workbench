@@ -35,8 +35,10 @@ Two results from that corpus say the same thing from the other side:
   them apart.
 
 So the checks report; the harness decides; you promote. What this package adds
-around the harness is four things: **observations** it reads before it starts,
-**limits** it cannot talk past, a **bounded session**, and a **transcript**.
+around the harness is three things: **observations** it reads before it starts,
+**limits** it cannot talk past, and a **brief** that says what one session is
+for. agent-launcher runs the session a brief describes, bounded, and keeps its
+transcript.
 
 ---
 
@@ -58,18 +60,18 @@ scaffolded before this existed will not have it; `nrw init` adds it without
 touching anything you have edited. Check the harness with:
 
 ```bash
-nrw doctor
+agent-launcher check --no-call
 ```
 
 ```
-  ✓ harness       2.1.156 at ~/.local/bin/claude
+  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude
 ```
 
 ### 2. Say what you want fitted
 
 An unattended session reads `## Fits to perform` in the sample's `sample.md`
-and does that and nothing else. **With that section empty, `nrw agent run`
-refuses to start.** This is the most important line in the design: an agent
+and does that and nothing else. **With that section empty, `nrw agent brief`
+refuses to describe a session, so none starts.** This is the most important line in the design: an agent
 that chooses for itself what is interesting is the failure everything else is
 arranged against, and the only reliable place to stop it is before it begins.
 
@@ -84,12 +86,14 @@ Cu.thickness. I do not know whether the oxide is real; try it both ways and
 tell me which the data supports.
 ```
 
-Whoever starts a session can give it its task instead, with `nrw agent run
+Whoever starts a session can give it its task instead, with `nrw agent brief
 <sample> --task-file <file>`; the session is told it takes the place of `##
 Fits to perform`. Whoever plans the whole experiment does this, since they
 have a task for each sample whether or not its `sample.md` holds it yet. The
 task is still words a person or a planner wrote,
-never one the session chooses.
+never one the session chooses. A task file in the project must be a file there,
+not a link; and none is read that is, or leads to, a file the session may not
+read.
 
 Everything in `sample.md` matters here, not just this section — the
 measurement table is what the header checks are compared against, and the
@@ -99,10 +103,10 @@ alignment notes are what decide whether `probe.theta_offset` is `per: model` or
 ### 3. Look at the prompt before you trust it
 
 ```bash
-nrw agent run Sample4 --dry-run
+nrw agent brief Sample4
 ```
 
-This composes the session and prints it without running anything. You get the
+This composes the session and prints its prompt without running anything. You get the
 experiment's context (when one is written on the Experiment page), the
 declared task, the offline observations, the skills it will read, and the
 limits — the whole of what the harness will see. Reading it once is worth more
@@ -111,29 +115,152 @@ where each part of it comes from.
 
 ### 4. Run one session
 
+nr-workbench describes the session; agent-launcher runs it:
+
 ```bash
-nrw agent run Sample4
+nrw agent brief Sample4 --json > brief.json
+agent-launcher run --brief brief.json
 ```
 
 ```
-Session finished (exit 0); transcript .nrw/agent/20260810-231402Z-Sample4.jsonl
-  ! ESCALATIONS.md exists -- read it before promoting anything
+Session Sample4 finished (exit 0); transcript .nrw/agent/20260810-231402Z-Sample4.jsonl
 ```
 
 This is one session over one sample, and it exits. Deciding when to start
-one, and over which sample, is left to whoever runs it: a person, or another
-program that starts `nrw agent run` when a measurement is ready.
+one, and over which sample, is left to whoever runs it: a person, or a program
+that asks `nrw experiment tasks` what to run next (see
+[the whole experiment](#the-whole-experiment-assessment-then-fits)).
 
-The prompt and the full transcript are kept under `.nrw/agent/`. Options:
+The brief holds the prompt, the task, the files and folders the session may not
+read, the variables it may not have, the guard its project must hold, and where
+its report goes. The prompt and the full transcript are kept under
+`.nrw/agent/`. `nrw agent brief` takes:
 
 | | |
 |---|---|
-| `--dry-run` | Compose and print; start nothing |
-| `--turns N` | Cap on harness turns (default 200) |
-| `--model NAME` | Model to run (default: the harness's own) |
-| `--timeout SECONDS` | Kill the session after this long (required for OpenCode, which has no turn cap) |
-| `--again` | Run even though the sample already has a written report |
-| `--harness NAME` | Which harness to drive: `claude` (the default) or `opencode` |
+| `--json` | Print the whole brief; without it, the prompt alone |
+| `--again` | Describe a session even though the sample already has a written report |
+| `--task-file FILE` | The session's task, in place of `## Fits to perform` |
+
+`agent-launcher run` takes the rest: `--turns N` (default 200, from the brief),
+`--model NAME`, `--timeout SECONDS` (required for OpenCode, which has no turn
+cap), `--harness claude|opencode`, and `--dry-run`. Its README lists how each
+exit status ends a session.
+
+---
+
+## The whole experiment: assessment, then fits
+
+A session fits one sample, with a task a person or a planner wrote. The planner
+is a session too: an **assessment** reads the whole experiment and says which
+measurement belongs to which sample, what each sample is, what the next session
+on each does, and in which order the samples are fitted. That is judgement, like
+a fit, so a harness makes it. nr-workbench says when one is due, holds its
+answer to the catalog's rules, and writes it in.
+
+### An assessment session
+
+```bash
+nrw experiment brief --json > brief.json
+agent-launcher run --brief brief.json
+```
+
+The prompt carries what a sandboxed session cannot get for itself: every steady
+measurement the data source, the catalog or a sample knows (and why any is not
+complete), the measurements each sample's fits used, and the catalog fields
+people set. It is told where to find the rest — `context/`, the samples' notes,
+fits and reports, `ESCALATIONS.md` — and reads them. It writes one file,
+`.nrw/assessment/answer-<time>.json`, to the JSON schema in its prompt, and
+changes nothing else. A later assessment revises the last one
+(`.nrw/assessment/current.json`) and returns only the samples it changes.
+
+`--finished` tells it all of the experiment's data is in; without it, it is
+told the experiment is still being measured. There is no brief while the data
+source cannot be listed: without the measurements to place, an answer would
+remove samples for want of their runs.
+
+### Taking its answer
+
+The brief tells `agent-launcher run` how to take the answer: when the session
+has written it, the launcher runs `nrw experiment answer <file> --write` in the
+project, logs its output beside the transcript, and exits 7 if it fails. By
+hand:
+
+```bash
+nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json          # what it would change
+nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # take it
+```
+
+- The answer is held to the rules for what goes into `sample.md` — sample ids,
+  one-line fields, no headings or second run table. Text is repaired where the
+  repair is mechanical and dropped otherwise, and each repair is listed under
+  *Checks*. A sequence id that is not a measurement is dropped; one placed in
+  two samples stays in the first.
+- A measurement fitted in a sample stays there unless the answer moves it and
+  says why. One a person placed stays where they put it. One the answer leaves
+  out stays where it was.
+- **People's edits win.** A sample's field whose last change in
+  `experiment/changes.jsonl` was not an assessment's is a person's, and is
+  written only while it is empty. A run record a person changed is left as it
+  is. Only a sample an assessment made is removed when no measurement is left
+  in it: its folder goes too when it holds only the untouched scaffold, and is
+  otherwise kept and released to you.
+- With `--write` the catalog is written, logged as `nrw experiment answer`, and
+  applied as `nrw experiment apply --write` does. The assessment is written to
+  `ASSESSMENT.md` at the project root for you to read, and kept in
+  `.nrw/assessment/current.json` for the next one.
+- An answer that places none of the measurements is refused, and nothing is
+  written.
+- So is one taken into a project with a link where it writes, in `samples/`,
+  `experiment/` or `.nrw/`, or at `ASSESSMENT.md`. It is run with your rights,
+  after a session that could write anything in the project, and a link the
+  session left would carry the write out of it. A sample id in `current.json`
+  that nrw would not have written stops it the same way.
+
+A session may run `nrw experiment answer FILE` without `--write` to check its
+answer. The guard refuses `--write` to it, as it refuses `nrw experiment apply
+--write`.
+
+### What to run next
+
+```bash
+nrw experiment tasks --json
+```
+
+lists what to do next, and changes nothing:
+
+- **An assessment, when one is due**, and nothing else. One is due when there
+  is none yet, or when, since its session was briefed, there are new
+  measurements or new data for one, a fit, a written report, a change to
+  `ESCALATIONS.md`, or a file added, changed or removed in `context/`.
+- **Otherwise a fitting session for each sample in the fitting plan**, in its
+  order. Its task is the one in its `sample.md` — the assessment's, unless a
+  person wrote it — or, when `sample.md` declares none, the assessment's,
+  given with `--task-file`. A sample with no data copied into it yet waits,
+  and is listed under `waiting` with why.
+
+Each task gives `brief`, the command line that prints its session's brief, and
+an assessment also `take`, the one that takes its answer, where `{result}`
+stands for the answer file. They are run in the project, `root`. The
+assessment's brief carries the same `take`, and `agent-launcher run` runs it
+itself. Which sessions
+ran, whether to retry one that failed, and waiting out a usage limit are left to
+the program that runs them. `agent-launcher process <project>` is one: with
+
+```toml
+# ~/.agent-launcher.toml
+[tools.nrw]
+tasks = ["nrw", "experiment", "tasks", "--json"]
+
+[tools.nrw.sessions]
+fit = 10
+assessment = 0
+```
+
+it runs the tasks one session at a time, asking again after each, until none
+is left (agent-launcher's `docs/tasks.md`). The loop is: assess, fit the first sample in the
+plan, assess again with what that fit found, and so on until the plan has
+nothing more to fit.
 
 ---
 
@@ -212,7 +339,8 @@ the session did.
 ## What the session reads before it starts
 
 Every check below is deterministic, offline, and needs no model. They run
-during `nrw agent run` and their output goes into the prompt. You can run each
+when `nrw agent brief` composes the session, and their output goes into the
+prompt. You can run each
 one yourself:
 
 | Check | Command | Catches |
@@ -226,6 +354,12 @@ errors that cost the most time were visible in the file headers **before the
 first fit ran** — a run written up as OCV that was not, which sent five fits
 down the wrong path, and a 27.6% segment normalisation difference. Nothing was
 looking at them. These checks help whoever is driving, agent or not.
+
+The prompt also quotes the sample's `sample.md` and its reports, and what the
+checks find in its models. It is composed outside the session's sandbox, from
+files an earlier session could have written, so no session is briefed over a
+sample whose `sample.md`, report or model is a link leading out of the project
+or to a file a session may not read: the brief says which, and stops.
 
 ---
 
@@ -284,8 +418,8 @@ without writing the loop in between, and writing that loop is precisely what
 this package does not do, because the measurement says a good harness beats
 one we would write.
 
-So `nrw agent run` needs a harness. `LLM_BASE_URL` will not stand in for it,
-and the error says so rather than leaving you to conclude the install is
+So an unattended session needs a harness. `LLM_BASE_URL` will not stand in
+for it, and agent-launcher's error says so rather than leaving you to conclude the install is
 broken.
 
 ### The harness can be the endpoint
@@ -304,7 +438,7 @@ LLM_PROVIDER=claude_code
 
 No key, no base URL. Whatever `claude` is already authenticated with — a
 subscription, `ANTHROPIC_API_KEY`, or the Foundry / Bedrock / Vertex variables
-below — is what the endpoint uses, so a machine set up for `nrw agent run`
+below — is what the endpoint uses, so a machine set up for unattended sessions
 needs nothing further.
 
 **What this is for.** `nrw aure run` drives AuRE's own state machine, which
@@ -335,8 +469,8 @@ using your organisation's own cloud credentials and billing. If your
 institution already has an Azure, AWS or GCP account with Claude models
 enabled, that is enough.
 
-All of it is selected by environment variables, and `nrw agent run` passes the
-**whole environment** through to the harness. So there is nothing to configure
+All of it is selected by environment variables, and agent-launcher passes the
+provider variables through to the harness. So there is nothing to configure
 in nr-workbench: set the provider variables in your shell (or in the daemon's
 unit file — see the warning below) and the agent uses them.
 
@@ -396,15 +530,15 @@ Vertex, add `CLAUDE_CODE_SKIP_BEDROCK_AUTH=1` or
 #### Check it before the beam does
 
 ```bash
-nrw check-llm
+agent-launcher check
 ```
 
-This makes a real call. `nrw doctor` reports what is *configured* — the
-binary it found, the variables that are set — and a deployment name that was
-never created, an expired key and a gateway that resolves but refuses all look
-configured. `check-llm` runs one turn through exactly the invocation `nrw
-agent run` uses, and reports the provider it selected, the model that actually
-answered, and what the call cost:
+This makes a real call. `agent-launcher check --no-call` reports what is
+*configured* — the binary it found, the variables that are set — and a
+deployment name that was never created, an expired key and a gateway that
+resolves but refuses all look configured. `check` runs the command line a
+session runs, capped at one turn, and reports the provider it selected, the
+model that actually answered, and what the call cost:
 
 ```
   provider  microsoft foundry
@@ -413,27 +547,25 @@ answered, and what the call cost:
             ANTHROPIC_FOUNDRY_API_KEY=set (32 chars, ...9f2c)
             ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-4-8
 
-  ✓ harness   answered
+  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude
+  ✓ call      answered
               model    claude-opus-4-8
               took     3.6s, $0.0333
-  · endpoint  no endpoint configured. Set LLM_PROVIDER and LLM_API_KEY, or
-              LLM_BASE_URL for an OpenAI-compatible one. Nothing an unattended
-              session does needs this.
 ```
 
 Keys are never printed, only their length and last four characters — enough to
-tell two apart, not enough to use one. It exits non-zero when something it was
-asked for did not answer, so it belongs in whatever script you run before a
-beamtime.
-
-It probes both language models this package talks to, and `--harness` or
-`--endpoint` narrows it to one. The endpoint being absent is not a failure:
-that is the distinction the top of this section is about. `--model NAME` tests
+tell two apart, not enough to use one. It exits non-zero when a check fails, so
+it belongs in whatever script you run before a beamtime. `--model NAME` tests
 a specific deployment, which is the way to verify each of your
 `ANTHROPIC_DEFAULT_*_MODEL` pins actually exists before an overnight run finds
-out for you.
+out for you. `--brief brief.json` also checks that session's guard,
+environment and unreadable paths.
 
-The harness probe is a real turn against your default model, so it costs what
+`nrw check-llm` makes the same kind of call to the other language model, the
+endpoint. Nothing an unattended session does needs that one: that is the
+distinction the top of this section is about.
+
+The call is a real turn against your default model, so it costs what
 that model costs — a few cents. Probing something cheap would defeat the
 purpose: an undeployed model pin is precisely the failure being looked for.
 
@@ -443,7 +575,7 @@ provider and resource without making a call.
 > **A daemon has no shell profile.** A session started by a daemon (under
 > launchd, systemd or cron) does not read `.bashrc` or `.zshrc`, so provider variables
 > set there are invisible to it. Put them in the unit file, the plist, or a
-> wrapper script named by `NRW_HARNESS`. This is the most likely reason an
+> wrapper script named by `AGENT_LAUNCHER_HARNESS`. This is the most likely reason an
 > agent that works by hand does nothing overnight.
 
 These variable names are current as of writing and come from Claude Code's own
@@ -455,7 +587,7 @@ the authority; this one will go stale first.
 
 #### Which model the session uses
 
-`nrw agent run --model NAME` passes straight through to the harness. On a
+`agent-launcher run --model NAME` passes straight through to the harness. On a
 third-party provider that is a *deployment name*, not an Anthropic model ID.
 Leave it off and the harness uses whatever your `ANTHROPIC_DEFAULT_*_MODEL`
 pinning resolves to.
@@ -463,15 +595,16 @@ pinning resolves to.
 ### Or point us at a different harness
 
 ```bash
-export NRW_HARNESS="my-agent"                       # a name or a path
-export NRW_HARNESS="claude --settings /etc/site.json"   # or a command
-export NRW_HARNESS="$HOME/bin/harness-wrapper"      # or a wrapper script
+export AGENT_LAUNCHER_HARNESS="my-agent"                       # a name or a path
+export AGENT_LAUNCHER_HARNESS="claude --settings /etc/site.json"   # or a command
+export AGENT_LAUNCHER_HARNESS="$HOME/bin/harness-wrapper"      # or a wrapper script
 ```
 
-`nrw doctor` reports what resolved, and marks it when the override is in play:
+`agent-launcher check --no-call` reports what resolved, and marks it when the
+override is in play:
 
 ```
-  ✓ harness       2.1.156 at ~/.local/bin/claude --settings /etc/site.json  [NRW_HARNESS]
+  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude --settings /etc/site.json  [AGENT_LAUNCHER_HARNESS]
 ```
 
 **What we promise, and what we do not.** Claude Code is the only harness this
@@ -488,10 +621,9 @@ intended seam. One was verified end to end while the prompt was still named as
 `-p @<prompt-file>`; a wrapper written for that form must read stdin now,
 because Claude Code stops delivering a named file's text once it is large.
 
-If your harness emits a different event format, everything still works except
-the progress lines, which go quiet — `describe_event` returns nothing for a
-shape it does not recognise rather than failing. The transcript, the fits and
-the records are unaffected, because those come from `nrw` commands, not from
+If your harness emits a different event format, agent-launcher's progress
+lines go quiet rather than failing. The transcript, the fits and the records
+are unaffected, because those come from `nrw` commands, not from
 the harness's output.
 
 **The limit depends on the harness.** The `PreToolUse` hook is Claude Code's
@@ -513,11 +645,13 @@ Sites that cannot install Claude Code, or that need to point an assistant at a
 locally hosted model, want OpenCode: it takes a provider and model in its own
 `opencode.json` rather than being tied to one vendor.
 
-Two things to know. **`nrw agent run` drives Claude Code or OpenCode**
-(`--harness opencode`), each limited by its own guard: Claude Code's
+Two things to know. **agent-launcher runs a session in Claude Code or
+OpenCode** (`--harness opencode`), each limited by its own guard: Claude Code's
 `PreToolUse` hook, or OpenCode's guard plugin and deny rules.
 OpenCode has no turn cap, so a session there needs `--timeout`, and refuses to
-start without one rather than run unbounded. And **narrowing the set never
+start without one rather than run unbounded. A session that an event started
+rather than a person, as a watcher's are, runs only in Claude Code, which has a
+sandbox. And **narrowing the set never
 deletes anything**: files for an assistant you drop stay on disk, and nrw stops
 updating them, because a scientist may have edited them.
 
@@ -526,11 +660,13 @@ updating them, because a scientist may have edited them.
 `nrw init --harness opencode` scaffolds a project OpenCode can work in: an
 `AGENTS.md` it reads directly, an `opencode.json` naming the shared workflow
 file and denying `nrw promote`, a dispatcher per skill in `.opencode/agents/`,
-and the guard plugin below. `nrw agent run --harness opencode` drives it.
+and the guard plugin below. `agent-launcher run --harness opencode` runs a
+session there.
 
 ```bash
-nrw agent run Sample4 --harness opencode --timeout 7200
-nrw agent run Sample4 --harness opencode --timeout 7200 \
+nrw agent brief Sample4 --json > brief.json
+agent-launcher run --brief brief.json --harness opencode --timeout 7200
+agent-launcher run --brief brief.json --harness opencode --timeout 7200 \
     --model anthropic/claude-sonnet-4-5
 ```
 
@@ -557,19 +693,20 @@ own.
   the tool's `execute.before`. The tool that runs a command is now `shell`, not
   `bash`. The two files cannot be merged into one, because OpenCode 1 calls
   every export as a function. Each version therefore warns about the other's
-  file in its log, which is expected. `nrw agent run` refuses to start if
-  either file is missing, and `nrw init` writes both.
+  file in its log, which is expected. The brief names both as OpenCode's
+  guard, so a session does not start if either is missing; `nrw init` writes
+  both.
 - **The server.** By default, `opencode run` hands the session to a shared
   background service, and the session belongs to the service. Killed at its
-  timeout, the `opencode run` nrw had started went away, and the session's
-  command still ran. With `--standalone`, each session gets a private server
-  that exits with it, so `nrw agent run` passes `--standalone` to any OpenCode
+  timeout, the `opencode run` that had been started went away, and the
+  session's command still ran. With `--standalone`, each session gets a private
+  server that exits with it, so agent-launcher passes `--standalone` to any OpenCode
   that does not report version 1. A command already running when a session is
   stopped can still finish, as with Claude Code.
 
 **`--turns` does nothing here.** `opencode run` has no `--max-turns` equivalent,
-so an OpenCode session is bounded by the clock and nothing else. `nrw agent run
---harness opencode` therefore *requires* `--timeout`, and says so rather than
+so an OpenCode session is bounded by the clock and nothing else.
+`agent-launcher run --harness opencode` therefore *requires* `--timeout`, and says so rather than
 letting `--turns` look like a limit it is not. This is a genuinely weaker
 guarantee than the Claude Code path and is worth knowing before leaving one
 running overnight.
@@ -588,7 +725,7 @@ own script should not add it.
 (If what you have is Claude Code and no endpoint, the reverse also works —
 see [The harness can be the endpoint](#the-harness-can-be-the-endpoint).)
 
-Everything except `nrw agent run` works exactly as
+Everything except an unattended session works exactly as
 documented, by hand — and the endpoint powers `nrw assess`'s judgement,
 `nrw model new --from-notes`, and `nrw isaac export`'s condition sentences,
 since those only step aside when a harness is driving.
@@ -652,9 +789,9 @@ drives it.
 
 **On Linux, the sandbox needs `bubblewrap` and `socat`** (for example
 `sudo apt install bubblewrap socat`). Without them a session fails to start
-rather than run unconfined; `nrw check-llm` shows the same failure. Native
-Windows has no sandbox (WSL2 does), so `nrw agent run` cannot drive Claude
-Code there.
+rather than run unconfined; `agent-launcher check` shows the same failure.
+Native Windows has no sandbox (WSL2 does), so a Claude Code session cannot run
+there.
 
 ---
 
@@ -703,7 +840,7 @@ program wrote through nrw's own editor.
 
 A session runs with nobody watching, so how it ends is deliberate:
 
-- A **session that hangs** is killed at `--timeout`, and killed as a process
+- A **session that hangs** is killed at agent-launcher's `--timeout`, and killed as a process
   group, so the `refl1d` fit it started dies with it rather than carrying on
   writing into the project.
 - A **session that fails** for any other reason is reported, and its
@@ -726,10 +863,12 @@ property here is a formality.
 The order to read in:
 
 1. `ESCALATIONS.md` — what it could not decide.
-2. `nrw ls --sample <id>` — every fit, newest first, with what changed between
+2. `ASSESSMENT.md` — what the last assessment made of the experiment, and what
+   it plans to fit next.
+3. `nrw ls --sample <id>` — every fit, newest first, with what changed between
    each and the one before.
-3. `samples/<id>/reports/` — what it concluded.
-4. `nrw whence`, `nrw diff`, `nrw assess` — anything you want to check.
+4. `samples/<id>/reports/` — what it concluded.
+5. `nrw whence`, `nrw diff`, `nrw assess` — anything you want to check.
 
 Then promote by hand, with a reason — here, or with **Finalize** on the fit's
 page in `nrw serve`:

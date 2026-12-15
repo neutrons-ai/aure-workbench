@@ -1,9 +1,10 @@
-"""One bounded, unattended session of the coding harness.
+"""What one bounded, unattended session of a coding harness is told.
 
 The harness makes the decisions --- that is the finding this whole package
-rests on. What it needs from us is a *bounded* invocation: one sample, one
-declared task, one transcript, and a prompt built from files that already
-exist rather than from a second description of the project that would drift.
+rests on. What it needs from us is a *bounded* session: one sample, one
+declared task, and a prompt built from files that already exist rather than
+from a second description of the project that would drift. Something else
+runs it (agent-launcher, from :mod:`nr_workbench.agent.brief`).
 
 Three rules shape it.
 
@@ -26,18 +27,10 @@ environment variable, both of which work whether or not the model cooperates.
 
 from __future__ import annotations
 
-import os
 import re
-import shutil
-import subprocess
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-from nr_workbench.agent.guard import AGENT_ENV
-from nr_workbench.harness import Harness
-from nr_workbench.harness.driver import HARNESS_ENCODING, Invocation
 
 if TYPE_CHECKING:
     from nr_workbench.experiment.quoted import Quotable
@@ -73,19 +66,6 @@ REPORT_CHARS = 6000
 #: dropped is always stated rather than silently truncated.
 FITS_LISTED = 40
 
-#: The harness to run, overridable so a site is not tied to one binary on one
-#: PATH. Accepts a name, a path, or a command with arguments --- a two-line
-#: wrapper script is the seam for anything whose invocation differs.
-#:
-#: What cannot be swapped this way is the *kind* of thing: this has to be a
-#: tool-using loop that can read files and run `nrw`, not a completions
-#: endpoint. Those are different objects, and turning the second into the
-#: first means writing the decision loop this package exists to avoid.
-HARNESS_ENV = "NRW_HARNESS"
-
-#: Used when ``NRW_HARNESS`` is unset. The only harness this is tested against.
-DEFAULT_HARNESS = "claude"
-
 #: Default cap on harness turns.
 #:
 #: Was 60, on the premise that a longer run has lost the thread rather than found
@@ -104,26 +84,23 @@ DEFAULT_TURNS = 200
 
 
 class SessionError(RuntimeError):
-    """A session could not be composed or run."""
+    """A session could not be composed."""
 
 
 @dataclass
 class Session:
-    """A composed session, before or after it ran.
+    """A composed session.
 
     Attributes:
         sample: The sample it is about.
         prompt: The full text handed to the harness.
         task: The declared task, as written in ``sample.md``.
-        transcript: Where the harness's output was written.
-        returncode: The harness's exit status, or ``None`` if not run.
+        observations: What the offline checks found, as given in the prompt.
     """
 
     sample: str
     prompt: str
     task: str
-    transcript: Path | None = None
-    returncode: int | None = None
     observations: list[str] = field(default_factory=list)
 
 
@@ -539,8 +516,8 @@ def compose(
         root: Project root.
         sample: Sample identifier.
         again: Proceed even when the sample already has a written report.
-        task: The session's task, given by whoever starts it (``nrw agent run
-            --task-file``), in place of ``## Fits to perform``. Whoever plans
+        task: The session's task, given by whoever starts it (``nrw agent
+            brief --task-file``), in place of ``## Fits to perform``. Whoever plans
             the whole experiment has a task for every sample it plans,
             whether or not the sample's ``sample.md`` holds it yet.
 
@@ -550,7 +527,7 @@ def compose(
     Raises:
         SessionError: If the sample does not exist, declares no task and was
             given none, or has already been reported on and ``again`` was not
-            given.
+            given; or a file its prompt quotes leads out of the project.
     """
     if not SAFE_SAMPLE.fullmatch(sample):
         raise SessionError(
@@ -559,6 +536,7 @@ def compose(
             "project and writes the transcript outside .nrw/agent/."
         )
 
+    _refuse_links_out(Path(root), sample)
     notes_path = Path(root) / "samples" / sample / "sample.md"
     if not notes_path.is_file():
         raise SessionError(f"No sample notes at {notes_path}")
@@ -623,6 +601,44 @@ def compose(
             experiment=quotable(Path(root)),
         ),
     )
+
+
+def _refuse_links_out(root: Path, sample: str) -> None:
+    """Refuse a sample whose quoted files lead out of the project.
+
+    The prompt quotes ``sample.md`` and the reports, and what the checks find
+    in the models. It is composed outside the session's sandbox, from files an
+    earlier session could have written: a link it left among them would put
+    in front of the next session what it may not read. A link that stays in
+    the project, and leads to nothing a session may not read, is read.
+
+    Raises:
+        SessionError: Naming each file that leads out, and where.
+    """
+    from nr_workbench.agent.brief import is_unreadable
+
+    folder = root / "samples" / sample
+    project = root.resolve()
+    quoted_files = [
+        folder / "sample.md",
+        *sorted(folder.glob("reports/*.md")),
+        *sorted(folder.glob("models/*.yaml")),
+    ]
+    out = [
+        path
+        for path in quoted_files
+        if not path.resolve().is_relative_to(project) or is_unreadable(root, path)
+    ]
+    if out:
+        listing = "\n".join(
+            f"  {path.relative_to(root)} -> {path.resolve()}" for path in out
+        )
+        raise SessionError(
+            f"No session is briefed over {sample}: these lead out of the project, "
+            f"or to a file a session may not read, and its prompt would quote "
+            f"them:\n{listing}\n"
+            "Put the file itself in place of each link, or remove it."
+        )
 
 
 def _experiment_section(sample: str, experiment: Quotable | None) -> str:
@@ -809,606 +825,3 @@ missing.
 Do not summarise every fit. Say what the data supports, what it does not, and \
 what you would do next.
 """
-
-
-#: How much of a tool's target to show on a progress line. Enough to tell one
-#: fit from another; not enough to turn the terminal into a transcript.
-PROGRESS_TARGET_CHARS = 68
-
-#: Tool inputs worth naming, in the order we prefer them. A tool we do not
-#: know still gets its name printed --- silence about an unfamiliar tool is
-#: the thing being fixed here.
-_TARGET_KEYS = ("command", "file_path", "pattern", "path", "prompt", "description")
-
-
-def describe_event(
-    line: str, root: Path | None = None, *, harness: str | None = None
-) -> str | None:
-    """One short status line for a harness event, or None to stay quiet.
-
-    Status, not content. What the session is *doing* --- the tool and roughly
-    what it is pointed at --- and nothing it said or read. A terminal that
-    replays the model's prose is a transcript nobody watches; a terminal that
-    shows nothing for forty minutes is indistinguishable from a hang, which is
-    the actual complaint.
-
-    Every harness emits a different schema, so tool calls are read through the
-    registry. Anything unrecognised returns None rather than raising: the worst
-    an unknown event shape can do is make the progress lines go quiet, and the
-    transcript, the fits and the records all come from ``nrw`` commands rather
-    than from this.
-
-    Args:
-        line: One line of the harness's event stream.
-        root: Project root, so paths show relative to it. An absolute path is
-            mostly its own prefix, and truncating one leaves the part every
-            line has in common.
-        harness: Which harness produced the line. Defaults to Claude Code.
-
-    Returns:
-        The line to print, or ``None``.
-    """
-    import json
-
-    try:
-        event = json.loads(line)
-    except (json.JSONDecodeError, ValueError):
-        return None
-    if not isinstance(event, dict):
-        return None
-
-    kind = event.get("type")
-
-    # Claude Code's session/result envelope. OpenCode has no equivalent pair,
-    # so these simply never match for it.
-    if kind == "system" and event.get("subtype") == "init":
-        return "  · session started"
-
-    if kind == "result":
-        seconds = (event.get("duration_ms") or 0) / 1000
-        turns = event.get("num_turns")
-        if str(event.get("subtype") or "").endswith("max_turns"):
-            # Distinct from a failure, and actionable in a way a bare "failed"
-            # is not: the work stopped because it ran out of room, so raising
-            # --turns is the answer rather than debugging anything.
-            return f"  · stopped at the {turns}-turn cap after {seconds:.0f}s"
-        state = "failed" if event.get("is_error") else "done"
-        return f"  · {state} in {seconds:.0f}s, {turns} turns"
-
-    read = harness_entry(harness).read_event
-    call = read(event) if read is not None else None
-    if call is None:
-        return None
-    return _describe_tool(*call, root=root)
-
-
-def harness_entry(name: str | None) -> Harness:
-    """The registry entry for a drivable harness, defaulting to Claude Code.
-
-    Args:
-        name: Harness name, or None for :data:`DEFAULT_HARNESS`.
-
-    Returns:
-        The registry entry.
-
-    Raises:
-        SessionError: If the name is unknown, or names a harness that cannot
-            be driven unattended.
-    """
-    from nr_workbench.harness import HarnessError, resolve, session_harnesses
-
-    try:
-        harness = resolve([name or DEFAULT_HARNESS])[0]
-    except HarnessError as exc:
-        raise SessionError(str(exc)) from exc
-
-    if not harness.drives_sessions:
-        drivable = ", ".join(h.name for h in session_harnesses())
-        raise SessionError(
-            f"{harness.title} cannot be run unattended by nr-workbench. "
-            "`nrw agent run` needs a harness with a headless mode and a way "
-            f"to refuse a command before it runs; {harness.name} has neither "
-            f"here.\nHarnesses that can: {drivable}."
-        )
-    return harness
-
-
-def _describe_tool(name: str, target: str, *, root: Path | None = None) -> str:
-    """A tool call as one line: what it is and what it points at."""
-    target = " ".join(_shorten(target, root).split()) if target.strip() else ""
-    if len(target) > PROGRESS_TARGET_CHARS:
-        target = target[: PROGRESS_TARGET_CHARS - 1] + "\u2026"
-    return f"  · {name:<9} {target}".rstrip()
-
-
-def resolve_harness(harness: str | None = None) -> list[str] | None:
-    """The command that starts a harness, or None if there is none.
-
-    Args:
-        harness: Which harness to look for. Defaults to
-            :data:`DEFAULT_HARNESS`.
-
-    Returns:
-        argv for the launcher --- one element for a bare binary, more when
-        ``NRW_HARNESS`` carries arguments. ``None`` when nothing resolves.
-    """
-    import shlex as _shlex
-
-    # NRW_HARNESS names a binary, so it overrides whichever harness was asked
-    # for -- a site pointing it at a wrapper script means that wrapper, not
-    # "claude if the caller said claude". The flag chooses the *contract*; the
-    # variable chooses what implements it.
-    configured = (os.environ.get(HARNESS_ENV) or "").strip()
-    if not configured:
-        wanted = harness_entry(harness).binary or DEFAULT_HARNESS
-        found = shutil.which(wanted)
-        return [found] if found else None
-
-    try:
-        parts = _shlex.split(configured)
-    except ValueError:
-        parts = [configured]
-    if not parts:
-        return None
-    resolved = shutil.which(parts[0])
-    return [resolved, *parts[1:]] if resolved else None
-
-
-def _shorten(text: str, root: Path | None) -> str:
-    """Drop the project-root prefix so what is left is the informative part."""
-    if root is None:
-        return text
-    prefix = str(Path(root).resolve())
-    return text.replace(prefix + "/", "").replace(prefix, ".")
-
-
-def harness_invocation(
-    prompt_file: Path,
-    *,
-    turns: int = DEFAULT_TURNS,
-    model: str | None = None,
-    harness: str | None = None,
-    root: Path | None = None,
-) -> Invocation:
-    """The headless invocation for one harness, launcher included.
-
-    Args:
-        prompt_file: File holding the composed prompt.
-        turns: Cap on agent turns, where the harness has one.
-        model: Model name to pass through, or ``None`` for the default.
-        harness: Which harness to build for. Defaults to Claude Code.
-        root: The directory the session works in; the working directory
-            when None.
-
-    Returns:
-        The invocation, with the resolved launcher already at the front of
-        ``argv``.
-
-    Raises:
-        SessionError: If the harness is not installed or cannot be driven.
-    """
-    entry = harness_entry(harness)
-    launcher = resolve_harness(harness)
-    if not launcher:
-        wanted = os.environ.get(HARNESS_ENV) or entry.binary or DEFAULT_HARNESS
-        raise SessionError(
-            f"No harness to run: {wanted!r} is not on PATH.\n"
-            "`nrw agent run` needs a tool-using coding harness, not a "
-            "completions endpoint -- something that can read a file, run "
-            "`nrw fit run`, and decide what to do with the result.\n"
-            f"Install {entry.title}, or set {HARNESS_ENV} to your own command "
-            "(a wrapper script is fine). --dry-run shows the composed prompt "
-            "without running anything."
-        )
-
-    assert entry.build_argv is not None  # guaranteed by drives_sessions
-    built = entry.build_argv(
-        prompt_file, turns=turns, model=model, launcher=launcher, root=root
-    )
-    return Invocation(
-        argv=[*launcher, *built.argv],
-        prompt_on_stdin=built.prompt_on_stdin,
-        turn_cap=built.turn_cap,
-    )
-
-
-def harness_command(
-    prompt_file: Path,
-    *,
-    turns: int = DEFAULT_TURNS,
-    model: str | None = None,
-    harness: str | None = None,
-    root: Path | None = None,
-) -> list[str]:
-    """The headless harness invocation as a bare argv.
-
-    Kept because `nrw check-llm` probes through exactly the command line
-    `nrw agent run` uses --- a probe with different flags could pass while the
-    real thing failed.
-
-    Args:
-        prompt_file: File holding the composed prompt.
-        turns: Cap on agent turns.
-        model: Model name to pass through, or ``None`` for the default.
-        harness: Which harness to build for. Defaults to Claude Code.
-        root: The directory the session works in; the working directory
-            when None.
-
-    Returns:
-        The command line.
-
-    Raises:
-        SessionError: If the harness is not installed or cannot be driven.
-    """
-    return harness_invocation(
-        prompt_file, turns=turns, model=model, harness=harness, root=root
-    ).argv
-
-
-#: Caches a session's fits write, relative to the project, by the variable
-#: that moves each. Their own places are beside bumps' installed source
-#: (numba's) and in ``~/.matplotlib``, where a sandboxed session cannot write.
-CACHES = {
-    "NUMBA_CACHE_DIR": Path(".nrw") / "cache" / "numba",
-    "MPLCONFIGDIR": Path(".nrw") / "cache" / "matplotlib",
-}
-
-#: How a site's proxy is named to any harness. Kept in a session's
-#: environment even when nrw's settings files name it.
-PROXY_VARS = frozenset(
-    {
-        *("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY"),
-        *("https_proxy", "http_proxy", "no_proxy", "all_proxy"),
-    }
-)
-
-
-def session_environment(
-    root: Path, environ: dict[str, str], *, keep: tuple[str, ...] = ()
-) -> dict[str, str]:
-    """The environment a session starts with: *environ* without nrw's secrets.
-
-    Drops every variable the project ``.env``, ``~/.nrw`` or ``~/.aure`` names,
-    and the keys in :data:`nr_workbench.env.SECRET_VARS`, wherever their values
-    came from. The sandbox keeps a session from reading those files, and this
-    keeps it from finding their values in its own environment. Nothing the
-    session does needs them: nrw steps aside from its language model when a
-    harness drives it.
-
-    Args:
-        root: The project, for its ``.env``.
-        environ: The environment to start from.
-        keep: Prefixes of the variables the harness reads to reach its own
-            model, kept whatever the files name.
-
-    Returns:
-        A new mapping; *environ* is not changed.
-    """
-    from nr_workbench.env import SECRET_VARS, named_in_files
-
-    secret = named_in_files(root) | SECRET_VARS
-    return {
-        name: value
-        for name, value in environ.items()
-        if name not in secret or name in PROXY_VARS or name.startswith(keep)
-    }
-
-
-def run(
-    root: Path,
-    sample: str,
-    *,
-    turns: int = DEFAULT_TURNS,
-    model: str | None = None,
-    timeout: int | None = None,
-    on_progress: Any = None,
-    again: bool = False,
-    harness: str | None = None,
-    task: str | None = None,
-) -> Session:
-    """Compose and run one unattended session.
-
-    Args:
-        root: Project root.
-        sample: Sample identifier.
-        again: Proceed even when the sample already has a written report.
-        task: The session's task, in place of ``## Fits to perform``
-            (see :func:`compose`).
-        turns: Cap on harness turns, where the harness enforces one.
-        model: Model to run, or ``None`` for the harness default.
-        timeout: Seconds before the session is killed, or ``None``.
-        on_progress: Called with each short status line, or ``None`` for a
-            silent run.
-        harness: Which harness to drive. Defaults to Claude Code.
-
-    Returns:
-        The session, with its transcript path and exit status.
-
-    Raises:
-        SessionError: If the session cannot be composed, the harness is
-            missing, or the session outlives ``timeout``.
-    """
-    from nr_workbench.provenance.record import utc_now
-
-    entry = harness_entry(harness)
-    session = compose(Path(root), sample, again=again, task=task)
-    _require_not_already_running(Path(root), sample)
-
-    # A harness with no turn cap is bounded only by the clock, and a session
-    # nobody bounded is one that can run all night. Said once, plainly, rather
-    # than left for someone to infer from --turns having no effect.
-    if not entry.build_argv(Path(), turns=turns, model=model, root=root).turn_cap:
-        if timeout is None:
-            raise SessionError(
-                f"{entry.title} has no turn cap, so --turns does nothing here "
-                "and only the clock would stop this session.\n"
-                "Pass --timeout <seconds> to bound it."
-            )
-        if on_progress:
-            on_progress(
-                f"  · {entry.title} has no turn cap; bounded by "
-                f"--timeout {timeout}s only"
-            )
-
-    # The same compact form fit ids use. `format_timestamp` is ISO-8601 with
-    # colons, which is fine in a record and wrong in a filename.
-    stamp = utc_now().strftime("%Y%m%d-%H%M%SZ")
-    directory = Path(root) / ".nrw" / SESSION_DIR
-    directory.mkdir(parents=True, exist_ok=True)
-    prompt_file = directory / f"{stamp}-{sample}-prompt.md"
-    prompt_file.write_text(session.prompt, encoding="utf-8")
-    transcript = directory / f"{stamp}-{sample}.jsonl"
-
-    environment = session_environment(
-        Path(root), dict(os.environ), keep=entry.provider_env
-    )
-    # NRW_AGENT tells nrw that a harness is driving it (`agent_is_driving`).
-    # Set here rather than left to the user's shell: a session started by the
-    # daemon has no shell.
-    environment[AGENT_ENV] = "1"
-    # Without its numba cache a fit fails to load; without matplotlib's, each
-    # fit rebuilds a font cache in a temporary folder.
-    for name, cache in CACHES.items():
-        environment[name] = str(Path(root).resolve() / cache)
-
-    invocation = harness_invocation(
-        prompt_file, turns=turns, model=model, harness=harness, root=Path(root)
-    )
-    # The person's Tiled login is theirs alone: a session gets a token cache
-    # of its own, empty, so Tiled's own command or a line of Python finds no
-    # login to act with.
-    with tempfile.TemporaryDirectory(prefix="nrw-agent-tiled-") as no_login:
-        environment["TILED_CACHE_DIR"] = no_login
-        returncode, timed_out = _stream(
-            invocation.argv,
-            root=Path(root),
-            environment=environment,
-            transcript=transcript,
-            timeout=timeout,
-            on_progress=on_progress,
-            sample=sample,
-            harness=entry.name,
-            stdin_text=session.prompt if invocation.prompt_on_stdin else None,
-        )
-    if timed_out:
-        raise SessionError(
-            f"The session for {sample} passed {timeout}s and was stopped. "
-            f"What it managed is in {transcript}."
-        )
-
-    session.transcript = transcript
-    session.returncode = returncode
-    return session
-
-
-def _require_not_already_running(root: Path, sample: str) -> None:
-    """Refuse to start a second session on a sample one is already analysing.
-
-    Nothing in the project guards a result directory or the fit index against
-    two writers. Two sessions on one sample interleave their fits, and the
-    second inherits the first's half-written specs as though they were settled.
-
-    A stale pidfile -- process gone -- is cleared rather than obeyed, so a
-    crashed session does not lock the sample out.
-    """
-    from nr_workbench.agent.running import clear, running
-
-    for existing in running(root, sample):
-        if not existing.alive:
-            clear(root, sample)
-            continue
-        raise SessionError(
-            f"A session is already analysing {sample}: pid {existing.pid}, started "
-            f"{existing.started}.\n"
-            "Two sessions on one sample interleave their fits and neither record "
-            "is trustworthy afterwards.\n"
-            f"  - `nrw agent stop {sample}` ends it.\n"
-            "  - `nrw agent status` shows everything running."
-        )
-
-
-def _stream(
-    argv: list[str],
-    *,
-    root: Path,
-    environment: dict[str, str],
-    transcript: Path,
-    timeout: float | None,
-    on_progress: Any,
-    sample: str | None = None,
-    harness: str | None = None,
-    stdin_text: str | None = None,
-) -> tuple[int, bool]:
-    """Run the harness, tee its events to the transcript, report progress.
-
-    Read line by line rather than handed a file to write, for two reasons.
-    The visible one is that a session with nothing on the terminal for forty
-    minutes cannot be told apart from a hung one. The other is that
-    ``subprocess.run``'s own timeout only fires when the call returns --- so a
-    harness that wedges *silently*, which is the case a timeout exists for,
-    would never hit it. A timer kills the process group instead.
-
-    Args:
-        stdin_text: Prompt to write to the process's stdin, for a harness that
-            takes it there: both do. ``opencode run`` reads its message
-            positionally, and a composed session prompt is far past what
-            belongs in argv; ``claude -p @<file>`` stops delivering the file's
-            text once it is large.
-
-    Returns:
-        The exit status, and whether it was stopped for running too long.
-    """
-    import threading
-
-    stopped = threading.Event()
-    process = subprocess.Popen(  # noqa: S603 - argv built here, no shell
-        argv,
-        cwd=str(root),
-        env=environment,
-        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        # Never the locale's codec: the prompt then dies on the first character
-        # outside it, and the harness waits for a prompt that never comes.
-        encoding=HARNESS_ENCODING,
-        errors="replace",
-        bufsize=1,
-        # Its own process group, so stopping it takes the fits it started
-        # with it. Killing only the harness leaves refl1d running and writing
-        # into the project after the session is over.
-        start_new_session=True,
-    )
-
-    def stop() -> None:
-        stopped.set()
-        _kill_group(process.pid)
-
-    # From here on the harness is alive, so *nothing* may raise without taking it
-    # down. This was learned the hard way: a TypeError in the pidfile write --
-    # below, after Popen had already succeeded -- killed the parent
-    # `nrw` and left the harness reparented to init, running unattended on the
-    # sample with no pidfile, invisible to `nrw agent status`, still writing
-    # results. The traceback made it look as though nothing had started.
-    try:
-        if stdin_text is not None and process.stdin is not None:
-            # Written from a thread, and closed as soon as it is written: the
-            # harness reads the whole message before it starts, and an open
-            # stdin would leave it waiting for more. Not written here, because
-            # a prompt longer than the pipe buffer blocks until the harness
-            # reads it, and a harness that never does would hold this call
-            # before the timer below exists: a timeout that never fires.
-            threading.Thread(
-                target=_feed, args=(process.stdin, stdin_text), daemon=True
-            ).start()
-
-        # Recorded as soon as the process exists, so `nrw agent stop` can reach
-        # it for the whole of its life rather than only once it has settled.
-        # Wrapped separately because a pidfile is a convenience and the session
-        # is the work: losing the first must never cost the second.
-        if sample is not None:
-            from nr_workbench.agent.running import record
-            from nr_workbench.provenance.record import format_timestamp, utc_now
-
-            try:
-                record(
-                    root, sample, process.pid, format_timestamp(utc_now()), transcript
-                )
-            except Exception as exc:  # noqa: BLE001 - see above
-                if on_progress:
-                    on_progress(
-                        f"could not record the session for `nrw agent stop`: {exc}"
-                    )
-
-        timer = threading.Timer(timeout, stop) if timeout else None
-        if timer:
-            timer.daemon = True
-            timer.start()
-
-        return _pump(
-            process,
-            root=root,
-            transcript=transcript,
-            timer=timer,
-            stopped=stopped,
-            on_progress=on_progress,
-            sample=sample,
-            harness=harness,
-        )
-    except BaseException:
-        # Includes KeyboardInterrupt: a Ctrl-C at the terminal must not leave an
-        # unattended session running either.
-        _kill_group(process.pid)
-        if sample is not None:
-            from nr_workbench.agent.running import clear
-
-            clear(root, sample)
-        raise
-
-
-def _feed(pipe: Any, text: str) -> None:
-    """Write *text* to a child's stdin and close it; a child that left is fine."""
-    try:
-        pipe.write(text)
-        pipe.close()
-    except (BrokenPipeError, OSError):
-        pass
-
-
-def _pump(
-    process: Any,
-    *,
-    root: Path,
-    transcript: Path,
-    timer: Any,
-    stopped: Any,
-    on_progress: Any,
-    sample: str | None,
-    harness: str | None = None,
-) -> tuple[int, bool]:
-    """Tee the harness's events to the transcript until it ends.
-
-    Split out so :func:`_stream` can wrap everything after ``Popen`` in one
-    handler that kills what it spawned.
-    """
-    try:
-        with transcript.open("w", encoding="utf-8") as handle:
-            for line in process.stdout or ():
-                handle.write(line)
-                # Flushed per line so a killed session still leaves a readable
-                # transcript, which is the only thing left to look at.
-                handle.flush()
-                status = (
-                    describe_event(line, root, harness=harness) if on_progress else None
-                )
-                if status:
-                    on_progress(status)
-    finally:
-        if timer:
-            timer.cancel()
-        if process.stdout:
-            process.stdout.close()
-        # However this ended -- finished, killed, timed out, exception -- the
-        # pidfile must not outlive it, or `nrw agent status` reports a session
-        # that is not there.
-        if sample is not None:
-            from nr_workbench.agent.running import clear
-
-            clear(root, sample)
-
-    return process.wait(), stopped.is_set()
-
-
-def _kill_group(pid: int) -> None:
-    """Kill a session and everything it started.
-
-    Killing only the harness leaves the ``refl1d`` fit it launched running and
-    writing into the project after the session is nominally over, which is how
-    two fits end up interleaved in one directory.
-    """
-    import contextlib
-    import os
-    import signal
-
-    with contextlib.suppress(OSError, ProcessLookupError):
-        os.killpg(os.getpgid(pid), signal.SIGKILL)

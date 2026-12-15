@@ -193,3 +193,55 @@ def test_atomic_write_bytes_keeps_no_setuid_setgid_or_sticky_bit(
     atomic_write_bytes(target, b"new\n")
 
     assert target.stat().st_mode & 0o7777 == 0o775
+
+
+# ---------------------------------------------------------------------------
+# A path that stays in the project
+
+
+def test_a_path_with_no_link_on_the_way_is_confined(tmp_path: Path) -> None:
+    (tmp_path / "samples" / "a").mkdir(parents=True)
+    (tmp_path / "samples" / "a" / "sample.md").write_text("x")
+
+    for path in (
+        tmp_path / "samples" / "a" / "sample.md",
+        tmp_path / "samples" / "b" / "data" / "new.dat",  # not there yet
+    ):
+        assert fsutil.confined(tmp_path, path) == path
+
+
+@pytest.mark.parametrize(
+    "link", ["samples", "samples/a", "samples/a/sample.md"], ids=str
+)
+def test_a_link_anywhere_on_the_way_is_refused(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, link: str
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    root = tmp_path / "project"
+    (root / link).parent.mkdir(parents=True)
+    (root / link).symlink_to(outside)
+
+    with pytest.raises(fsutil.ConfinementError, match="is a link") as refused:
+        fsutil.confined(root, root / "samples" / "a" / "sample.md")
+
+    assert str(root / link) in str(refused.value)
+
+
+def test_a_path_that_climbs_out_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+
+    with pytest.raises(fsutil.ConfinementError, match="leads out of"):
+        fsutil.confined(root, root / "samples" / ".." / ".." / "elsewhere.md")
+    with pytest.raises(fsutil.ConfinementError, match="is not in"):
+        fsutil.confined(root, tmp_path / "elsewhere.md")
+
+
+def test_the_project_itself_may_be_a_link(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    (real / "samples").mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(real)
+
+    path = alias / "samples" / "a.md"
+    assert fsutil.confined(alias, path) == path

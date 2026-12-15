@@ -19,11 +19,13 @@ Three things. Nothing else is required.
    the limits live.
 2. **Write `## Fits to perform`** in the sample's `sample.md`. Without it the
    agent refuses to start.
-3. **`nrw agent run <sample>`**.
+3. **`nrw agent brief <sample> --json > brief.json`**, then
+   **`agent-launcher run --brief brief.json`**: nrw says what the session is,
+   and agent-launcher runs it.
 
-You also need a coding harness on your `PATH` — `claude` by default, or set
-`NRW_HARNESS` to your own command. That is the whole list. `nrw doctor` says
-what it found.
+You also need agent-launcher installed, and a coding harness on your `PATH` —
+`claude` by default, or set `AGENT_LAUNCHER_HARNESS` to your own command. That
+is the whole list. `agent-launcher check --no-call` says what it found.
 
 No Claude Code subscription? You may not need one. It runs on an
 `ANTHROPIC_API_KEY`, or on your institution's own Azure, AWS or GCP account:
@@ -35,9 +37,9 @@ export ANTHROPIC_FOUNDRY_RESOURCE=your-resource-name
 export ANTHROPIC_FOUNDRY_API_KEY=your-azure-api-key
 ```
 
-`nrw agent run` passes the whole environment through, so nothing needs
-configuring on this side. Check it with `nrw check-llm`, which makes one real
-call and names the provider, the model that answered and what it cost — a
+agent-launcher passes these through to the harness, so nothing needs
+configuring on this side. Check it with `agent-launcher check`, which makes one
+real call and names the provider, the model that answered and what it cost — a
 deployment that was never created looks exactly like a working setup until
 something asks it a question, and you would rather that happened now than at
 2am. What will *not* work is substituting an `LLM_BASE_URL` completions
@@ -85,16 +87,20 @@ to pick up `.claude/settings.json`.
 
 ```bash
 nrw doctor
+agent-launcher check --no-call
 ```
 
 ```
   ✓ project       ~/beamtime/cu-thf
   ✓ skills        19 installed: analysis-provenance, analyst-handoff, …
-  ✓ harness       2.1.156 at ~/.local/bin/claude
 ```
 
-The last line is the one that matters here: `nrw agent run` needs the harness
-on `PATH`.
+```
+  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude
+```
+
+The last line is the one that matters here: a session needs the harness on
+`PATH`.
 
 ### 3. Say what you want fitted
 
@@ -113,7 +119,7 @@ supports.
 Skip this and you get:
 
 ```
-$ nrw agent run Cu1
+$ nrw agent brief Cu1
 Error: samples/Cu1/sample.md declares no task under '## Fits to perform'.
 An unattended session needs to be told what to fit; deciding that for itself
 is exactly what it must not do.
@@ -136,10 +142,11 @@ it empty, and it is what the header checks compare against:
 ### 4. Read the prompt before you trust it
 
 ```bash
-nrw agent run Cu1 --dry-run
+nrw agent brief Cu1
 ```
 
-This composes the whole session and prints it without starting anything. It is
+This composes the whole session and prints its prompt without starting
+anything. It is
 five minutes well spent exactly once — after that you will know what the agent
 sees. The interesting part is the middle:
 
@@ -159,12 +166,13 @@ No fits recorded for this sample yet.
 ```
 
 That is worth acting on before you start, and it went away once the table row
-was filled in. That is the dry run doing its job.
+was filled in. That is reading the prompt doing its job.
 
 ### 5. Run it
 
 ```bash
-nrw agent run Cu1
+nrw agent brief Cu1 --json > brief.json
+agent-launcher run --brief brief.json
 ```
 
 It prints what it is doing as it goes — the tool and roughly what it is
@@ -182,8 +190,10 @@ pointed at, nothing it said or read:
   · Bash      nrw assess 20260810-211523Z-43667719
   · Bash      nrw note 20260810-211523Z-43667719 -m "What I tested: a minimal 3-…
   · done in 916s, 49 turns
-Session finished (exit 0); transcript .nrw/agent/20260810-210331Z-Cu1.jsonl
-  ! ESCALATIONS.md exists -- read it before promoting anything
+Session Cu1 finished (exit 0); transcript .nrw/agent/20260810-210331Z-Cu1.jsonl
+  result: samples/Cu1/reports/cu1-what-the-fits-show-plain.md
+  result: samples/Cu1/reports/cu1-what-the-fits-show-si.md
+  result: samples/Cu1/reports/cu1-what-the-fits-show-technical.md
 ```
 
 `--quiet` turns that off; the transcript records everything either way.
@@ -228,13 +238,16 @@ standard as yours. There is no badge marking a fit as an agent's:
 `agent: true` would only invite trusting one record more than another. Judge
 the fit by the fit.
 
+`nrw agent brief` takes `--again`, to describe a session even though the
+sample already has a written report, and `--task-file`. `agent-launcher run`
+takes the rest:
+
 | | |
 |---|---|
-| `--dry-run` | Compose and print; start nothing |
+| `--dry-run` | Print the prompt; start nothing |
 | `--turns N` | Cap on harness turns (default 200) |
 | `--model NAME` | Model to run (default: the harness's own) |
 | `--timeout SECONDS` | Kill the session after this long (required for OpenCode, which has no turn cap) |
-| `--again` | Run even though the sample already has a written report |
 | `--harness NAME` | `claude` (the default) or `opencode` |
 
 ### 6. Read what it did
@@ -330,10 +343,10 @@ an agent told only "no" retries.
 | Symptom | Look at |
 |---|---|
 | It refuses to start | `## Fits to perform` is empty. That is the design, not a bug. |
-| It refuses: the sample already holds a written report | the task looks answered. Say what is left under `## Fits to perform`, or pass `--again` for a deliberate second pass |
-| It refuses: a session is already analysing the sample | `nrw agent status` shows what is running; `nrw agent stop <sample>` ends it |
+| It refuses: the sample already holds a written report | the task looks answered. Say what is left under `## Fits to perform`, or pass `--again` to `nrw agent brief` for a deliberate second pass |
+| It refuses: a session is already analysing the sample | `agent-launcher status --records .nrw/agent` shows what is running; `agent-launcher stop <sample> --records .nrw/agent` ends it |
 | It refuses with OpenCode: no turn cap | pass `--timeout <seconds>`; `--turns` does nothing there |
-| `nrw agent run` says the harness is missing | `claude` is not on `PATH`; `nrw doctor` confirms |
+| `agent-launcher run` says the harness is missing | `claude` is not on `PATH`; `agent-launcher check --no-call` confirms |
 | The prompt is missing a check | run the command it names (`nrw data reconcile`, `nrw check`) directly and compare |
 
 Transcripts are under `.nrw/agent/`, one prompt and one `.jsonl` per session.
@@ -347,4 +360,4 @@ They are gitignored, because a transcript contains everything the session saw.
   the evidence behind the split
 - [docs/getting-started.md](getting-started.md) — the same analysis done by
   hand, end to end, which is worth doing once before delegating it
-- `nrw agent --help`
+- `nrw agent --help`, and agent-launcher's README

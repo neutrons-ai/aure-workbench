@@ -35,7 +35,7 @@
   <rect x="900" y="116" width="740" height="36" rx="14" fill="#0f766e"/>
   <rect x="900" y="138" width="740" height="14" fill="#0f766e"/>
   <text x="920" y="140" font-size="15" font-weight="700" fill="#ffffff">CODING HARNESS  ·  what an unattended session is</text>
-    <text x="920" y="176" font-size="11" fill="#334155">a tool-using loop: <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">claude</tspan> by default, <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">opencode</tspan>, or what <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">NRW_HARNESS</tspan> names</text>
+    <text x="920" y="176" font-size="11" fill="#334155">a tool-using loop: <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">claude</tspan> by default, <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">opencode</tspan>, or what <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">AGENT_LAUNCHER_HARNESS</tspan> names</text>
     <text x="920" y="190" font-size="10" fill="#64748b">it reads files and runs nrw itself; its provider is its own configuration</text>
     <text x="920" y="204" font-size="10" fill="#64748b">(an Anthropic key, Foundry, Bedrock, Vertex …), not the endpoint's</text>
   <text x="840" y="46" font-size="30" text-anchor="middle" font-weight="700" fill="#0f172a">nr-workbench · every command that reaches a language model</text>
@@ -88,7 +88,7 @@
     <rect width="780" height="100" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" filter="url(#shadow)"/>
     <rect width="780" height="32" rx="10" fill="#94a3b8"/>
     <rect y="22" width="780" height="10" fill="#94a3b8"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw check-llm --endpoint</tspan></text>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw check-llm</tspan></text>
     <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>1  ·  a probe</text>
     <text x="14" y="68" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569">"You are a connectivity check. Reply with exactly what is asked for and nothing else."</tspan></text>
     <text x="14" y="84" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569">"Reply with exactly NRW-OK and nothing else."</tspan></text>
@@ -107,7 +107,7 @@
     <rect width="700" height="130" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2" filter="url(#shadow)"/>
     <rect width="700" height="32" rx="10" fill="#0d9488"/>
     <rect y="22" width="700" height="10" fill="#0d9488"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw agent run &lt;sample&gt;</tspan></text>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw agent brief &lt;sample&gt;  →  agent-launcher run</tspan></text>
     <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>one session  ·  up to 200 turns on Claude Code  ·  the prompt on stdin</text>
     <text x="14" y="66" font-size="10" fill="#64748b">does the task the scientist declared under ## Fits to perform, or the</text>
     <text x="14" y="80" font-size="10" fill="#64748b">one --task-file gives: fits, notes, a three-tier report, ESCALATIONS.md</text>
@@ -118,10 +118,10 @@
     <rect width="700" height="114" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" filter="url(#shadow)"/>
     <rect width="700" height="32" rx="10" fill="#94a3b8"/>
     <rect y="22" width="700" height="10" fill="#94a3b8"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw check-llm --harness</tspan></text>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">agent-launcher check</tspan></text>
     <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>1 turn  ·  the same command line, --max-turns 1 on Claude Code</text>
     <text x="14" y="68" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569">"This is a connectivity check, not a task. Do not use any tool and do not</tspan></text>
-    <text x="14" y="84" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569"> read or write any file. Reply with exactly NRW-OK and nothing else."</tspan></text>
+    <text x="14" y="84" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569"> read or write any file. Reply with exactly AGENT-LAUNCHER-OK and nothing else."</tspan></text>
     <text x="14" y="98" font-size="10" fill="#64748b">a real turn on the configured model: it is how an undeployed model is found</text>
   </g>
 
@@ -148,9 +148,9 @@
     <text x="1017.6" y="834" font-size="10" fill="#64748b">refused without --dry-run</text>
     <text x="1017.6" y="848" font-size="10" fill="#64748b">by the PreToolUse hook</text>
   <rect x="1320.8" y="802" width="299.2" height="70" rx="6" fill="#fce7f3" stroke="#f9a8d4"/>
-    <text x="1332.8" y="820" font-size="11" font-weight="700" fill="#be185d">but: check-llm --endpoint</text>
-    <text x="1332.8" y="834" font-size="10" fill="#64748b">still makes its one probe call: only</text>
-    <text x="1332.8" y="848" font-size="10" fill="#64748b">the harness probe checks NRW_AGENT</text>
+    <text x="1332.8" y="820" font-size="11" font-weight="700" fill="#be185d">but: check-llm</text>
+    <text x="1332.8" y="834" font-size="10" fill="#64748b">still makes its one probe call: it</text>
+    <text x="1332.8" y="848" font-size="10" fill="#64748b">does not check NRW_AGENT</text>
   <text x="840" y="916" font-size="12" text-anchor="middle" font-style="italic" fill="#475569">Why: the harness is the better model, and a weaker one's verdict handed back to it would read as evidence.</text>
   <text x="840" y="940" font-size="12" text-anchor="middle" fill="#94a3b8">Every other command — fit run, ls, check, report, tnr assess, data …, doctor — is deterministic and calls no model.</text>
   <text x="840" y="964" font-size="11" text-anchor="middle" fill="#cbd5e1">nrw serve runs these same commands as jobs: Quick fit with AuRE, a model from notes, ISAAC export, Settings → Check.</text>

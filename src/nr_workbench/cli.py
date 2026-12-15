@@ -128,71 +128,21 @@ def doctor_command(as_json: bool, fix_path: bool, yes: bool) -> None:
 
 
 @main.command("check-llm")
-@click.option(
-    "--harness",
-    is_flag=False,
-    flag_value="",
-    default=None,
-    help=(
-        "Probe only the coding harness. Give a name (claude, opencode) to "
-        "probe that one [default: claude]."
-    ),
-)
-@click.option("--endpoint", is_flag=True, help="Probe only the LLM_BASE_URL endpoint.")
-@click.option(
-    "--model",
-    default=None,
-    help="Model to test [default: whatever the harness resolves to]. On a "
-    "third-party provider this is a deployment name.",
-)
-@click.option(
-    "--timeout",
-    type=int,
-    default=None,
-    help="Seconds to wait for the harness [default: 180].",
-)
 @click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
-def check_llm_command(
-    harness: str | None,
-    endpoint: bool,
-    model: str | None,
-    timeout: int | None,
-    as_json: bool,
-) -> None:
-    """Make a real call to each language model and report what answered.
+def check_llm_command(as_json: bool) -> None:
+    """Make a real call to the LLM_BASE_URL endpoint and report what answered.
 
     `nrw doctor` reports what is configured; a deployment name that was never
     created, an expired key or a gateway that refuses all look configured. This
-    calls them. With neither flag it probes both:
+    calls the endpoint `nrw assess`, `nrw model new --from-notes` and `nrw isaac
+    export` use. Exits non-zero when it did not answer, or is not configured.
 
-    \b
-    - the harness (`claude`, or $NRW_HARNESS) that `nrw agent run` drives.
-      This is what a Microsoft Foundry, Bedrock or Vertex setup applies to.
-    - the LLM_BASE_URL endpoint used by `nrw assess`, `nrw model new
-      --from-notes` and `nrw isaac export`.
-
-    Having only one of the two is normal, so an unconfigured endpoint is
-    reported rather than failed. Exits non-zero when something that was asked
-    for did not answer.
-
-    The harness probe is one real turn against your default model, so it costs
-    what that model costs -- of the order of ten cents. The measured cost is
-    printed. Probing something cheaper would not catch the failure this exists
-    to find: a pinned model that is not deployed in your account.
+    An unattended session does not use this endpoint; `agent-launcher check`
+    makes a live call to a session's harness.
     """
-    from nr_workbench.commands.check_llm import DEFAULT_TIMEOUT, run_check_llm
+    from nr_workbench.commands.check_llm import run_check_llm
 
-    run_check_llm(
-        harness=harness is not None,
-        # `--harness` alone means "probe the harness"; `--harness opencode`
-        # also says which. One flag rather than two, because a separate
-        # --harness-name next to a boolean --harness reads as a mistake.
-        harness_name=harness or None,
-        endpoint=endpoint,
-        model=model,
-        timeout=DEFAULT_TIMEOUT if timeout is None else timeout,
-        as_json=as_json,
-    )
+    run_check_llm(as_json=as_json)
 
 
 @main.command("handoff")
@@ -205,7 +155,7 @@ def handoff_command(
 ) -> None:
     """Everything a session taking over needs, in one command.
 
-    Run this first when picking up from `nrw agent run`, rather than
+    Run this first when picking up from an unattended session, rather than
     rediscovering the project by hand.
     """
     from nr_workbench.commands.handoff import run_handoff
@@ -1159,7 +1109,7 @@ def join_command(address: str) -> None:
 
 @main.group("agent")
 def agent_group() -> None:
-    """Run and constrain an unattended analysis harness."""
+    """Describe and constrain an unattended analysis session."""
 
 
 @agent_group.command("guard")
@@ -1180,66 +1130,18 @@ def agent_guard_command(command: str | None) -> None:
     run_guard(command)
 
 
-@agent_group.command("status")
-@click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
-def agent_status_command(as_json: bool) -> None:
-    """Show which unattended sessions are running.
-
-    A stale entry -- a pidfile whose process is gone -- is reported rather than
-    hidden: it means a session died without cleaning up.
-    """
-    from nr_workbench.commands.agent_cmd import run_agent_status
-
-    run_agent_status(as_json=as_json)
-
-
-@agent_group.command("stop")
-@click.argument("sample", required=False)
-def agent_stop_command(sample: str | None) -> None:
-    """Stop the unattended session on SAMPLE, or every running session.
-
-    Kills the process group, not just the harness: it launches refl1d, and a fit
-    that outlives its session keeps writing into the project.
-    """
-    from nr_workbench.commands.agent_cmd import run_agent_stop
-
-    run_agent_stop(sample=sample)
-
-
-@agent_group.command("run")
+@agent_group.command("brief")
 @click.argument("sample")
 @click.option(
-    "--dry-run",
+    "--json",
+    "as_json",
     is_flag=True,
-    help="Compose the prompt and print it; start no session.",
-)
-@click.option(
-    "--turns",
-    default=None,
-    type=int,
-    help="Cap on harness turns [default: 200].",
-)
-@click.option("--model", default=None, help="Model to run [default: the harness's].")
-@click.option(
-    "--timeout",
-    default=None,
-    type=int,
-    help="Seconds before the session is killed [default: none].",
-)
-@click.option(
-    "--quiet",
-    is_flag=True,
-    help="Print no progress; the transcript still records everything.",
+    help="Print the whole brief as JSON [default: print the prompt alone].",
 )
 @click.option(
     "--again",
     is_flag=True,
-    help="Run even though the sample already has a written report.",
-)
-@click.option(
-    "--harness",
-    default=None,
-    help="Which harness to drive [default: claude].",
+    help="Brief a session even though the sample already has a written report.",
 )
 @click.option(
     "--task-file",
@@ -1247,30 +1149,23 @@ def agent_stop_command(sample: str | None) -> None:
     type=click.Path(exists=True, dir_okay=False),
     help="The session's task, in place of `## Fits to perform`.",
 )
-def agent_run_command(
-    sample: str,
-    dry_run: bool,
-    turns: int | None,
-    model: str | None,
-    timeout: int | None,
-    quiet: bool,
-    again: bool,
-    harness: str | None,
-    task_file: str | None,
+def agent_brief_command(
+    sample: str, as_json: bool, again: bool, task_file: str | None
 ) -> None:
-    """Run one unattended analysis session over SAMPLE.
+    """Describe an unattended session over SAMPLE, for a program that runs it.
 
-    The task comes from `## Fits to perform` in the sample's notes, or from
-    --task-file when whoever starts the session has planned it. With neither
-    this refuses to start, because deciding what is worth fitting is the one
-    thing an unattended session must not do.
+    With --json, the brief agent-launcher runs a session from: the prompt, the
+    task, what the session may not read or have in its environment, the guard
+    it needs and where its report goes. Without it, the prompt alone.
 
-    It also refuses when the sample already has a written report, since the task
-    text does not change when the work is finished. Say what is left under
-    `## Fits to perform`, or pass --again for a deliberate second pass.
+    The task is `## Fits to perform` in the sample's notes, or --task-file. With
+    neither, or when the sample already has a written report and --again is
+    not given, there is no brief.
     """
-    from nr_workbench.agent.session import DEFAULT_TURNS, SessionError, compose
-    from nr_workbench.agent.session import run as run_session
+    import json
+
+    from nr_workbench.agent.brief import brief, read_task
+    from nr_workbench.agent.session import SessionError
     from nr_workbench.project.layout import ProjectLayout, ProjectNotFoundError
 
     try:
@@ -1278,40 +1173,21 @@ def agent_run_command(
     except ProjectNotFoundError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    task = None
-    if task_file is not None:
-        from pathlib import Path
-
-        task = Path(task_file).read_text(encoding="utf-8").strip()
-        if not task:
-            raise click.ClickException(f"{task_file} is empty: there is no task in it.")
-
     try:
-        if dry_run:
-            session = compose(root, sample, again=again, task=task)
-            click.echo(session.prompt)
-            return
-        session = run_session(
-            root,
-            sample,
-            turns=DEFAULT_TURNS if turns is None else turns,
-            model=model,
-            harness=harness,
-            timeout=timeout,
-            on_progress=None if quiet else click.echo,
-            again=again,
-            task=task,
-        )
+        task = None
+        if task_file is not None:
+            task = read_task(root, task_file).strip()
+            if not task:
+                raise click.ClickException(
+                    f"{task_file} is empty: there is no task in it."
+                )
+        described = brief(root, sample, again=again, task=task)
     except SessionError as exc:
         raise click.ClickException(str(exc)) from exc
-
-    where = session.transcript.relative_to(root) if session.transcript else "?"
-    click.echo(f"Session finished (exit {session.returncode}); transcript {where}")
-    escalations = root / "ESCALATIONS.md"
-    if escalations.is_file():
-        click.echo(
-            f"  ! {escalations.name} exists -- read it before promoting anything"
-        )
+    if as_json:
+        click.echo(json.dumps(described, indent=2))
+    else:
+        click.echo(described["prompt"], nl=False)
 
 
 @main.command("assess")
@@ -1674,6 +1550,75 @@ def experiment_status_command(**kwargs: object) -> None:
     from nr_workbench.commands.experiment_cmd import run_status
 
     run_status(**kwargs)  # type: ignore[arg-type]
+
+
+@experiment_group.command("brief")
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print the whole brief as JSON [default: print the prompt alone].",
+)
+@click.option(
+    "--finished",
+    is_flag=True,
+    help="All of the experiment's data is in [default: it is still being measured].",
+)
+def experiment_brief_command(**kwargs: object) -> None:
+    """Describe a session that assesses the experiment, for a program that runs it.
+
+    The session places every measurement in a sample, describes each sample,
+    and plans the next fitting sessions. It writes one answer file under
+    .nrw/assessment/ and changes nothing else. With --json, the brief
+    agent-launcher runs it from; without it, the prompt alone.
+    """
+    from nr_workbench.commands.experiment_cmd import run_brief
+
+    run_brief(**kwargs)  # type: ignore[arg-type]
+
+
+@experiment_group.command("answer")
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option(
+    "--write",
+    is_flag=True,
+    help="Take it: write the catalog, apply it, and keep the assessment "
+    "[default: show what it would change].",
+)
+def experiment_answer_command(**kwargs: object) -> None:
+    """Take the answer an assessment session wrote.
+
+    The answer is held to nrw's rules and merged with the assessment as last
+    taken (.nrw/assessment/current.json). With --write it is written into the
+    catalog -- people's edits win -- the catalog is applied, and the merged
+    assessment is written to ASSESSMENT.md and kept as current.json, which
+    the next assessment revises.
+    """
+    from nr_workbench.commands.experiment_cmd import run_answer
+
+    run_answer(**kwargs)  # type: ignore[arg-type]
+
+
+@experiment_group.command("tasks")
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+@click.option(
+    "--json", "as_json", is_flag=True, help="Print the tasks as JSON, for a program."
+)
+def experiment_tasks_command(**kwargs: object) -> None:
+    """What to do next in the experiment, in order.
+
+    An assessment when one is due -- no assessment yet, or new data, a
+    session's work or a change in context/ since the last one was asked for --
+    else a fitting session for each sample in the fitting plan. Each task gives
+    the command that prints its session's brief, and for an assessment the one
+    that takes its answer. Samples that cannot be fitted yet are listed with
+    why. Changes nothing.
+    """
+    from nr_workbench.commands.experiment_cmd import run_tasks
+
+    run_tasks(**kwargs)  # type: ignore[arg-type]
 
 
 @experiment_group.command("settings")

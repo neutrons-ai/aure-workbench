@@ -4,7 +4,7 @@ description: >
   Take over an analysis an unattended session started, without re-deriving what
   it already established or walking into what it already hit.
   USE FOR: the first turns of any interactive session in a project that has
-  already been worked on, picking up after `nrw agent run`, orienting when
+  already been worked on, picking up after an unattended session, orienting when
   someone says "carry on from where the agent got to".
   DO NOT USE FOR: the project layout itself (see nr-workbench-project) or
   deciding what to fit next (see neutron-reflectometry and
@@ -45,7 +45,7 @@ The expensive failures in a takeover are not slowness, though. They are:
 ## When to Use
 
 At the start of **every** interactive session in a project that already has
-fits in it — not only after `nrw agent run`. Yesterday's session is as much a
+fits in it — not only after an unattended session. Yesterday's session is as much a
 predecessor as an unattended one, and left the same kinds of trace.
 
 Skip it only in a project with no recorded fits and no reports, which is a

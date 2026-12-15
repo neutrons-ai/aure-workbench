@@ -141,44 +141,6 @@ def test_opencode_can_be_driven_unattended() -> None:
     assert resolve(["opencode"])[0].drives_sessions is True
 
 
-def test_opencode_reports_that_it_has_no_turn_cap() -> None:
-    """`opencode run` has no --max-turns equivalent.
-
-    Callers have to know, because a session bounded only by the clock is a
-    different promise from one bounded by turns, and `--turns` silently doing
-    nothing is exactly the shape of a limit that is not one.
-    """
-    from nr_workbench.harness.driver import claude_argv, opencode_argv
-
-    assert opencode_argv(Path("p.md"), turns=200, model=None).turn_cap is False
-    assert claude_argv(Path("p.md"), turns=200, model=None).turn_cap is True
-
-
-def test_opencode_takes_its_prompt_on_stdin() -> None:
-    """`opencode run` takes the message positionally, and a composed session
-    prompt is far past what belongs in argv."""
-    from nr_workbench.harness.driver import opencode_argv
-
-    invocation = opencode_argv(Path("p.md"), turns=200, model=None)
-
-    assert invocation.prompt_on_stdin is True
-    assert "p.md" not in " ".join(invocation.argv)
-
-
-def test_opencode_runs_with_auto_not_a_blanket_bypass() -> None:
-    """--auto approves only what is not explicitly denied.
-
-    Measured: with the plugin disabled via --pure, `nrw promote` was still
-    refused by the deny rule alone.
-    """
-    from nr_workbench.harness.driver import opencode_argv
-
-    argv = opencode_argv(Path("p.md"), turns=1, model=None).argv
-
-    assert "--auto" in argv
-    assert "--format" in argv and "json" in argv
-
-
 def test_opencode_project_has_a_guard_plugin_for_each_opencode_version(
     opencode_project: Path,
 ) -> None:
@@ -276,28 +238,3 @@ def test_opencode_guard_plugin_refuses_what_nrw_agent_guard_refuses(
         "refused": "Refused by nr-workbench (promote): ask a person.",
         "not_a_shell": "ran",
     }
-
-
-def _launcher(tmp_path: Path, name: str, version: str | None) -> list[str]:
-    """A stand-in for `opencode` that answers `--version` with *version*."""
-    script = tmp_path / f"{name}.py"
-    body = "raise SystemExit(1)" if version is None else f"print({version!r})"
-    script.write_text(body + "\n", encoding="utf-8")
-    return [sys.executable, str(script)]
-
-
-def test_opencode_2_runs_each_session_on_its_own_server(tmp_path: Path) -> None:
-    """Without --standalone, OpenCode 2 runs the session in its shared
-    background service: killed at its timeout, the `opencode run` nrw started
-    went away and the session's command ran on (measured on 2.0.22).
-    OpenCode 1 has no such flag; a launcher that will not say its version
-    gets it, because that failure is loud and the other one is not."""
-    from nr_workbench.harness.driver import opencode_argv
-
-    def argv(version: str | None) -> list[str]:
-        launcher = _launcher(tmp_path, f"v{version}", version)
-        return opencode_argv(Path("p.md"), turns=1, model=None, launcher=launcher).argv
-
-    assert argv("opencode v2.0.22")[:2] == ["run", "--standalone"]
-    assert "--standalone" not in argv("1.18.18")
-    assert argv(None)[:2] == ["run", "--standalone"]
