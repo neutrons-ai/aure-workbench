@@ -58,6 +58,11 @@ CONTEXT_SPEC = ("context-experiment", "1")
 RUN_SPEC = ("context-run", "2")
 SAMPLE_SPEC = ("context-sample", "2")
 
+#: What the facility's own record of a run says it is, in ``context/runs/``
+#: of a facility's experiment: written by the facility's programs, read by
+#: nrw.
+FACILITY_RUN_SPEC = ("context-run", "4")
+
 #: What a reader finds in a tree's header, beside ``server`` and
 #: ``experiment``: each tree, its spec, its fields and its links, and the
 #: query that answers each usual question, in the Tiled client's own terms.
@@ -122,7 +127,9 @@ NEUTRONS_GUIDE: dict[str, Any] = {
             "(its reduced files)"
         ),
         "context/runs/<run>": (
-            "the facility's own record of one run; not written by nr-workbench"
+            "the facility's own record of one run (spec context-run 4): run, "
+            "title, start_time, measurement (first_run, segment, segments); "
+            "written by the facility's programs, not by nr-workbench"
         ),
         "context/samples/<sample_id>": (
             "one sample (spec context-sample 3): title, description, mounting, "
@@ -179,6 +186,8 @@ class Tree:
         named: Each of its containers a schema set names otherwise on Tiled:
             by set, nrw's name and the set's. nrw's own name stays its name
             everywhere but on Tiled.
+        theirs: The specs of the records other programs write in it, by
+            schema set, which nrw reads and never writes.
     """
 
     name: str
@@ -189,6 +198,7 @@ class Tree:
     ignore: tuple[str, ...] = ()
     holds: tuple[tuple[str, str], ...] = ()
     named: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    theirs: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
 
     @property
     def specs(self) -> list[tuple[str, str]]:
@@ -226,6 +236,7 @@ CONTEXT_TREE = Tree(
     ignore=("rev", "updated_at"),
     holds=(RUN_SPEC, SAMPLE_SPEC),
     named={NEUTRONS: {RUNS: MEASUREMENTS}},
+    theirs={NEUTRONS: (FACILITY_RUN_SPEC,)},
 )
 
 
@@ -303,16 +314,17 @@ def header(
     ipts: str, node: str, url: str = "", tree: Tree = CONTEXT_TREE
 ) -> dict[str, Any]:
     """*tree*'s own metadata: whose it is, who writes it, where its links
-    lead, the guide to reading it, and the schema of each spec in it, by name
-    and version, from the experiment's schema set. ``node`` is the
+    lead, the guide to reading it, and the schema of each spec in it, nrw's
+    and other programs', by name and version, from the experiment's schema
+    set. ``node`` is the
     experiment's path: not ``experiment``, which is where ``context/`` keeps
     the experiment's own context."""
     from nr_workbench.tiled.schema import schema_of, schema_set_for, spec_in
 
     schema_set = schema_set_for(node)
     schemas: dict[str, dict[str, Any]] = {}
-    for kept in tree.specs:
-        name, version = spec_in(kept, schema_set)
+    held = [spec_in(kept, schema_set) for kept in tree.specs]
+    for name, version in [*held, *tree.theirs.get(schema_set, ())]:
         schemas.setdefault(name, {})[version] = schema_of((name, version), schema_set)
     return {
         "ipts": ipts,

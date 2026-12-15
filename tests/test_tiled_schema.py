@@ -18,6 +18,7 @@ from nr_workbench.provenance import curation
 from nr_workbench.tiled.analysis import ANALYSIS_SAMPLE_SPEC, ANALYSIS_SPEC, FIT_SPEC
 from nr_workbench.tiled.context import (
     CONTEXT_SPEC,
+    FACILITY_RUN_SPEC,
     RUN_SPEC,
     RUNS,
     SAMPLE_SPEC,
@@ -106,13 +107,18 @@ def test_every_spec_nrw_writes_has_a_valid_schema_that_says_how_to_write_it(
     assert schema["additionalProperties"] is True
 
 
+#: The specs of other programs' records nrw reads, in each set.
+THEIRS = {ISAAC: [], NEUTRONS: [FACILITY_RUN_SPEC]}
+
+
 @pytest.mark.parametrize("schema_set", [ISAAC, NEUTRONS])
-def test_each_set_holds_the_schemas_of_what_nrw_writes_and_no_other(
+def test_each_set_holds_the_schemas_of_what_nrw_writes_or_reads_and_no_other(
     schema_set: str,
 ) -> None:
     held = sorted(path.stem for path in (SCHEMAS / schema_set).glob("*.json"))
 
-    assert held == sorted(f"{name}-{version}" for name, version in specs_in(schema_set))
+    specs = specs_in(schema_set) + THEIRS[schema_set]
+    assert held == sorted(f"{name}-{version}" for name, version in specs)
 
 
 def test_the_facilitys_set_names_its_own_version_of_each_record_it_writes_otherwise() -> (
@@ -129,7 +135,7 @@ def test_the_facilitys_set_names_its_own_version_of_each_record_it_writes_otherw
     assert specs_in(ISAAC) == SPECS
 
 
-@pytest.mark.parametrize("spec", specs_in(NEUTRONS), ids=" ".join)
+@pytest.mark.parametrize("spec", specs_in(NEUTRONS) + THEIRS[NEUTRONS], ids=" ".join)
 def test_each_field_of_a_facility_schema_names_who_may_write_it(
     spec: tuple[str, str],
 ) -> None:
@@ -368,6 +374,37 @@ def test_a_field_another_writer_owns_is_not_nrws_to_write_wherever_it_is(
     ]
 
 
+#: The facility's record of a run, as its programs would write it.
+FACILITYS_RUN = {
+    "run": 234278,
+    "title": "Cu/Ti on Si, OCV, angle 2",
+    "start_time": "2026-12-10T18:04:11-05:00",
+    "measurement": {"first_run": 234277, "segment": 2, "segments": 3},
+    "written_by": "the facility's context generator",
+}
+
+
+def test_the_facilitys_record_of_a_run_is_the_facilitys_and_says_its_measurement() -> (
+    None
+):
+    fields = schema_of(FACILITY_RUN_SPEC, NEUTRONS)["properties"]
+
+    assert problems(FACILITY_RUN_SPEC, FACILITYS_RUN, NEUTRONS) == []
+    assert fields["run"][FIXED] is True
+    assert {name for name, field in fields.items() if field[WRITERS] == [FACILITY]} == {
+        "run",
+        "title",
+        "start_time",
+        "measurement",
+    }
+
+
+def test_nrw_may_write_nothing_of_the_facilitys_record_of_a_run() -> None:
+    said = not_nrws(FACILITY_RUN_SPEC, {"title": "mine"}, FACILITYS_RUN, NEUTRONS)
+
+    assert said == ["title: written by facility alone"]
+
+
 def test_a_projects_schemas_hold_nrw_to_nothing() -> None:
     assert not_nrws(RUN_SPEC, {"run": 2}, {"run": 1}, ISAAC) == []
 
@@ -497,10 +534,11 @@ def test_each_trees_header_carries_the_schemas_of_its_nodes(
         ("context", [CONTEXT_SPEC, RUN_SPEC, SAMPLE_SPEC]),
         ("analysis", [ANALYSIS_SPEC, ANALYSIS_SAMPLE_SPEC, FIT_SPEC]),
     ):
+        theirs = THEIRS[schema_set] if tree == "context" else []
         schemas = experiment[tree].metadata["schemas"]
         assert schemas == {
             name: {version: schema_of((name, version), schema_set)}
-            for name, version in specs_in(schema_set, specs)
+            for name, version in specs_in(schema_set, specs) + theirs
         }
 
 
