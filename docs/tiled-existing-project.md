@@ -77,12 +77,14 @@ the data folder (`incoming/` by default) lacks, and applying the catalog then
 records a file already in a sample with the same bytes and leaves it as it
 is.
 
-## Push before you pull
+## When colleagues push too
 
 `nrw tiled pull --context` replaces a record here with Tiled's wherever the
 two differ. While the experiment on Tiled holds only its reduced files, there
-is nothing to replace. Once colleagues push to the same experiment, push your
-changes first, then pull theirs.
+is nothing to replace. Once colleagues push to the same experiment, `nrw tiled
+sync` keeps both sides' work: it pushes your changes, takes theirs, and stops
+on a field both changed, for you to choose. A push holds back each record
+they changed since you last pushed or pulled, and says so.
 
 See [Tiled: kept in step](experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled)
 for everything `nrw tiled` does.

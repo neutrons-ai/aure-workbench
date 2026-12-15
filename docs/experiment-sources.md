@@ -248,9 +248,9 @@ Content-Security-Policy, that only its own scripts run. Other commands that chan
 | `nrw join ADDRESS` | from the experiment's address, such as `https://tiled.example.org/neutrons/REF_L/IPTS-37602` or `https://tiled.example.org/projects/isaac/IPTS-37740`: finds the experiment on that server, logging in when no login is kept; then writes `TILED_URL` into `~/.nrw` and `TILED_EXPERIMENT_PATH` into the project's `.env`, pulls the catalog and the fits as `nrw tiled pull --ipts --context --fits` does (reduced files are copied by `nrw tiled pull --data`), and serves the project, opening its Experiment page |
 | `nrw tiled login`, `logout` | Tiled's device-code login through Globus (the facility's server first asks which login: choose `globus`); the client keeps the login, and renews it, in its own token cache |
 | `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, each record not the same on both sides marked with the side that changed it since both last agreed (↑ here, ↓ on Tiled, ⇅ both, merged, ! a conflict), whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
-| `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>`, whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
+| `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>` (`measurements/<run>-<kind>` on the facility's node, where either name works), whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
 | `nrw tiled sync` | pushes each catalog record changed here only, takes each changed on Tiled only, writes one changed on both sides in different fields with both changes, then applies the catalog to `samples/`; a conflict (one field changed on both sides) is left, said with both values, and ends with exit code 1, as does a merge it could not push back; what it says after is what it did, read again from Tiled; `--dry-run` says what it would do. The command form of what `nrw serve` does, starred and final fits included; a fit only on Tiled is listed for `pull --fits` |
-| `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one |
+| `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one. A record whose copy on Tiled changed since the two sides last agreed is held back and named, for `nrw tiled sync`; `--overwrite` writes it too |
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |
 | `nrw tiled pull --data` | copies the experiment's reduced files into the data folder, then applies the catalog to `samples/` |
@@ -283,11 +283,18 @@ from. Last, it finds the experiment on the address's server.
 
 **What a push writes.** In the experiment's node, `context/` holds `runs/`
 and `samples/`, with one container per record: nrw's fields are its metadata,
-and one spec names it (`context-run` or `context-sample`: version 2 under
-`projects/isaac`, 3 under `neutrons/`). Each
+and one spec names it (`context-run` 2 and `context-sample` 2 under
+`projects/isaac`). On the facility's node, `neutrons/`, nrw's records of
+measurements are in `context/measurements/<run>-<kind>` (`context-measurement`
+1), named for the measurement's first run, beside `context/samples/`
+(`context-sample` 3); `context/runs/<run>` holds the facility's own record of
+each run (`context-run` 4): its title, its start time and its place in its
+measurement, written by the facility's programs. nrw reads those, and never
+writes them. Each
 record links what it is joined to, as paths on the server: a run its sample
 and its files in `reduced/` (of the run's newest reduction) or
-`autoreduction/`, a sample its fits, a fit its sample, its
+`autoreduction/`, and on the facility's node the facility's record of each of
+its runs; a sample its fits, a fit its sample, its
 runs and each reduced file it read; `ipts`, `sample_id`, `run`, `runs`,
 `labels` and `starred` are top-level fields, for search. `context/` and
 `analysis/` each carry a header (`ipts`, `written_by`, `server`, `node`,
@@ -309,20 +316,36 @@ node an experiment is under picks its set: `isaac` under `projects/isaac`
 `neutrons/`. A push checks each node it would write, as it would write it,
 against its schema, and writes nothing when one breaks it.
 
+Each field of a `neutrons` schema says who may write it, in `x-writers`:
+`nr-workbench`, `facility` (the facility's own programs) or `*` (any program,
+the last writer's value staying). One marked `x-fixed` is written once, when
+its record is made, and never changed: a run's number is the facility's, and
+a measurement's first run, kind and IPTS, and a sample's id and IPTS, are
+fixed when nrw makes them. A field no
+schema names is the program's that adds it. A push writes only the fields nrw
+may write, and writes nothing when it would change one it may not, naming
+it. Of a measurement, any program may write its sample, whether it is used,
+its type, condition, note and name; its links and nrw's bookkeeping are
+nrw's. A fit, its curation included, is nrw's alone.
+
 The two sets describe the same records. `neutrons` keeps at the top level
 the fields another program reads, named as the facility names them, and
 nrw's own bookkeeping apart, under `nr_workbench`:
 
 | Record | `isaac` | `neutrons` |
 |---|---|---|
+| run | `context/runs/<run>-<kind>` | `context/measurements/<run>-<kind>` |
 | run | `measurement` | `measurement_type` |
+| run | `title`, `start_time` | none: the facility's record of the measurement's first run, `context/runs/<run>`, holds them; `links.runs` links the record of each of its runs |
+| run | none | `name`, the measurement's name; empty, it reads as its first run's title |
 | sample | `fits_to_perform` | `analysis_plan` |
 | run, sample | `rev`, `updated_at` | `nr_workbench.rev`, `nr_workbench.updated_at`; and `written_by`, the program that wrote it |
 | fit | `index`, `sample`, `run_key`, `inputs_digest`, `data_digest`, `script_sha256`, `stack`, `changes`, `manifest` | the same names, under `nr_workbench` |
 | fit | `nr_workbench`, nrw's version | `nr_workbench.version` |
 
-So a record names its own version in each set: `context-run` and
-`context-sample` 2 in `isaac`, 3 in `neutrons`; `analysis-fit` 3 and 4. nrw
+So a record names its own version in each set: `context-run` 2 in `isaac`,
+`context-measurement` 1 in `neutrons`; `context-sample` 2 and 3;
+`analysis-fit` 3 and 4. nrw
 reads a record by the spec it names (`tiled/schema.py`), so pull, sync and
 history work the same on either node. A write merges `nr_workbench` with what
 is there field by field, as it does the node's other fields: a fit's curation
@@ -362,10 +385,15 @@ discarded or deleted here keeps its record on Tiled, and the next push writes
 its curation over Tiled's copy, with who pushed it and when. Nothing is
 removed there.
 
-**The last writer wins.** A push writes each record that differs over
-Tiled's copy, keeping the fields another program keeps on it, and leaves the
-rest alone, so a push of what Tiled holds writes nothing. A record only Tiled
-holds is left, and `status` names it. A record's revision and the time of its
+**A push holds back what changed on Tiled.** A push writes each record that
+differs over Tiled's copy, keeping the fields another program keeps on it,
+and leaves the rest alone, so a push of what Tiled holds writes nothing. A
+record, a fit or the experiment's context whose copy on Tiled changed since
+the two sides last agreed (see below), or that differs when nothing says they
+agreed, is held back: the push names it, marked as `status` marks it, and
+points to `nrw tiled sync`, which takes Tiled's change and keeps this
+project's. `--overwrite` writes it over Tiled's copy all the same. A record
+only Tiled holds is left, and `status` names it. A record's revision and the time of its
 last edit are this project's own, and are left out when it is compared: a
 record pulled from Tiled matches Tiled's copy. `--dry-run` says what would be
 written, and Tiled keeps each version a write replaced: `nrw tiled history`
@@ -413,6 +441,13 @@ one question (`--yes` skips it). A record only the catalog holds is left.
 Each edit is held to the catalog's own rules, and a record they refuse is
 named and nothing is written; a save made on the Experiment page meanwhile is
 not written over either: pull again.
+
+On the facility's node, a run's title and start time are the facility's: a
+pull and a sync take them from its record of the measurement's first run,
+for a run only the catalog holds too, and a difference in either is never
+pushed, nor a conflict. Without such a record, a run's title comes from its
+reduced file's header. A measurement's name is the catalog's own, and goes
+both ways.
 
 **Applying what was pulled.** After `--context` or `--data`, the pull applies
 the catalog to `samples/`, as `nrw experiment apply --write` does: each

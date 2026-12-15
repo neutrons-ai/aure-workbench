@@ -2,14 +2,18 @@
 
 ``context/`` holds the catalog: ``runs/`` and ``samples/``, with one container
 per record, whose metadata is nrw's fields and whose one spec names what it
-is. Its own metadata is a small header, and the experiment's own context under
-``experiment``. ``analysis/`` holds the fits, one container per sample with a
-container per fit in it (:mod:`nr_workbench.tiled.analysis`).
+is; on the facility's node, nrw's records of measurements are in
+``measurements/``, and ``runs/`` holds the facility's own record of each run,
+which nrw reads and never writes. Its own metadata is a small header, and the
+experiment's own context under ``experiment``. ``analysis/`` holds the fits,
+one container per sample with a container per fit in it
+(:mod:`nr_workbench.tiled.analysis`).
 
-A push writes a tree's records, the last writer winning: a record whose fields
-differ is replaced, one that matches is left alone, and fields another program
-keeps on a record stay. Nothing else is touched: a record only Tiled holds,
-another program's node, anything outside the tree. Whatever is made takes its
+A push writes the records it is given: a record whose fields differ is
+replaced, one that matches is left alone, and fields another program keeps on
+a record stay. ``nrw tiled push`` gives it none whose copy on Tiled changed
+since the two sides last agreed. Nothing else is touched: a record only Tiled
+holds, another program's node, anything outside the tree. Whatever is made takes its
 parent's access tags, because a node made without them is its maker's alone,
 unseen by everyone else on the experiment; a parent with none is refused.
 
