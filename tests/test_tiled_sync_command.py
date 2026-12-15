@@ -24,6 +24,7 @@ from nr_workbench.provenance import curation
 
 from .test_tiled_analysis import experiment, pushed  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
+    FACILITYS_RUN,
     REDUCTIONS,
     FakeNode,
     FakeTiled,
@@ -32,6 +33,8 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     nrw,
     on_the_facilitys_node,
     tiled,
+    titled,
+    with_the_facilitys_runs,
 )
 
 
@@ -129,6 +132,29 @@ def test_sync_on_the_facilitys_node_pushes_and_takes_as_on_a_projects(
     assert "Pushed 1 record(s); took 1 from Tiled." in shown.output
     assert experiment["context/samples/S1"].metadata["title"] == "Mine"
     assert store(project).load().runs[RunKey(234280)].condition == "CA, theirs"
+
+
+def test_sync_on_the_facilitys_node_takes_a_runs_title_from_the_facility(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """A title given here is the facility's to write: taken over, never
+    pushed, never a conflict."""
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    experiment = with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    titled(project, 234277, title="Mine")
+
+    shown = synced(project, "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    assert "↓ measurements/234277-steady  (changed on Tiled: title)" in shown.output
+    assert "Pushed 0 record(s); took 1 from Tiled." in shown.output
+    assert store(project).load().runs[RunKey(234277)].title == FACILITYS_RUN["title"]
+    assert "title" not in experiment["context/measurements/234277-steady"].metadata
+    again = synced(project, "--yes")
+    assert "The catalog and Tiled say the same." in again.output
 
 
 def test_changes_to_different_fields_on_each_side_are_merged(

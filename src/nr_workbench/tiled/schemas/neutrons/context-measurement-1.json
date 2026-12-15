@@ -64,20 +64,6 @@
         "*"
       ]
     },
-    "title": {
-      "type": "string",
-      "description": "The run's title, as its reduced file's header gives it.",
-      "x-writers": [
-        "nr-workbench"
-      ]
-    },
-    "start_time": {
-      "type": "string",
-      "description": "When the run started, as its file recorded it; empty when it does not say.",
-      "x-writers": [
-        "nr-workbench"
-      ]
-    },
     "ipts": {
       "type": "string",
       "description": "The experiment: its IPTS.",
@@ -88,7 +74,7 @@
     },
     "links": {
       "type": "object",
-      "description": "Paths on the server: what the run is joined to.",
+      "description": "Paths on the server: what the measurement is joined to.",
       "properties": {
         "sample": {
           "type": [
@@ -103,11 +89,19 @@
             "type": "string"
           },
           "description": "Each of the run's reduced files on the server."
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The facility's record of each run of the measurement, under `context/runs/`, which gives each its title and start time; those the facility has written."
         }
       },
       "required": [
         "sample",
-        "data"
+        "data",
+        "runs"
       ],
       "x-writers": [
         "nr-workbench"
@@ -170,8 +164,6 @@
     "condition",
     "include",
     "note",
-    "title",
-    "start_time",
     "ipts",
     "links",
     "written_by"

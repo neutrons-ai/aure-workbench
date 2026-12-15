@@ -41,6 +41,7 @@ from nr_workbench.tiled.schema import (
     schema_of,
     schema_set_for,
     spec_in,
+    unwritten,
     written_over,
 )
 from nr_workbench.tiled.server import TiledSyncError
@@ -172,6 +173,16 @@ def test_any_app_may_say_which_sample_a_measurement_is_of_and_whether_it_is_used
 
     assert fields["sample_id"][WRITERS] == [ANY_WRITER]
     assert fields["include"][WRITERS] == [ANY_WRITER]
+
+
+def test_a_measurement_links_the_facilitys_runs_and_leaves_their_title_to_it() -> None:
+    measurement = schema_of(("context-measurement", "1"), NEUTRONS)
+
+    assert "title" not in measurement["properties"]
+    assert "start_time" not in measurement["properties"]
+    assert "runs" in measurement["properties"]["links"]["required"]
+    assert unwritten(RUN_SPEC, NEUTRONS) == ("title", "start_time")
+    assert unwritten(RUN_SPEC, ISAAC) == ()
 
 
 @pytest.mark.parametrize("name", ["curation", "labels", "starred"])

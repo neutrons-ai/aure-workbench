@@ -207,6 +207,7 @@ def status(project: Path) -> dict[str, Any]:
             only inside :func:`_asking`).
     """
     from nr_workbench.tiled.context import (
+        facility_runs,
         plan_experiment,
         plan_push,
         read_remote,
@@ -230,7 +231,16 @@ def status(project: Path) -> dict[str, Any]:
     remote = read_remote(node, path=path) if node is not None else None
     reduced = reduced_by_run(node) if node is not None else {}
     planned = (
-        plan_push(records_of(catalog, ipts=ipts, node=path, reduced=reduced), remote)
+        plan_push(
+            records_of(
+                catalog,
+                ipts=ipts,
+                node=path,
+                reduced=reduced,
+                runs_there=facility_runs(remote),
+            ),
+            remote,
+        )
         if remote is not None
         else []
     )
@@ -568,6 +578,7 @@ def run_push(
     from nr_workbench.tiled.analysis import ANALYSIS, ANALYSIS_TREE, fit_records
     from nr_workbench.tiled.context import (
         CONTEXT,
+        facility_runs,
         plan_experiment,
         plan_push,
         push,
@@ -614,7 +625,14 @@ def run_push(
         if with_catalog:
             remote = read_remote(experiment, path=path)
             planned = plan_push(
-                records_of(catalog, ipts=ipts, node=path, reduced=reduced), remote
+                records_of(
+                    catalog,
+                    ipts=ipts,
+                    node=path,
+                    reduced=reduced,
+                    runs_there=facility_runs(remote),
+                ),
+                remote,
             )
             context_plan = plan_experiment(catalog, remote)
             _echo_context_push(

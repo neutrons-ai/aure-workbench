@@ -88,12 +88,15 @@ class Form:
         apart: Each of nrw's fields the set keeps under :data:`NR_WORKBENCH`,
             and its key there.
         added: Fields the set writes that nrw does not keep, with their value.
+        unwritten: Fields nrw keeps that the set leaves to another program:
+            nrw never writes them there, and takes what that program wrote.
     """
 
     spec: tuple[str, str]
     renamed: Mapping[str, str] = field(default_factory=dict)
     apart: Mapping[str, str] = field(default_factory=dict)
     added: Mapping[str, Any] = field(default_factory=dict)
+    unwritten: tuple[str, ...] = ()
 
 
 #: A catalog record's own count of its edits, and the time of the last: nrw's
@@ -130,6 +133,8 @@ FORMS: dict[str, dict[tuple[str, str], Form]] = {
             renamed={"measurement": "measurement_type"},
             apart=_EDITS,
             added={"written_by": "nr-workbench"},
+            # The facility's record of the run says them.
+            unwritten=("title", "start_time"),
         ),
         ("context-sample", "2"): Form(
             ("context-sample", "3"),
@@ -149,6 +154,13 @@ def spec_in(spec: tuple[str, str], schema_set: str) -> tuple[str, str]:
     """The spec a record nrw keeps as *spec* names in *schema_set*."""
     form = FORMS.get(schema_set, {}).get(spec)
     return form.spec if form is not None else spec
+
+
+def unwritten(spec: tuple[str, str], schema_set: str) -> tuple[str, ...]:
+    """The fields of a record nrw keeps as *spec* that *schema_set* leaves
+    to another program (:attr:`Form.unwritten`)."""
+    form = FORMS.get(schema_set, {}).get(spec)
+    return form.unwritten if form is not None else ()
 
 
 def as_written(

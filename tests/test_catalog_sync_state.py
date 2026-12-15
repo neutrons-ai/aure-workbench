@@ -28,6 +28,7 @@ from nr_workbench.experiment.model import (
 )
 from nr_workbench.experiment.store import ParquetCatalogStore
 from nr_workbench.tiled.context import Remote, read_remote
+from nr_workbench.tiled.schema import ISAAC, NEUTRONS
 from nr_workbench.tiled.sync import (
     BASE_FILE,
     BOTH,
@@ -273,6 +274,83 @@ def test_the_experiment_never_written_here_compares_as_empty() -> None:
     assert [s.state for s in states(Catalog(), empty, {})] == [SAME]
     assert [s.state for s in states(Catalog(), said, agreed_empty)] == [THEIRS]
     assert [s.state for s in states(Catalog(), said, {})] == [THEIRS]
+
+
+#: A measurement as nrw keeps it on the facility's node: no title of its own.
+MEASURED = {"run": 234277, "kind": "steady", "condition": "OCV"}
+
+#: The facility's record of the measurement's first run.
+FIRST_RUN = {"run": 234277, "title": "Cu on Si, OCV", "start_time": "2026-12-10T17:00"}
+
+
+def measured(title: str, condition: str = "OCV") -> Catalog:
+    return apply_changes(
+        Catalog(),
+        runs=[RunChange(RunKey(234277), 0, {"title": title, "condition": condition})],
+        now="t",
+    )
+
+
+def on_the_facility(**facility: Any) -> Remote:
+    return Remote(
+        node=SimpleNamespace(metadata={}),
+        records={("runs", "234277-steady"): dict(MEASURED)},
+        schema_set=NEUTRONS,
+        theirs={("runs", "234277"): {**FIRST_RUN, **facility}},
+    )
+
+
+@pytest.mark.parametrize(
+    "base",
+    [None, {"condition": "OCV", "title": "Mine", "start_time": ""}],
+    ids=["no-base", "agreed-before"],
+)
+def test_a_measurements_title_on_the_facility_is_its_first_runs_and_always_theirs(
+    base: Any,
+) -> None:
+    """The facility writes it: a title here is never pushed over it, nor a
+    conflict with it."""
+    (found,) = states(
+        measured("Mine"),
+        on_the_facility(),
+        {"runs/234277-steady": base} if base else {},
+    )
+
+    assert found.state == THEIRS
+    assert found.changed_tiled == ("start_time", "title")
+    assert found.tiled["title"] == "Cu on Si, OCV"
+
+
+def test_a_measurement_changed_here_takes_the_facilitys_title_beside_its_change() -> (
+    None
+):
+    base = {"condition": "OCV", "title": "", "start_time": ""}
+
+    (found,) = states(
+        measured("", condition="CA"), on_the_facility(), {"runs/234277-steady": base}
+    )
+
+    assert found.state == BOTH
+    assert found.merged["condition"] == "CA"
+    assert found.merged["title"] == "Cu on Si, OCV"
+
+
+def test_without_a_base_only_the_measurements_own_fields_can_conflict() -> None:
+    (found,) = states(measured("Mine", condition="CA"), on_the_facility(), {})
+
+    assert (found.state, found.conflicts) == (CONFLICT, ("condition",))
+
+
+def test_on_a_projects_node_a_runs_title_is_compared_as_any_field() -> None:
+    there = Remote(
+        node=SimpleNamespace(metadata={}),
+        records={("runs", "234277-steady"): {**MEASURED, "title": "Theirs"}},
+        schema_set=ISAAC,
+    )
+
+    (found,) = states(measured("Mine"), there, {})
+
+    assert (found.state, found.conflicts) == (CONFLICT, ("title",))
 
 
 def test_a_run_on_tiled_this_nrw_cannot_name_is_left_out() -> None:

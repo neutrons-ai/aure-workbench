@@ -601,7 +601,7 @@ def _push(
 ) -> dict[str, dict[str, Any]]:
     """Push the records *names* names, each left that changed on Tiled since
     *remote* was read; what Tiled now holds as here, by name."""
-    from nr_workbench.tiled.context import plan_experiment, plan_push
+    from nr_workbench.tiled.context import facility_runs, plan_experiment, plan_push
     from nr_workbench.tiled.context import records_of as records
     from nr_workbench.tiled.data import reduced_by_run
     from nr_workbench.tiled.sync import push_catalog
@@ -613,7 +613,11 @@ def _push(
         [
             record
             for record in records(
-                catalog, ipts=tiled.ipts, node=tiled.path, reduced=reduced
+                catalog,
+                ipts=tiled.ipts,
+                node=tiled.path,
+                reduced=reduced,
+                runs_there=facility_runs(remote),
             )
             if record.path in names
         ],

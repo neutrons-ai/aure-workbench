@@ -1257,6 +1257,7 @@ def test_a_push_links_each_run_to_its_sample_and_its_reduced_files(
     place = "projects/isaac/IPTS-00001"
     run = experiment["context/runs/234277-steady"].metadata
     assert run["ipts"] == "IPTS-00001"
+    assert "title" in run and "start_time" in run, "a project's node keeps both"
     assert run["links"] == {
         "sample": f"{place}/context/samples/S1",
         "data": [
@@ -1779,6 +1780,79 @@ def test_on_the_facilitys_node_nrw_keeps_its_records_in_measurements_and_leaves_
     ]
     assert status["only_on_tiled"] == []
     assert status["others"] == ["runs"]
+
+
+#: The facility's record of the second run of 234277's measurement.
+SECOND_RUN = {
+    "run": 234278,
+    "title": "Cu/Ti on Si, OCV, angle 2",
+    "measurement": {"first_run": 234277, "segment": 2, "segments": 2},
+}
+
+
+def titled(project: Path, run: int, **fields: str) -> None:
+    """Run *run*'s title and start time in the project's catalog."""
+    from nr_workbench.experiment.model import RunChange, RunKey
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    store = ParquetCatalogStore.for_project(project)
+    rev = store.load().runs[RunKey(run)].rev
+    store.update(runs=[RunChange(RunKey(run), rev, fields)], now=NOW, how="test")
+
+
+def test_on_the_facilitys_node_a_measurement_links_its_runs_and_writes_no_title(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """The facility writes the title and start time, in its record of each
+    run: the measurement's record links those of its runs instead."""
+    tiled.context.kept = True
+    catalogued(project)
+    titled(project, 234277, title="Mine", start_time="2026-12-10")
+    on_the_facilitys_node(project)
+    experiment = with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+    experiment["context/runs"].children["234278"] = FakeNode(metadata=SECOND_RUN)
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    place = f"{FACILITY_NODE}/IPTS-00001/context/runs"
+    first = experiment["context/measurements/234277-steady"].metadata
+    assert "title" not in first and "start_time" not in first
+    assert first["links"]["runs"] == [f"{place}/234277", f"{place}/234278"]
+    other = experiment["context/measurements/234280-steady"].metadata
+    assert other["links"]["runs"] == []
+    assert experiment["context/runs/234277"].metadata == FACILITYS_RUN
+
+
+def test_a_pull_on_the_facilitys_node_takes_each_runs_title_from_the_facility(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """For a run Tiled holds no measurement of yet, too."""
+    from nr_workbench.experiment.model import RunKey
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    tiled.context.kept = True
+    catalogued(project)
+    on_the_facilitys_node(project)
+    experiment = with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+    assert pushed(project).exit_code == 0
+    titled(project, 234277, title="Mine")
+    experiment["context/runs"].children["234280"] = FakeNode(
+        metadata={"run": 234280, "title": "Cu/Ti on Si, CA", "start_time": "t2"}
+    )
+    del experiment["context/measurements"].children["234280-steady"]
+
+    shown = nrw("pull", "--context", "--root", str(project), "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    assert "~ measurements/234277-steady  (title)" in shown.output
+    assert "~ measurements/234280-steady  (title, start_time)" in shown.output
+    runs = ParquetCatalogStore.for_project(project).load().runs
+    assert runs[RunKey(234277)].title == FACILITYS_RUN["title"]
+    assert (runs[RunKey(234280)].title, runs[RunKey(234280)].start_time) == (
+        "Cu/Ti on Si, CA",
+        "t2",
+    )
 
 
 def test_a_colleague_on_the_facilitys_node_pulls_no_run_from_the_facilitys_records(

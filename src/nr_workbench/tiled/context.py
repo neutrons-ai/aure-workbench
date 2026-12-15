@@ -28,7 +28,7 @@ from typing import Any
 
 from nr_workbench.experiment.model import Catalog, RunKey
 from nr_workbench.tiled import server as server_module
-from nr_workbench.tiled.schema import NEUTRONS
+from nr_workbench.tiled.schema import ISAAC, NEUTRONS
 from nr_workbench.tiled.server import TiledSyncError, tags_of
 
 #: The containers a push writes, in the experiment's own node.
@@ -123,8 +123,9 @@ NEUTRONS_GUIDE: dict[str, Any] = {
         "context/measurements/<run>-<kind>": (
             "one measurement, named for its first run (spec context-measurement "
             "1): run, kind, sample_id, measurement_type, condition, include, "
-            "note, title, start_time, ipts, written_by; links.sample, links.data "
-            "(its reduced files)"
+            "note, ipts, written_by; links.sample, links.data (its reduced "
+            "files), links.runs (the facility's record of each of its runs, "
+            "which holds its title and start time)"
         ),
         "context/runs/<run>": (
             "the facility's own record of one run (spec context-run 4): run, "
@@ -156,6 +157,7 @@ NEUTRONS_GUIDE: dict[str, Any] = {
             "Key('run') == <run>"
         ),
         "the reduced files of a measurement": "the measurement's links.data",
+        "the title of a measurement": "context/runs/<run>, its first run's",
         "the fits of a sample": "the children of analysis/<sample_id>",
         "the fits that used a run": (
             "analysis/<sample_id>: Contains('runs', <run>); the sample is the "
@@ -186,8 +188,9 @@ class Tree:
         named: Each of its containers a schema set names otherwise on Tiled:
             by set, nrw's name and the set's. nrw's own name stays its name
             everywhere but on Tiled.
-        theirs: The specs of the records other programs write in it, by
-            schema set, which nrw reads and never writes.
+        theirs: The containers other programs write records in, by schema
+            set, each with its records' spec: nrw reads them and never writes
+            them.
     """
 
     name: str
@@ -198,7 +201,7 @@ class Tree:
     ignore: tuple[str, ...] = ()
     holds: tuple[tuple[str, str], ...] = ()
     named: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    theirs: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    theirs: Mapping[str, Mapping[str, tuple[str, str]]] = field(default_factory=dict)
 
     @property
     def specs(self) -> list[tuple[str, str]]:
@@ -236,7 +239,7 @@ CONTEXT_TREE = Tree(
     ignore=("rev", "updated_at"),
     holds=(RUN_SPEC, SAMPLE_SPEC),
     named={NEUTRONS: {RUNS: MEASUREMENTS}},
-    theirs={NEUTRONS: (FACILITY_RUN_SPEC,)},
+    theirs={NEUTRONS: {RUNS: FACILITY_RUN_SPEC}},
 )
 
 
@@ -288,8 +291,12 @@ class Remote:
         containers: The containers in it, by name.
         records: Each record there, as nrw keeps it
             (:func:`~nr_workbench.tiled.schema.as_kept`), by container and key.
-        others: What else the tree holds, which nrw neither reads nor writes.
+        others: What else the tree holds, which nrw does not write, as named
+            on Tiled.
         raw: Each record's metadata as it is there, by container and key.
+        schema_set: The schema set of the experiment it is in.
+        theirs: Each record of another program's that nrw reads
+            (:attr:`Tree.theirs`), by its container and key on Tiled.
     """
 
     node: Any = None
@@ -298,6 +305,36 @@ class Remote:
     records: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     others: list[str] = field(default_factory=list)
     raw: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    schema_set: str = ISAAC
+    theirs: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+
+
+def facility_runs(remote: Remote) -> dict[int, dict[str, Any]]:
+    """The facility's record of each run, by run, in a facility's
+    ``context/runs/``; none in a project's experiment."""
+    found: dict[int, dict[str, Any]] = {}
+    for (container, _), record in remote.theirs.items():
+        run = record.get("run")
+        if container == RUNS and isinstance(run, int) and not isinstance(run, bool):
+            found[run] = record
+    return found
+
+
+def facility_fields(remote: Remote) -> dict[int, dict[str, Any]]:
+    """A measurement's fields its experiment's schema set leaves to the
+    facility (:func:`~nr_workbench.tiled.schema.unwritten`), as the
+    facility's record of each run holds them, by run: a measurement's are
+    those of its first run. Each is trimmed, as the catalog keeps it."""
+    from nr_workbench.experiment.model import clean_title_snapshot
+    from nr_workbench.tiled.schema import unwritten
+
+    left = unwritten(RUN_SPEC, remote.schema_set)
+    return {
+        run: {
+            name: clean_title_snapshot(record[name]) for name in left if name in record
+        }
+        for run, record in facility_runs(remote).items()
+    }
 
 
 def run_key(key: RunKey) -> str:
@@ -324,7 +361,7 @@ def header(
     schema_set = schema_set_for(node)
     schemas: dict[str, dict[str, Any]] = {}
     held = [spec_in(kept, schema_set) for kept in tree.specs]
-    for name, version in [*held, *tree.theirs.get(schema_set, ())]:
+    for name, version in [*held, *tree.theirs.get(schema_set, {}).values()]:
         schemas.setdefault(name, {})[version] = schema_of((name, version), schema_set)
     return {
         "ipts": ipts,
@@ -385,9 +422,12 @@ def records_of(
     ipts: str,
     node: str,
     reduced: Mapping[int, Mapping[str, str]],
+    runs_there: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> list[Record]:
     """The catalog's records as a push writes them: samples, then runs, so a
-    reader never meets a run whose sample is not there yet.
+    reader never meets a run whose sample is not there yet. A run's fields
+    the experiment's schema set leaves to another program are left out
+    (:func:`~nr_workbench.tiled.schema.unwritten`).
 
     Args:
         catalog: The project's catalog.
@@ -397,8 +437,16 @@ def records_of(
             one's path there by name
             (:func:`~nr_workbench.tiled.data.reduced_by_run`): a run's record
             links each of its own.
+        runs_there: The facility's record of each run (:func:`facility_runs`):
+            in a facility's experiment, a measurement's record links those of
+            its runs.
     """
     from nr_workbench.experiment.store import run_fields, sample_fields
+    from nr_workbench.tiled.schema import schema_set_for, unwritten
+
+    schema_set = schema_set_for(node)
+    left = unwritten(RUN_SPEC, schema_set)
+    linked = RUNS in CONTEXT_TREE.theirs.get(schema_set, {})
 
     # nrw's own fields alone: a column a newer nrw wrote is that nrw's to
     # send, and its type is not known to be JSON's.
@@ -415,30 +463,47 @@ def records_of(
         )
         for sample_id, entry in sorted(catalog.samples.items())
     ]
-    runs = [
-        Record(
-            RUNS,
-            run_key(key),
-            {
-                **run_fields(entry),
-                "ipts": ipts,
-                "links": {
-                    "sample": (
-                        path_in(node, CONTEXT, SAMPLES, entry.sample_id)
-                        if entry.sample_id
-                        else None
-                    ),
-                    "data": [
-                        path_in(node, where)
-                        for where in reduced.get(key.run, {}).values()
-                    ],
-                },
-            },
-            RUN_SPEC,
+    runs = []
+    for key, entry in sorted(catalog.runs.items()):
+        links: dict[str, Any] = {
+            "sample": (
+                path_in(node, CONTEXT, SAMPLES, entry.sample_id)
+                if entry.sample_id
+                else None
+            ),
+            "data": [
+                path_in(node, where) for where in reduced.get(key.run, {}).values()
+            ],
+        }
+        if linked:
+            links["runs"] = [
+                path_in(node, CONTEXT, RUNS, str(run))
+                for run in _runs_of(key.run, runs_there or {})
+            ]
+        fields = {
+            name: value for name, value in run_fields(entry).items() if name not in left
+        }
+        runs.append(
+            Record(
+                RUNS, run_key(key), {**fields, "ipts": ipts, "links": links}, RUN_SPEC
+            )
         )
-        for key, entry in sorted(catalog.runs.items())
-    ]
     return samples + runs
+
+
+def _runs_of(first: int, runs_there: Mapping[int, Mapping[str, Any]]) -> list[int]:
+    """The runs of the measurement whose first run is *first*, as the
+    facility's records of them say: its own, and each that names it its
+    measurement's first."""
+    found = []
+    for run, record in runs_there.items():
+        measurement = record.get("measurement")
+        named = (
+            measurement.get("first_run") if isinstance(measurement, Mapping) else None
+        )
+        if run == first or named == first:
+            found.append(run)
+    return sorted(found)
 
 
 def read_remote(
@@ -467,8 +532,11 @@ def read_remote(
     from nr_workbench.tiled.schema import as_kept, schema_set_for
 
     schema_set = schema_set_for(path or "")
-    remote = Remote(node=node, metadata=dict(node.metadata))
+    remote = Remote(node=node, metadata=dict(node.metadata), schema_set=schema_set)
     for name, container in node.items():
+        if name in tree.theirs.get(schema_set, {}):
+            for key, child in container.items():
+                remote.theirs[(name, key)] = dict(child.metadata)
         kept = tree.kept(name, schema_set)
         if (
             kept is None

@@ -18,6 +18,11 @@ side with the base says who changed what since:
 - ``gone``: a record both last held that Tiled no longer holds: removed there.
   A push does not put it back unasked.
 
+A run's fields its experiment's schema set leaves to another program -- on
+a facility's node, its title and start time, which the facility's record of
+the measurement's first run holds -- are that program's alone: a difference
+in one is always Tiled's, taken here, never pushed.
+
 Without a base -- a checkout that never pushed or pulled since it began to
 keep one, or whose base was cleared -- a record held on one side only is that
 side's, and one the two hold differently is a conflict: nothing says which
@@ -58,7 +63,15 @@ from nr_workbench.experiment.model import (
 )
 from nr_workbench.fsutil import advisory_lock, atomic_write_bytes
 from nr_workbench.project.layout import ProjectLayout
-from nr_workbench.tiled.context import EXPERIMENT, RUNS, SAMPLES, Remote
+from nr_workbench.tiled.context import (
+    EXPERIMENT,
+    RUN_SPEC,
+    RUNS,
+    SAMPLES,
+    Remote,
+    facility_fields,
+)
+from nr_workbench.tiled.schema import unwritten
 
 SAME = "same"
 YOURS = "yours"
@@ -132,7 +145,9 @@ def here_revs(catalog: Catalog) -> dict[str, int]:
 
 
 def tiled_records(remote: Remote) -> dict[str, Mapping[str, Any]]:
-    """Each record ``context/`` holds, by name, with all its metadata."""
+    """Each record ``context/`` holds, by name, with all its metadata; a
+    run's with the fields the facility writes (:func:`facility_fields`)."""
+    given = facility_fields(remote)
     found: dict[str, Mapping[str, Any]] = {}
     there = remote.metadata.get(EXPERIMENT)
     if isinstance(there, Mapping):
@@ -145,7 +160,7 @@ def tiled_records(remote: Remote) -> dict[str, Mapping[str, Any]]:
                 run = RunKey(fields["run"], fields.get("kind") or STEADY)
             except CatalogValidationError:
                 continue  # not a run this nrw can name; a pull refuses it
-            found[run_record(run)] = fields
+            found[run_record(run)] = {**fields, **given.get(run.run, {})}
     return found
 
 
@@ -197,6 +212,7 @@ def states(
         }
     names = sorted(set(here) | set(tiled), key=_order)
     now, then = here_revs(catalog), revs or {}
+    elsewhere = unwritten(RUN_SPEC, remote.schema_set)
     return [
         _state(
             name,
@@ -204,6 +220,7 @@ def states(
             tiled.get(name),
             base.get(name),
             back=name in then and name in now and now[name] < then[name],
+            elsewhere=elsewhere if name.startswith(f"{RUNS}/") else (),
         )
         for name in names
     ]
@@ -242,7 +259,10 @@ def _state(
     base: Mapping[str, Any] | None,
     *,
     back: bool = False,
+    elsewhere: tuple[str, ...] = (),
 ) -> RecordState:
+    """One record's state; a difference in a field of *elsewhere*, which
+    another program writes, is always Tiled's."""
     if here is None:
         # A base is kept only for what both held: gone here since.
         state = DELETED if base is not None else THEIRS
@@ -257,9 +277,14 @@ def _state(
         return RecordState(name, SAME, mine, tiled, base)
     differ = tuple(sorted(f for f in tiled if mine.get(f) != tiled.get(f)))
     if base is None or back:
-        return RecordState(name, CONFLICT, mine, tiled, base, conflicts=differ)
-    ours = tuple(sorted(f for f in tiled if mine.get(f) != base.get(f)))
-    theirs = tuple(sorted(f for f in tiled if tiled.get(f) != base.get(f)))
+        clash = tuple(f for f in differ if f not in elsewhere)
+        if not clash:
+            return RecordState(name, THEIRS, mine, tiled, base, changed_tiled=differ)
+        return RecordState(name, CONFLICT, mine, tiled, base, conflicts=clash)
+    # A field another program writes never changed here.
+    then = {**base, **{f: mine.get(f) for f in elsewhere if f in tiled}}
+    ours = tuple(sorted(f for f in tiled if mine.get(f) != then.get(f)))
+    theirs = tuple(sorted(f for f in tiled if tiled.get(f) != then.get(f)))
     if not theirs:
         return RecordState(name, YOURS, mine, tiled, base, changed_here=ours)
     if not ours:
@@ -267,7 +292,11 @@ def _state(
     clash = tuple(f for f in ours if f in theirs and mine.get(f) != tiled.get(f))
     if clash:
         return RecordState(name, CONFLICT, mine, tiled, base, ours, theirs, clash)
-    merged = {**base, **{f: mine.get(f) for f in ours}, **{f: tiled[f] for f in theirs}}
+    merged = {
+        **then,
+        **{f: mine.get(f) for f in ours},
+        **{f: tiled[f] for f in theirs},
+    }
     return RecordState(name, BOTH, mine, tiled, base, ours, theirs, (), merged)
 
 
