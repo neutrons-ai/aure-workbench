@@ -284,6 +284,26 @@ def test_a_samples_versions_on_the_facilitys_node_name_the_fields_as_nrw_does(
     )
 
 
+@pytest.mark.parametrize("name", ["measurements/234277-steady", "runs/234277-steady"])
+def test_a_measurements_versions_on_the_facilitys_node_are_found_by_either_name(
+    project: Path, tiled: FakeTiled, monkeypatch, name: str
+) -> None:
+    """``measurements/`` as Tiled names it there; ``runs/`` as nrw does, which
+    the web page sends."""
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    facility(tiled)
+    catalogued(project)
+    push_as(monkeypatch, project, "alice")
+
+    shown = history(project, name)
+
+    assert shown.exit_code == 0, shown.output
+    assert shown.output.splitlines()[0].endswith(
+        "/context/measurements/234277-steady: 1 version(s), newest first"
+    )
+
+
 def replanned(project: Path, plan: str, rev: int) -> None:
     from nr_workbench.experiment.model import SampleChange
     from nr_workbench.experiment.store import ParquetCatalogStore

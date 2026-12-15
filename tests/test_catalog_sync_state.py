@@ -188,7 +188,8 @@ def kept(root: Path) -> tuple[str, dict[str, Any]]:
 def where_now(root: Path, experiment: FakeNode) -> dict[str, str]:
     where, _ = kept(root)
     catalog_here = ParquetCatalogStore.for_project(root).load()
-    found = states(catalog_here, read_remote(experiment), SyncBase(root, where).load())
+    remote = read_remote(experiment, path="projects/isaac/IPTS-00001")
+    found = states(catalog_here, remote, SyncBase(root, where).load())
     return {s.name: s.state for s in found}
 
 

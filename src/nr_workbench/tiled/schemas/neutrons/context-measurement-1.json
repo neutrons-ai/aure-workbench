@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:nr-workbench:neutrons:context-run:3",
-  "title": "context-run 3",
-  "description": "One measurement of the experiment, as the experimenter described it: the node `context/runs/<run>-<kind>`. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "$id": "urn:nr-workbench:neutrons:context-measurement:1",
+  "title": "context-measurement 1",
+  "description": "One measurement of the experiment, as the experimenter described it: the node `context/measurements/<run>-<kind>`, named for its first run. `context/runs/` holds the facility's own record of each run. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
   "type": "object",
   "properties": {
     "run": {

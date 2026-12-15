@@ -28,6 +28,7 @@ from typing import Any
 
 from nr_workbench.experiment.model import Catalog, RunKey
 from nr_workbench.tiled import server as server_module
+from nr_workbench.tiled.schema import NEUTRONS
 from nr_workbench.tiled.server import TiledSyncError, tags_of
 
 #: The containers a push writes, in the experiment's own node.
@@ -35,6 +36,11 @@ CONTEXT = "context"
 RUNS = "runs"
 SAMPLES = "samples"
 ANALYSIS = "analysis"
+
+#: Where a facility's experiment keeps nrw's records of measurements, which
+#: nrw calls :data:`RUNS`: ``runs/`` there holds the facility's own record of
+#: each run.
+MEASUREMENTS = "measurements"
 
 #: Where in ``context/``'s own metadata the experiment's context is kept:
 #: one key, so nrw's three fields sit apart from what other programs write
@@ -101,6 +107,59 @@ GUIDE: dict[str, Any] = {
 }
 
 
+#: :data:`GUIDE` in a facility's experiment, whose nodes the ``neutrons``
+#: schema set names.
+NEUTRONS_GUIDE: dict[str, Any] = {
+    "about": (
+        f"{GUIDE['about']} What only nr-workbench keeps on a record is under "
+        "`nr_workbench`."
+    ),
+    "trees": {
+        "context/measurements/<run>-<kind>": (
+            "one measurement, named for its first run (spec context-measurement "
+            "1): run, kind, sample_id, measurement_type, condition, include, "
+            "note, title, start_time, ipts, written_by; links.sample, links.data "
+            "(its reduced files)"
+        ),
+        "context/runs/<run>": (
+            "the facility's own record of one run; not written by nr-workbench"
+        ),
+        "context/samples/<sample_id>": (
+            "one sample (spec context-sample 3): title, description, mounting, "
+            "measurement_conditions, analysis_plan, ipts, written_by; links.fits"
+        ),
+        "analysis/<sample_id>/<fit_id>": (
+            "one fit as analysed data (spec analysis-fit 4): sample_id, runs, "
+            "labels, starred, chisq, parameters, problem (bumps' file of the "
+            "fitted problem), data (each reduced file as the fit read it, with "
+            "its sha256 and its `tiled` node); links.sample, links.runs"
+        ),
+        "reduced/<run>/<version>/<file>": (
+            "one reduced file, of one reduction of a run (`latest` is the "
+            "newest), as the facility's reduction wrote it; not written by "
+            "nr-workbench"
+        ),
+    },
+    "queries": {
+        "the measurements of a sample": (
+            "context/measurements: Key('sample_id') == <sample_id>"
+        ),
+        "a measurement": (
+            "context/measurements/<run>-steady, or context/measurements: "
+            "Key('run') == <run>"
+        ),
+        "the reduced files of a measurement": "the measurement's links.data",
+        "the fits of a sample": "the children of analysis/<sample_id>",
+        "the fits that used a run": (
+            "analysis/<sample_id>: Contains('runs', <run>); the sample is the "
+            "measurement's sample_id"
+        ),
+        "a sample's final fit": "analysis/<sample_id>: Contains('labels', 'final')",
+        "the starred fits of a sample": "analysis/<sample_id>: Key('starred') == True",
+    },
+}
+
+
 @dataclass(frozen=True)
 class Tree:
     """One tree a push writes in the experiment's node.
@@ -117,6 +176,9 @@ class Tree:
         ignore: The fields left out when a record is compared with Tiled's
             copy: who wrote it, and when, rather than what it says.
         holds: The specs of its records.
+        named: Each of its containers a schema set names otherwise on Tiled:
+            by set, nrw's name and the set's. nrw's own name stays its name
+            everywhere but on Tiled.
     """
 
     name: str
@@ -126,12 +188,32 @@ class Tree:
     part_key: str | None = None
     ignore: tuple[str, ...] = ()
     holds: tuple[tuple[str, str], ...] = ()
+    named: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
     @property
     def specs(self) -> list[tuple[str, str]]:
         """Every spec of a node in it, its own first."""
         part = [self.part_spec] if self.part_spec is not None else []
         return [self.spec, *part, *self.holds]
+
+    def on_tiled(self, name: str, schema_set: str) -> str:
+        """The container nrw calls *name*, as *schema_set* names it on Tiled."""
+        return self.named.get(schema_set, {}).get(name, name)
+
+    def kept(self, name: str, schema_set: str) -> str | None:
+        """The container *name* on Tiled, in *schema_set*, as nrw calls it;
+        ``None`` when the set names another program's container so."""
+        named = self.named.get(schema_set, {})
+        for ours, theirs in named.items():
+            if name == theirs:
+                return ours
+        return None if name in named else name
+
+    def shown(self, path: str, schema_set: str) -> str:
+        """A record's path, such as ``runs/234277-steady``, as *schema_set*
+        names it on Tiled."""
+        container, slash, key = path.partition("/")
+        return self.on_tiled(container, schema_set) + slash + key
 
 
 #: ``context/``: the catalog's runs and samples. A record's revision is this
@@ -143,6 +225,7 @@ CONTEXT_TREE = Tree(
     fixed=(RUNS, SAMPLES),
     ignore=("rev", "updated_at"),
     holds=(RUN_SPEC, SAMPLE_SPEC),
+    named={NEUTRONS: {RUNS: MEASUREMENTS}},
 )
 
 
@@ -242,18 +325,8 @@ def header(
 
 
 def guide_for(schema_set: str) -> dict[str, Any]:
-    """The guide a tree's header carries in *schema_set*: :data:`GUIDE`, with
-    the facility's reduced files where the facility keeps them."""
-    from nr_workbench.tiled.schema import NEUTRONS
-
-    if schema_set != NEUTRONS:
-        return GUIDE
-    trees = {k: v for k, v in GUIDE["trees"].items() if k != "autoreduction/<file>"}
-    trees["reduced/<run>/<version>/<file>"] = (
-        "one reduced file, of one reduction of a run (`latest` is the newest), "
-        "as the facility's reduction wrote it; not written by nr-workbench"
-    )
-    return {**GUIDE, "trees": trees}
+    """The guide a tree's header carries in *schema_set*."""
+    return NEUTRONS_GUIDE if schema_set == NEUTRONS else GUIDE
 
 
 @dataclass(frozen=True)
@@ -356,26 +429,47 @@ def records_of(
     return samples + runs
 
 
-def read_remote(experiment: Any, tree: Tree = CONTEXT_TREE) -> Remote:
-    """*tree* in the experiment's node *experiment*, read once."""
+def read_remote(
+    experiment: Any, tree: Tree = CONTEXT_TREE, *, path: str | None = None
+) -> Remote:
+    """*tree* in the experiment's node *experiment*, read once. Its
+    containers and records are named as nrw names them (:meth:`Tree.kept`);
+    what else it holds is in ``others``, as named on Tiled.
+
+    Args:
+        experiment: The experiment's node.
+        tree: The tree read.
+        path: The experiment's node's path, whose schema set names the
+            tree's containers; needed for a tree some set names otherwise.
+
+    Raises:
+        ValueError: *tree* has containers a set names otherwise, and no
+            *path* says which set.
+    """
+    if path is None and tree.named:
+        raise ValueError(f"reading {tree.name}/ needs the experiment's path")
     try:
         node = experiment[tree.name]
     except KeyError:
         return Remote()
-    from nr_workbench.tiled.schema import as_kept
+    from nr_workbench.tiled.schema import as_kept, schema_set_for
 
+    schema_set = schema_set_for(path or "")
     remote = Remote(node=node, metadata=dict(node.metadata))
     for name, container in node.items():
-        if (tree.fixed and name not in tree.fixed) or (
-            tree.part_spec and not _says(container, tree.part_spec)
+        kept = tree.kept(name, schema_set)
+        if (
+            kept is None
+            or (tree.fixed and kept not in tree.fixed)
+            or (tree.part_spec and not _says(container, tree.part_spec))
         ):
             remote.others.append(name)
             continue
-        remote.containers[name] = container
+        remote.containers[kept] = container
         for key, child in container.items():
             raw = dict(child.metadata)
-            remote.raw[(name, key)] = raw
-            remote.records[(name, key)] = as_kept(_specs_of(child), raw)
+            remote.raw[(kept, key)] = raw
+            remote.records[(kept, key)] = as_kept(_specs_of(child), raw)
     remote.others.sort()
     return remote
 
@@ -500,12 +594,14 @@ def push(
         def container(name: str) -> tuple[Any, list[str] | None]:
             nonlocal where
             if name not in containers:
-                # Made with the tree's tags, as given or as read.
+                # Made with the tree's tags, as given or as read, and named
+                # as the schema set names it.
                 tags = node_tags or _given(node, f"{tree.name}/")
-                where = f"{tree.name}/{name}/"
+                named = tree.on_tiled(name, schema_set)
+                where = f"{tree.name}/{named}/"
                 part = name not in tree.fixed and tree.part_spec is not None
                 made = node.create_container(
-                    name,
+                    named,
                     metadata={tree.part_key: name} if part and tree.part_key else None,
                     specs=(
                         [Spec(*spec_in(tree.part_spec, schema_set))]
@@ -514,7 +610,7 @@ def push(
                     ),
                     access_tags=tags,
                 )
-                check(node, name, tags)
+                check(node, named, tags)
                 containers[name] = (made, tags)
             return containers[name]
 
@@ -525,13 +621,15 @@ def push(
                 continue
             record = item.record
             parent, tags = container(record.container)
-            where = record.path
+            where = tree.shown(record.path, schema_set)
             spec = spec_in(record.spec, schema_set)
             fields = as_written(record.spec, record.fields, schema_set)
             if item.action == "create":
                 if unless_moved and record.key in parent:
                     continue
-                given = tags or _given(parent, f"{record.container}/")
+                given = tags or _given(
+                    parent, f"{tree.on_tiled(record.container, schema_set)}/"
+                )
                 parent.create_container(
                     record.key,
                     metadata={**fields, **mark},
@@ -632,13 +730,17 @@ def _check_schemas(
             made.add(name)
             metadata = {tree.part_key: name} if tree.part_key else {}
             nodes.append(
-                (f"{tree.name}/{name}/", spec_in(tree.part_spec, schema_set), metadata)
+                (
+                    f"{tree.name}/{tree.on_tiled(name, schema_set)}/",
+                    spec_in(tree.part_spec, schema_set),
+                    metadata,
+                )
             )
         held = remote.raw.get((name, record.key)) or {}
         fields = as_written(record.spec, record.fields, schema_set)
         nodes.append(
             (
-                f"{tree.name}/{record.path}",
+                f"{tree.name}/{tree.shown(record.path, schema_set)}",
                 spec_in(record.spec, schema_set),
                 {**written_over(held, fields), **mark},
             )

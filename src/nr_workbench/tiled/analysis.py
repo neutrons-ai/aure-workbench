@@ -49,6 +49,7 @@ from nr_workbench.experiment.model import RunKey
 from nr_workbench.tiled.context import (
     ANALYSIS,
     CONTEXT,
+    CONTEXT_TREE,
     RUNS,
     SAMPLES,
     Record,
@@ -57,6 +58,7 @@ from nr_workbench.tiled.context import (
     path_in,
     run_key,
 )
+from nr_workbench.tiled.schema import schema_set_for
 
 #: What each node says it is: a spec's name, and its fields' version.
 ANALYSIS_SPEC = ("analysis-experiment", "1")
@@ -310,9 +312,12 @@ def record_of(
     record["ipts"] = ipts
     record["sample_id"] = sample
     record["runs"] = runs
+    measurements = CONTEXT_TREE.on_tiled(RUNS, schema_set_for(node))
     record["links"] = {
         "sample": path_in(node, CONTEXT, SAMPLES, sample),
-        "runs": [path_in(node, CONTEXT, RUNS, run_key(RunKey(run))) for run in runs],
+        "runs": [
+            path_in(node, CONTEXT, measurements, run_key(RunKey(run))) for run in runs
+        ],
     }
     record["changes"] = carried(
         FitIndex(ProjectLayout(root=root).index_file), str(entry.get("fit_id"))

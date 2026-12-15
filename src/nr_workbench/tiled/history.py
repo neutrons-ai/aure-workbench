@@ -46,33 +46,53 @@ class RecordNotOnTiled(LookupError):
 
 def is_record(name: str) -> bool:
     """Whether *name* names a catalog record rather than a fit."""
-    from nr_workbench.tiled.context import RUNS, SAMPLES
+    from nr_workbench.tiled.context import MEASUREMENTS, RUNS, SAMPLES
 
-    return name == EXPERIMENT_RECORD or name.startswith((f"{RUNS}/", f"{SAMPLES}/"))
+    return name == EXPERIMENT_RECORD or name.startswith(
+        (f"{RUNS}/", f"{MEASUREMENTS}/", f"{SAMPLES}/")
+    )
 
 
-def find_record(experiment: Any, name: str, where: str) -> tuple[Any, str | None]:
+def find_record(
+    experiment: Any, name: str, where: str, *, path: str
+) -> tuple[Any, str | None]:
     """The node that holds catalog record *name*, and the key of its metadata
     the record is under: ``None`` when the metadata is the record.
 
     Args:
         experiment: The experiment's node.
-        name: ``experiment``, ``samples/<id>`` or ``runs/<run>-<kind>``.
+        name: ``experiment``, ``samples/<id>``, or a measurement: as nrw
+            names it, ``runs/<run>-<kind>``, or as the experiment's schema
+            set names it on Tiled (``measurements/<run>-<kind>`` in a
+            facility's).
         where: The ``context/`` node's address, for the refusal.
+        path: The experiment's node's path, whose schema set names the
+            containers.
 
     Raises:
         RecordNotOnTiled: *name* is not such a name, or Tiled holds no such
             record.
     """
-    from nr_workbench.tiled.context import CONTEXT, EXPERIMENT, RUNS, SAMPLES
+    from nr_workbench.tiled.context import (
+        CONTEXT,
+        CONTEXT_TREE,
+        EXPERIMENT,
+        RUNS,
+        SAMPLES,
+    )
+    from nr_workbench.tiled.schema import schema_set_for
 
+    schema_set = schema_set_for(path)
     container, _, key = name.partition("/")
+    kept = container if container in (RUNS, SAMPLES) else None
+    kept = kept or CONTEXT_TREE.kept(container, schema_set)
     if name != EXPERIMENT_RECORD and (
-        container not in (RUNS, SAMPLES) or not key or "/" in key
+        kept not in (RUNS, SAMPLES) or not key or "/" in key
     ):
+        runs = CONTEXT_TREE.on_tiled(RUNS, schema_set)
         raise RecordNotOnTiled(
             f"{name} names no catalog record: name one as experiment, "
-            "samples/<id> or runs/<run>-<kind>."
+            f"samples/<id> or {runs}/<run>-<kind>."
         )
     try:
         context = experiment[CONTEXT]
@@ -80,7 +100,7 @@ def find_record(experiment: Any, name: str, where: str) -> tuple[Any, str | None
             if not isinstance(dict(context.metadata).get(EXPERIMENT), Mapping):
                 raise KeyError(name)
             return context, EXPERIMENT
-        return context[container][key], None
+        return context[CONTEXT_TREE.on_tiled(kept, schema_set)][key], None
     except KeyError:
         raise RecordNotOnTiled(
             f"No {name} in {where}: it has not been pushed from this experiment."

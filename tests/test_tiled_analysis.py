@@ -291,6 +291,9 @@ def test_a_fits_data_links_its_file_in_the_newest_reduction_on_the_facilitys_nod
     assert record["data"][STEADY]["tiled"] == (
         f"neutrons/REF_L/IPTS-00001/reduced/234277/20261210T180000Z/{name}"
     )
+    assert record["links"]["runs"] == [
+        "neutrons/REF_L/IPTS-00001/context/measurements/234277-steady"
+    ]
 
 
 def test_a_data_file_changed_since_the_fit_is_named_not_carried(

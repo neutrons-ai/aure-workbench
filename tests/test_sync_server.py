@@ -506,7 +506,7 @@ def test_an_outage_reads_as_offline_without_a_traceback(
 
     catalogued(project)
 
-    def down(node, tree=None):
+    def down(*args, **kwargs):
         raise httpx.ConnectError("connection refused")
 
     monkeypatch.setattr(context_module, "read_remote", down)

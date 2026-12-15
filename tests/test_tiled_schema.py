@@ -115,7 +115,7 @@ def test_the_facilitys_set_names_its_own_version_of_each_record_it_writes_otherw
 ):
     assert specs_in(NEUTRONS) == [
         CONTEXT_SPEC,
-        ("context-run", "3"),
+        ("context-measurement", "1"),
         ("context-sample", "3"),
         ANALYSIS_SPEC,
         ANALYSIS_SAMPLE_SPEC,
@@ -208,7 +208,7 @@ def test_the_facilitys_records_name_shared_fields_and_keep_nrws_own_apart(
 
     a_whole_push(project, fits_to_perform="Fit the SEI thickness.")
 
-    run = experiment["context"]["runs"]["234277-steady"].metadata
+    run = experiment["context"]["measurements"]["234277-steady"].metadata
     assert "measurement" not in run and "measurement_type" in run
     assert run["written_by"] == "nr-workbench"
     assert set(run[NR_WORKBENCH]) == {"rev", "updated_at"}
@@ -306,8 +306,12 @@ def test_a_push_to_an_isaac_node_writes_its_records_as_before_schema_sets(
 @pytest.mark.parametrize(
     ("path", "schema_set", "named"),
     [
-        ("projects/isaac/IPTS-00001", ISAAC, "context-run 2"),
-        ("neutrons/REF_L/IPTS-00001", NEUTRONS, "context-run 3"),
+        ("projects/isaac/IPTS-00001", ISAAC, "runs/234277-steady (context-run 2)"),
+        (
+            "neutrons/REF_L/IPTS-00001",
+            NEUTRONS,
+            "measurements/234277-steady (context-measurement 1)",
+        ),
     ],
 )
 def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
@@ -320,7 +324,7 @@ def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
     with pytest.raises(TiledSyncError) as raised:
         push(
             experiment,
-            read_remote(experiment),
+            read_remote(experiment, path=path),
             [Planned("create", record)],
             ipts="IPTS-00001",
             path=path,
@@ -330,10 +334,7 @@ def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
     assert said.startswith(
         f"Nothing was written: what nrw would write breaks the {schema_set} schema"
     )
-    assert (
-        f"context/runs/234277-steady ({named}): run: '234277' is not of type 'integer'"
-        in said
-    )
+    assert f"context/{named}: run: '234277' is not of type 'integer'" in said
     assert tiled.root.log == []
 
 

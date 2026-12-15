@@ -105,7 +105,7 @@ _FIT_APART = {
 FORMS: dict[str, dict[tuple[str, str], Form]] = {
     NEUTRONS: {
         ("context-run", "2"): Form(
-            ("context-run", "3"),
+            ("context-measurement", "1"),
             renamed={"measurement": "measurement_type"},
             apart=_EDITS,
             added={"written_by": "nr-workbench"},

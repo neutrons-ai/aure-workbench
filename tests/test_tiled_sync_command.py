@@ -120,11 +120,12 @@ def test_sync_on_the_facilitys_node_pushes_and_takes_as_on_a_projects(
     catalogued(project)
     assert pushed(project).exit_code == 0
     retitle(project, "Mine")
-    changed_on_tiled(experiment, "runs/234280-steady", condition="CA, theirs")
+    changed_on_tiled(experiment, "measurements/234280-steady", condition="CA, theirs")
 
     shown = synced(project, "--yes")
 
     assert shown.exit_code == 0, shown.output
+    assert "↓ measurements/234280-steady" in shown.output, "named as on Tiled"
     assert "Pushed 1 record(s); took 1 from Tiled." in shown.output
     assert experiment["context/samples/S1"].metadata["title"] == "Mine"
     assert store(project).load().runs[RunKey(234280)].condition == "CA, theirs"

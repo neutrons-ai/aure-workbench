@@ -1727,15 +1727,74 @@ def test_a_push_to_the_facilitys_node_links_each_run_to_its_newest_files(
     assert shown.exit_code == 0, shown.output
     place = f"{FACILITY_NODE}/IPTS-00001"
     assert ("create", "context", "neutrons") in tiled.root.log
-    assert experiment["context/runs/234277-steady"].metadata["links"]["data"] == [
+    run = "context/measurements/234277-steady"
+    assert experiment[run].metadata["links"]["data"] == [
         f"{place}/reduced/234277/20261210T180000Z/new_reduction/{SEGMENT}"
     ]
-    assert experiment["context/runs/234280-steady"].metadata["links"]["data"] == [
-        f"{place}/reduced/234280/20261210T190000Z/{OTHER_RUN}"
-    ]
+    assert experiment["context/measurements/234280-steady"].metadata["links"][
+        "data"
+    ] == [f"{place}/reduced/234280/20261210T190000Z/{OTHER_RUN}"]
     status = json.loads(nrw("status", "--root", str(project), "--json").output)
     assert len(status["records"]["same"]) == 3
     assert status["data"]["files"] == 2
+
+
+#: The facility's own record of a run, in ``context/runs/`` on its node.
+FACILITYS_RUN = {"run": 234277, "title": "Cu/Ti on Si, OCV"}
+
+
+def with_the_facilitys_runs(experiment: FakeNode) -> FakeNode:
+    """*experiment* whose ``context/runs/`` the facility made, with one run."""
+    runs = FakeNode({"234277": FakeNode(metadata=FACILITYS_RUN)}, tags=("neutrons",))
+    experiment.children["context"] = FakeNode({"runs": runs}, tags=("neutrons",))
+    experiment.share(experiment.log)
+    return experiment
+
+
+def test_on_the_facilitys_node_nrw_keeps_its_records_in_measurements_and_leaves_runs(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """``context/runs/`` there is the facility's: nrw neither writes nor reads
+    it as its own."""
+    tiled.context.kept = True
+    catalogued(project)
+    on_the_facilitys_node(project)
+    experiment = with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    assert "+ measurements/234277-steady" in shown.output
+    assert sorted(experiment["context/measurements"].children) == [
+        "234277-steady",
+        "234280-steady",
+    ]
+    assert list(experiment["context/runs"].children) == ["234277"]
+    assert experiment["context/runs/234277"].metadata == FACILITYS_RUN
+    status = json.loads(nrw("status", "--root", str(project), "--json").output)
+    assert status["records"]["same"] == [
+        "measurements/234277-steady",
+        "measurements/234280-steady",
+        "samples/S1",
+    ]
+    assert status["only_on_tiled"] == []
+    assert status["others"] == ["runs"]
+
+
+def test_a_colleague_on_the_facilitys_node_pulls_no_run_from_the_facilitys_records(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+
+    shown = nrw("pull", "--context", "--root", str(project), "--yes")
+
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    assert shown.exit_code == 0, shown.output
+    assert "0 new" in shown.output
+    assert ParquetCatalogStore.for_project(project).load().runs == {}
 
 
 def test_status_says_which_reduced_files_on_tiled_the_data_folder_lacks(

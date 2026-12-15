@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -227,7 +227,7 @@ def status(project: Path) -> dict[str, Any]:
     client = connect(project)
     path = chosen.experiment_path(ipts)
     node = experiment_node(client, path)
-    remote = read_remote(node) if node is not None else None
+    remote = read_remote(node, path=path) if node is not None else None
     reduced = reduced_by_run(node) if node is not None else {}
     planned = (
         plan_push(records_of(catalog, ipts=ipts, node=path, reduced=reduced), remote)
@@ -235,9 +235,17 @@ def status(project: Path) -> dict[str, Any]:
         else []
     )
     context_plan = plan_experiment(catalog, remote) if remote is not None else None
-    records, only_on_tiled = _compared(planned, remote)
+    shown = _shown_in(path)
+    by_action, alone = _compared(planned, remote)
+    records = {action: [shown(n) for n in names] for action, names in by_action.items()}
+    only_on_tiled = [shown(name) for name in alone]
     found = (
-        _sync_states(project, chosen.address(ipts), catalog, remote, node)
+        [
+            {**state, "name": shown(state["name"])}
+            for state in _sync_states(
+                project, chosen.address(ipts), catalog, remote, node
+            )
+        ]
         if remote is not None and remote.node is not None
         else []
     )
@@ -320,6 +328,16 @@ def _sync_states(
         for state in found
         if state.state != SAME
     ]
+
+
+def _shown_in(path: str) -> Callable[[str], str]:
+    """How a record's path, such as ``runs/234277-steady``, is named on Tiled
+    in the experiment whose node is *path*."""
+    from nr_workbench.tiled.context import CONTEXT_TREE
+    from nr_workbench.tiled.schema import schema_set_for
+
+    schema_set = schema_set_for(path)
+    return lambda name: CONTEXT_TREE.shown(name, schema_set)
 
 
 def _compared(
@@ -594,12 +612,14 @@ def run_push(
         planned: list[Any] = []
         planned_fits: list[Any] = []
         if with_catalog:
-            remote = read_remote(experiment)
+            remote = read_remote(experiment, path=path)
             planned = plan_push(
                 records_of(catalog, ipts=ipts, node=path, reduced=reduced), remote
             )
             context_plan = plan_experiment(catalog, remote)
-            _echo_context_push(f"{place}/{CONTEXT}", planned, context_plan)
+            _echo_context_push(
+                f"{place}/{CONTEXT}", planned, context_plan, _shown_in(path)
+            )
         if with_fits:
             if not dry_run:
                 # What changed since the log last said, logged first, so each
@@ -731,11 +751,12 @@ def run_history(
         if catalogued:
             where = f"{chosen.address(ipts)}/{CONTEXT}"
             try:
-                node, part = find_record(experiment, record, where)
+                node, part = find_record(experiment, record, where, path=path)
             except RecordNotOnTiled as exc:
                 raise click.ClickException(str(exc)) from exc
             found = versions(node, part)
-            title = f"{where}, its {record}" if part else f"{where}/{record}"
+            named = _shown_in(path)(record)
+            title = f"{where}, its {record}" if part else f"{where}/{named}"
         else:
             where = f"{chosen.address(ipts)}/{ANALYSIS}"
             sample, fit_id, node = _fit_on_tiled(experiment, record, where)
@@ -890,6 +911,7 @@ def run_sync(
         CatalogSync,
         SyncRefused,
     )
+    from nr_workbench.tiled.server import server
     from nr_workbench.tiled.sync import BOTH, CONFLICT, SAME, THEIRS, YOURS
 
     project = _project(root)
@@ -906,7 +928,8 @@ def run_sync(
             )
             return
         click.echo(look.where)
-        _echo_states(look.found, held=look.held)
+        shown = _shown_in(server(project).experiment_path(_ipts(project)))
+        _echo_states(look.found, held=look.held, shown=shown)
         yours = [
             s.name for s in look.found if s.state == YOURS and s.name not in look.held
         ]
@@ -943,7 +966,7 @@ def run_sync(
         + (f", and pushed {len(result['pushed'])} merged" if result["pushed"] else "")
         + "."
     )
-    held_back = [n for n in yours if n not in pushed]
+    held_back = [shown(n) for n in yours if n not in pushed]
     if held_back:
         click.echo(f"Not pushed, changed on Tiled meanwhile: {', '.join(held_back)}.")
     if result["samples"]:
@@ -997,9 +1020,14 @@ def _alone(state: Any) -> bool:
     return state.here is None and state.name.startswith(PREFIX)
 
 
-def _echo_states(found: list[Any], *, held: Collection[str] = ()) -> None:
-    """Each record not the same on both sides, with what changed where; a
-    fit in *held* said as kept back."""
+def _echo_states(
+    found: list[Any],
+    *,
+    held: Collection[str] = (),
+    shown: Callable[[str], str] = str,
+) -> None:
+    """Each record not the same on both sides, with what changed where, its
+    name *shown* as Tiled names it; a fit in *held* said as kept back."""
     for state in found:
         if _alone(state):
             click.echo(
@@ -1010,7 +1038,7 @@ def _echo_states(found: list[Any], *, held: Collection[str] = ()) -> None:
             click.echo(_HELD.format(name=state.name))
         elif state.state in _MARKS:
             _echo_state(
-                state.name,
+                shown(state.name),
                 state.state,
                 [*state.conflicts]
                 or list(dict.fromkeys((*state.changed_here, *state.changed_tiled))),
@@ -1079,8 +1107,11 @@ def _tally(actions: list[str]) -> str:
     )
 
 
-def _echo_context_push(place: str, planned: list[Any], context_plan: Any) -> None:
-    """What a push writes in ``context/``, for a person."""
+def _echo_context_push(
+    place: str, planned: list[Any], context_plan: Any, shown: Callable[[str], str]
+) -> None:
+    """What a push writes in ``context/``, for a person, each record's path
+    *shown* as Tiled names it."""
     click.echo(f"{place}: {_tally([item.action for item in planned])}")
     if context_plan.writes:
         mark = "+" if context_plan.action == "create" else "~"
@@ -1088,7 +1119,8 @@ def _echo_context_push(place: str, planned: list[Any], context_plan: Any) -> Non
             f"  {mark} the experiment's context: {', '.join(context_plan.changed)}"
         )
     for item in _changes(planned):
-        click.echo(f"  {'+' if item.action == 'create' else '~'} {item.record.path}")
+        mark = "+" if item.action == "create" else "~"
+        click.echo(f"  {mark} {shown(item.record.path)}")
 
 
 def _echo_fits_push(place: str, planned: list[Any], left: list[Any]) -> None:
@@ -1203,7 +1235,9 @@ def run_pull(
                 "not shared with this login: nothing was pulled."
             )
         if context:
-            _pull_context(project, experiment, place, dry_run=dry_run, yes=yes)
+            _pull_context(
+                project, experiment, place, path=path, dry_run=dry_run, yes=yes
+            )
         if no_folder:
             click.echo(f"No reduced file is copied. {no_folder}")
         elif data:
@@ -1232,7 +1266,13 @@ def run_pull(
 
 
 def _pull_context(
-    project: Path, experiment: Any, place: str, *, dry_run: bool, yes: bool
+    project: Path,
+    experiment: Any,
+    place: str,
+    *,
+    path: str,
+    dry_run: bool,
+    yes: bool,
 ) -> None:
     """Tiled's runs, samples and experiment context, into the catalog."""
     from nr_workbench.experiment.changelog import HOW_PULL
@@ -1241,7 +1281,7 @@ def _pull_context(
     from nr_workbench.tiled.context import CONTEXT, read_remote
     from nr_workbench.tiled.pull import plan_context_pull
 
-    remote = read_remote(experiment)
+    remote = read_remote(experiment, path=path)
     if remote.node is None:
         click.echo(f"{place}/{CONTEXT} is not made yet: no catalog to pull.")
         return
@@ -1252,14 +1292,15 @@ def _pull_context(
         f"{_tally([record.action for record in plan.records])}, "
         f"{len(plan.only_here)} here alone (left as they are)"
     )
+    shown = _shown_in(path)
     for record in changes:
         if record.action == "create":
-            click.echo(f"  + {record.path}")
+            click.echo(f"  + {shown(record.path)}")
         else:
-            click.echo(f"  ~ {record.path}  ({', '.join(record.changed)})")
+            click.echo(f"  ~ {shown(record.path)}  ({', '.join(record.changed)})")
     if plan.refused:
-        for path, why in plan.refused:
-            click.echo(f"  ! {path}: {why}")
+        for refused, why in plan.refused:
+            click.echo(f"  ! {shown(refused)}: {why}")
         raise click.ClickException(
             "Nothing was written: the catalog's rules refuse what Tiled holds "
             "for the records marked !."
