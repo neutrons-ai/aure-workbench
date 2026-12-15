@@ -61,7 +61,9 @@ GUIDE: dict[str, Any] = {
         "`node`, the experiment's own node. Search keys are top-level fields. "
         "Each record, and context's `experiment`, says who wrote it: "
         "pushed_by (their login), pushed_at, and pushed_as (the identity they "
-        "authenticated to this server as)."
+        "authenticated to this server as). `schemas` holds the JSON Schema of "
+        "each spec in the tree, by name and version: what each field means, "
+        "and how to write it."
     ),
     "trees": {
         "context/runs/<run>-<kind>": (
@@ -114,6 +116,7 @@ class Tree:
         part_key: The metadata field that names such a container.
         ignore: The fields left out when a record is compared with Tiled's
             copy: who wrote it, and when, rather than what it says.
+        holds: The specs of its records.
     """
 
     name: str
@@ -122,13 +125,24 @@ class Tree:
     part_spec: tuple[str, str] | None = None
     part_key: str | None = None
     ignore: tuple[str, ...] = ()
+    holds: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def specs(self) -> list[tuple[str, str]]:
+        """Every spec of a node in it, its own first."""
+        part = [self.part_spec] if self.part_spec is not None else []
+        return [self.spec, *part, *self.holds]
 
 
 #: ``context/``: the catalog's runs and samples. A record's revision is this
 #: project's own count of its edits, so a record pulled from Tiled matches it
 #: when what it says does.
 CONTEXT_TREE = Tree(
-    CONTEXT, CONTEXT_SPEC, fixed=(RUNS, SAMPLES), ignore=("rev", "updated_at")
+    CONTEXT,
+    CONTEXT_SPEC,
+    fixed=(RUNS, SAMPLES),
+    ignore=("rev", "updated_at"),
+    holds=(RUN_SPEC, SAMPLE_SPEC),
 )
 
 
@@ -199,18 +213,43 @@ def path_in(node: str, *parts: str) -> str:
     return "/".join((node, *parts))
 
 
-def header(ipts: str, node: str, url: str = "") -> dict[str, Any]:
-    """A tree's own metadata: whose it is, who writes it, where its links
-    lead, and the guide to reading it. ``node`` is the experiment's path:
-    not ``experiment``, which is where ``context/`` keeps the experiment's
-    own context."""
+def header(
+    ipts: str, node: str, url: str = "", tree: Tree = CONTEXT_TREE
+) -> dict[str, Any]:
+    """*tree*'s own metadata: whose it is, who writes it, where its links
+    lead, the guide to reading it, and the schema of each spec in it, by name
+    and version, from the experiment's schema set. ``node`` is the
+    experiment's path: not ``experiment``, which is where ``context/`` keeps
+    the experiment's own context."""
+    from nr_workbench.tiled.schema import schema_of, schema_set_for
+
+    schema_set = schema_set_for(node)
+    schemas: dict[str, dict[str, Any]] = {}
+    for name, version in tree.specs:
+        schemas.setdefault(name, {})[version] = schema_of((name, version), schema_set)
     return {
         "ipts": ipts,
         "written_by": "nr-workbench",
         "server": url,
         "node": node,
-        "guide": GUIDE,
+        "guide": guide_for(schema_set),
+        "schemas": schemas,
     }
+
+
+def guide_for(schema_set: str) -> dict[str, Any]:
+    """The guide a tree's header carries in *schema_set*: :data:`GUIDE`, with
+    the facility's reduced files where the facility keeps them."""
+    from nr_workbench.tiled.schema import NEUTRONS
+
+    if schema_set != NEUTRONS:
+        return GUIDE
+    trees = {k: v for k, v in GUIDE["trees"].items() if k != "autoreduction/<file>"}
+    trees["reduced/<run>/<version>/<file>"] = (
+        "one reduced file, of one reduction of a run (`latest` is the newest), "
+        "as the facility's reduction wrote it; not written by nr-workbench"
+    )
+    return {**GUIDE, "trees": trees}
 
 
 @dataclass(frozen=True)
@@ -427,14 +466,14 @@ def push(
             node_tags = _given(experiment, "The experiment's own node")
             node = experiment.create_container(
                 tree.name,
-                metadata=_tree_metadata(None, ipts, path, url, own),
+                metadata=_tree_metadata(None, ipts, path, url, own, tree),
                 specs=[Spec(*tree.spec)],
                 access_tags=node_tags,
             )
             check(experiment, tree.name, node_tags)
         else:
             metadata = dict(node.metadata)
-            wanted = _tree_metadata(metadata, ipts, path, url, own)
+            wanted = _tree_metadata(metadata, ipts, path, url, own, tree)
             if wanted != metadata:
                 node.replace_metadata(metadata=wanted)
         containers: dict[str, tuple[Any, list[str] | None]] = {
@@ -511,11 +550,12 @@ def _tree_metadata(
     path: str,
     url: str,
     own: Mapping[str, Any] | None,
+    tree: Tree,
 ) -> dict[str, Any]:
-    """A tree's own metadata as a push writes it: the header over what is
+    """*tree*'s own metadata as a push writes it: the header over what is
     *there*, and the experiment's context, *own*, when it is written, over
     the context there. A key another program keeps there stays."""
-    wanted = {**(there or {}), **header(ipts, path, url)}
+    wanted = {**(there or {}), **header(ipts, path, url, tree)}
     if own is not None:
         held = (there or {}).get(EXPERIMENT)
         wanted[EXPERIMENT] = {**(held if isinstance(held, Mapping) else {}), **own}
@@ -545,7 +585,9 @@ def _check_schemas(
 
     schema_set = schema_set_for(path)
     there = dict(remote.node.metadata) if remote.node is not None else None
-    nodes = [(f"{tree.name}/", tree.spec, _tree_metadata(there, ipts, path, url, own))]
+    nodes = [
+        (f"{tree.name}/", tree.spec, _tree_metadata(there, ipts, path, url, own, tree))
+    ]
     made: set[str] = set()
     for item in planned:
         if item.action == "same":

@@ -290,8 +290,9 @@ and its files in `reduced/` (of the run's newest reduction) or
 runs and each reduced file it read; `ipts`, `sample_id`, `run`, `runs`,
 `labels` and `starred` are top-level fields, for search. `context/` and
 `analysis/` each carry a header (`ipts`, `written_by`, `server`, `node`,
-and a `guide` naming each tree, its fields and the query that answers each
-usual question) and their spec, and `context/`, once it is
+a `guide` naming each tree, its fields and the query that answers each
+usual question, and `schemas`, the JSON Schema of each spec in the tree, by
+name and version) and their spec, and `context/`, once it is
 written on the Experiment page, the experiment's own context under
 `experiment`: its summary and notes, written first and merged over what is
 there. Samples are written before their runs. Other programs may read and

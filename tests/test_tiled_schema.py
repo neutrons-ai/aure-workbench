@@ -52,8 +52,10 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     tiled,
 )
 
-#: What a push of :func:`a_whole_push` wrote on an isaac node before schema
-#: sets were checked, each value that changes from push to push as ``*``.
+#: What a push of :func:`a_whole_push` writes on an isaac node, each value
+#: that changes from push to push as ``*``, and each tree's ``schemas``, which
+#: :func:`test_each_trees_header_carries_the_schemas_of_its_nodes` checks, as
+#: ``*`` too. Its records are as they were written before schema sets.
 ISAAC_PUSH = Path(__file__).parent / "data" / "tiled" / "isaac-push.json"
 
 #: Every spec a push writes.
@@ -158,9 +160,9 @@ def test_each_node_a_push_to_the_facilitys_node_writes_keeps_its_schema(
 def steady(value: Any, key: str = "") -> Any:
     """*value* with what changes from push to push, or from machine to
     machine, as ``*``: when and by whom it was pushed, nrw's version, and
-    each logged change's time, id and author."""
+    each logged change's time, id and author; and a tree's schemas."""
     if isinstance(value, dict):
-        volatile = ("pushed_at", "pushed_by", "nr_workbench")
+        volatile = ("pushed_at", "pushed_by", "nr_workbench", "schemas")
         return {k: "*" if k in volatile else steady(v, k) for k, v in value.items()}
     if isinstance(value, list):
         if key == "changes":
@@ -188,7 +190,7 @@ def everything(node: FakeNode, path: str = "") -> dict[str, Any]:
     return found
 
 
-def test_a_push_to_an_isaac_node_writes_what_it_wrote_before_schema_sets(
+def test_a_push_to_an_isaac_node_writes_its_records_as_before_schema_sets(
     project: Path, tiled: FakeTiled, experiment: FakeNode
 ) -> None:
     a_whole_push(project)
@@ -227,6 +229,42 @@ def test_a_push_that_would_break_a_schema_writes_nothing_and_says_why(
         in said
     )
     assert tiled.root.log == []
+
+
+@pytest.mark.parametrize("node", ["isaac", "facility"])
+def test_each_trees_header_carries_the_schemas_of_its_nodes(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, node: str
+) -> None:
+    if node == "facility":
+        on_the_facilitys_node(project)
+        experiment = facility(tiled, REDUCTIONS)
+    schema_set = ISAAC if node == "isaac" else NEUTRONS
+
+    a_whole_push(project)
+
+    for tree, specs in (
+        ("context", [CONTEXT_SPEC, RUN_SPEC, SAMPLE_SPEC]),
+        ("analysis", [ANALYSIS_SPEC, ANALYSIS_SAMPLE_SPEC, FIT_SPEC]),
+    ):
+        schemas = experiment[tree].metadata["schemas"]
+        assert schemas == {
+            name: {version: schema_of((name, version), schema_set)}
+            for name, version in specs
+        }
+
+
+def test_the_facilitys_guide_names_where_the_facility_keeps_reduced_files(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    experiment = facility(tiled, REDUCTIONS)
+
+    a_whole_push(project)
+
+    trees = experiment["context"].metadata["guide"]["trees"]
+    assert "reduced/<run>/<version>/<file>" in trees
+    assert "autoreduction/<file>" not in trees
 
 
 def test_what_breaks_a_schema_is_said_field_by_field() -> None:

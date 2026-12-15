@@ -70,6 +70,7 @@ ANALYSIS_TREE = Tree(
     part_spec=ANALYSIS_SAMPLE_SPEC,
     part_key="sample_id",
     ignore=("pushed_at", "pushed_by", "pushed_as", "nr_workbench"),
+    holds=(FIT_SPEC,),
 )
 
 #: A fit's files a record carries as text, by their names in its directory.

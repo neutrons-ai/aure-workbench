@@ -229,6 +229,9 @@ def test_a_push_writes_the_records_and_reads_them_back(
     assert "Pushed 3 record(s)." in shown.output
     context = on_local_tiled["context"]
     assert context.metadata["written_by"] == "nr-workbench"
+    # The schemas the header carries come back whole, `$` keys and all.
+    run_schema = context.metadata["schemas"]["context-run"]["2"]
+    assert run_schema["$id"] == "urn:nr-workbench:isaac:context-run:2"
     assert [(s.name, s.version) for s in context.specs] == [("context-experiment", "1")]
     run = context["runs/234277-steady"]
     assert (run.metadata["run"], run.metadata["condition"]) == (234277, "OCV")

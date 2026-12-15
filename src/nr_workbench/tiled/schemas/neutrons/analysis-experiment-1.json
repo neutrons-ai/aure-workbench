@@ -24,6 +24,16 @@
     "guide": {
       "type": "object",
       "description": "For a reader: each tree under the experiment's node, the fields of its records, and the query that answers each usual question."
+    },
+    "schemas": {
+      "type": "object",
+      "description": "The JSON Schema of each spec of a node in the tree, the tree's own included: `schemas[<name>][<version>]`.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object"
+        }
+      }
     }
   },
   "required": [

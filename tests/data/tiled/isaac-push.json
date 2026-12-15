@@ -6,7 +6,7 @@
  "/analysis": {
   "metadata": {
    "guide": {
-    "about": "Written by nr-workbench. Every link is a path on `server`, under `node`, the experiment's own node. Search keys are top-level fields. Each record, and context's `experiment`, says who wrote it: pushed_by (their login), pushed_at, and pushed_as (the identity they authenticated to this server as).",
+    "about": "Written by nr-workbench. Every link is a path on `server`, under `node`, the experiment's own node. Search keys are top-level fields. Each record, and context's `experiment`, says who wrote it: pushed_by (their login), pushed_at, and pushed_as (the identity they authenticated to this server as). `schemas` holds the JSON Schema of each spec in the tree, by name and version: what each field means, and how to write it.",
     "queries": {
      "a run": "context/runs/<run>-steady, or context/runs: Key('run') == <run>",
      "a sample's final fit": "analysis/<sample_id>: Contains('labels', 'final')",
@@ -25,6 +25,7 @@
    },
    "ipts": "IPTS-00001",
    "node": "projects/isaac/IPTS-00001",
+   "schemas": "*",
    "server": "https://tiled.example.org",
    "written_by": "nr-workbench"
   },
@@ -274,7 +275,7 @@
     "summary": "Does Li plate on Cu?"
    },
    "guide": {
-    "about": "Written by nr-workbench. Every link is a path on `server`, under `node`, the experiment's own node. Search keys are top-level fields. Each record, and context's `experiment`, says who wrote it: pushed_by (their login), pushed_at, and pushed_as (the identity they authenticated to this server as).",
+    "about": "Written by nr-workbench. Every link is a path on `server`, under `node`, the experiment's own node. Search keys are top-level fields. Each record, and context's `experiment`, says who wrote it: pushed_by (their login), pushed_at, and pushed_as (the identity they authenticated to this server as). `schemas` holds the JSON Schema of each spec in the tree, by name and version: what each field means, and how to write it.",
     "queries": {
      "a run": "context/runs/<run>-steady, or context/runs: Key('run') == <run>",
      "a sample's final fit": "analysis/<sample_id>: Contains('labels', 'final')",
@@ -293,6 +294,7 @@
    },
    "ipts": "IPTS-00001",
    "node": "projects/isaac/IPTS-00001",
+   "schemas": "*",
    "server": "https://tiled.example.org",
    "written_by": "nr-workbench"
   },
