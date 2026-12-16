@@ -398,11 +398,14 @@ points to `nrw tiled sync`, which takes Tiled's change and keeps this
 project's. Each record is looked at again as it is written: one changed on
 Tiled while the push asked whether to write is held back too, and named
 after the write. `--overwrite` writes it over Tiled's copy all the same. A
-record only Tiled holds is left, and `status` names it. A record's revision
-and the time of its last edit are this project's own, and are left out when
-it is compared: a record pulled from Tiled matches Tiled's copy. `--dry-run` says what would be
-written, and Tiled keeps each version a write replaced: `nrw tiled history`
-lists a record's versions, and what changed between them. Each record a push
+record deleted on Tiled since the two sides last agreed is not held back: the
+push writes it again, listed as new (`+`) before it asks, and `--yes` writes
+it without asking. A record only Tiled holds is left, and `status` names it.
+A record's revision and the time of its last edit are this project's own,
+and are left out when it is compared: a record pulled from Tiled matches
+Tiled's copy. `--dry-run` says what would be written, and Tiled keeps each
+version a write replaced: `nrw tiled history` lists a record's versions, and
+what changed between them. Each record a push
 writes says who wrote it: `pushed_by` (the login), `pushed_at`, and
 `pushed_as`, the identity the push authenticated as; for the experiment's
 context they are inside `context/`'s `experiment`.
@@ -415,8 +418,10 @@ on this server. Against it, a record is *the same* on both sides, *yours*
 in different fields, which merge, or a *conflict*: one field changed on both
 sides to different values, for a person to choose. A record with no base yet
 that the two sides hold differently is a conflict too. A record both last
-held that is gone from one side since is *deleted* here or *gone* from Tiled,
-and neither a push nor a pull brings it back unasked. A value the catalog's
+held that is gone from one side since is *deleted* here or *gone* from Tiled:
+`nrw tiled sync` leaves it, and `status` names it, while a push writes one
+gone from Tiled again and a pull takes back one deleted here, each listed as
+new before it asks. A value the catalog's
 rules tidied as a pull took it (spaces trimmed, say) is not noted as agreed.
 
 **Nothing untagged.** Whatever a push makes takes its parent's access tags,

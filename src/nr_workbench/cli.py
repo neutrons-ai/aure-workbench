@@ -1016,8 +1016,8 @@ def tiled_push_command(**kwargs: object) -> None:
     A record that differs is written over Tiled's copy, keeping fields other
     programs keep on it, unless Tiled's copy changed since the two sides last
     agreed, or while you were asked: that one is held back and named, for
-    `nrw tiled sync`; with --overwrite it is written too. Records Tiled alone
-    holds stay.
+    `nrw tiled sync`; with --overwrite it is written too. A record deleted on
+    Tiled is written again. Records Tiled alone holds stay.
     """
     from nr_workbench.commands.tiled_cmd import run_push
 
