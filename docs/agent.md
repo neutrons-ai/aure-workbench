@@ -201,8 +201,10 @@ nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # ta
   out stays where it was.
 - **People's edits win.** A sample's field whose last change in
   `experiment/changes.jsonl` was not an assessment's is a person's, and is
-  written only while it is empty. A run record a person changed is left as it
-  is. Only a sample an assessment made is removed when no measurement is left
+  written only while it is empty. A run a person placed (set its sample, type,
+  condition or note) is left as it is; a segment count, a name or a title set
+  by a person or another program (`nrw experiment assign --segments`, as
+  nr-watcher does) does not stop an assessment placing it. Only a sample an assessment made is removed when no measurement is left
   in it: its folder goes too when it holds only the untouched scaffold, and is
   otherwise kept and released to you.
 - With `--write` the catalog is written, logged as `nrw experiment answer`, and

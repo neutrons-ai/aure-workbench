@@ -20,7 +20,9 @@ file. ``nrw experiment answer <file>`` shows what taking it would change; with
    :data:`~nr_workbench.experiment.changelog.HOW_ASSESSMENT`. **People's edits
    win**: a sample's field whose last change in ``experiment/changes.jsonl``
    was not an assessment's is a person's, and is written only while it is
-   empty; a run record a person changed is left as it is. A measurement is
+   empty; a run a person placed (set its sample, type, condition or note) is
+   left as it is, and a segment count, a name or a title set by a person or
+   another program does not stop an assessment placing it. A measurement is
    assigned once its files may be copied (``complete`` in ``nrw experiment
    status``). A sample an assessment made, left with no
    measurement and nothing a person wrote, is removed: its folder too when it
@@ -866,6 +868,11 @@ def _empty(name: str, value: Any) -> bool:
     return value in (None, "") or (name == "mounting" and value == "unknown")
 
 
+#: The fields of a run's record an assessment writes to place it. A person who
+#: set one of them placed the run, and assessments leave the run as it is.
+PLACEMENT_FIELDS = frozenset({"sample_id", "measurement", "condition", "note"})
+
+
 @dataclass
 class People:
     """What people decided in the catalog, as its change log tells it.
@@ -900,8 +907,9 @@ class People:
         )
 
     def owns_run(self, key: Any) -> bool:
-        """Whether a person changed the run's record."""
-        return run_record(key) in self.decided
+        """Whether a person placed the run: set one of its
+        :data:`PLACEMENT_FIELDS`."""
+        return bool(PLACEMENT_FIELDS & set(self.decided.get(run_record(key), {})))
 
 
 @dataclass
@@ -916,7 +924,7 @@ class SyncPlan:
     new_samples: list[str] = field(default_factory=list)
     #: Sample -> the fields a person wrote in it, left as they are.
     people_samples: dict[str, list[str]] = field(default_factory=dict)
-    #: Runs whose record a person changed, left as they are.
+    #: Runs a person placed, left as they are.
     people_runs: list[int] = field(default_factory=list)
     #: Run -> the sample it is assigned to; ``None`` when it is taken out of one.
     assigned: dict[int, str | None] = field(default_factory=dict)
