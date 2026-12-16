@@ -127,6 +127,26 @@ def test_assign_records_the_runs_and_their_titles(expt: Path) -> None:
     assert entry.title == "S1_air-234277-1."
 
 
+def test_assign_names_a_measurement_and_an_empty_name_reads_as_its_title(
+    expt: Path,
+) -> None:
+    from nr_workbench.experiment.model import RunKey
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    named = nrw(
+        "experiment", "assign", "234277", "--name", "Air, first", "--root", str(expt)
+    )
+    store = ParquetCatalogStore.for_project(expt)
+    first = store.load().runs[RunKey(234277)]
+    cleared = nrw("experiment", "assign", "234277", "--name", "", "--root", str(expt))
+    entry = store.load().runs[RunKey(234277)]
+
+    assert named.exit_code == 0, named.output
+    assert cleared.exit_code == 0, cleared.output
+    assert first.shown_name == "Air, first"
+    assert (entry.name, entry.shown_name) == ("", "S1_air-234277-1.")
+
+
 @pytest.mark.parametrize(
     "args,message",
     [

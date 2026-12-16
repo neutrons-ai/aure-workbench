@@ -211,6 +211,26 @@ def test_a_note_is_held_to_the_sample_md_rules_it_is_written_into() -> None:
         assign(Catalog(), 218386, sample_id="Sample6", note="Realigned <!-- see log")
 
 
+def test_a_measurement_without_a_name_reads_as_its_first_runs_title() -> None:
+    titled = assign(Catalog(), 218386, title="CuPt-218386-1.")
+    named = assign(titled, 218386, base_rev=1, name=" Cu/Pt at OCV ")
+
+    assert titled.runs[RunKey(218386)].shown_name == "CuPt-218386-1."
+    assert named.runs[RunKey(218386)].shown_name == "Cu/Pt at OCV"
+
+
+def test_a_measurements_name_is_one_line() -> None:
+    with pytest.raises(CatalogValidationError, match="name contains"):
+        assign(Catalog(), 218386, name="Cu/Pt\nat OCV")
+
+
+def test_a_measurements_name_may_hold_what_sample_md_would_refuse() -> None:
+    """It is in no table and in no file but the catalog."""
+    named = assign(Catalog(), 218386, name="Cu | Ti <!-- first -->")
+
+    assert named.runs[RunKey(218386)].name == "Cu | Ti <!-- first -->"
+
+
 def test_clean_title_snapshot_trims_and_never_refuses() -> None:
     """The title comes from the instrument; refusing it would block the edit."""
     assert clean_title_snapshot(" CuPt_d8-THF-218386-1.\n") == "CuPt_d8-THF-218386-1."

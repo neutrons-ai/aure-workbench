@@ -29,8 +29,10 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     FakeSpec,
     FakeTiled,
     catalogued,
+    facility,
     http,
     nrw,
+    on_the_facilitys_node,
     on_tiled,
     tiled,
 )
@@ -270,6 +272,28 @@ def test_a_fits_data_links_the_reduced_file_of_its_name_on_tiled(
     assert record["data"][STEADY]["tiled"] == (
         f"projects/isaac/IPTS-00001/autoreduction/{name}"
     )
+
+
+def test_a_fits_data_links_its_file_in_the_newest_reduction_on_the_facilitys_node(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    fitted(project)
+    starred(project)
+    on_the_facilitys_node(project)
+    name = Path(STEADY).name
+    experiment = facility(tiled, {"234277": {"20261210T180000Z": {name: DATA}}})
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    record = experiment[f"analysis/S1/{A}"].metadata
+    assert record["data"][STEADY]["tiled"] == (
+        f"neutrons/REF_L/IPTS-00001/reduced/234277/20261210T180000Z/{name}"
+    )
+    assert record["links"]["runs"] == [
+        "neutrons/REF_L/IPTS-00001/context/measurements/234277-steady"
+    ]
 
 
 def test_a_data_file_changed_since_the_fit_is_named_not_carried(

@@ -2,14 +2,18 @@
 
 ``context/`` holds the catalog: ``runs/`` and ``samples/``, with one container
 per record, whose metadata is nrw's fields and whose one spec names what it
-is. Its own metadata is a small header, and the experiment's own context under
-``experiment``. ``analysis/`` holds the fits, one container per sample with a
-container per fit in it (:mod:`nr_workbench.tiled.analysis`).
+is; on the facility's node, nrw's records of measurements are in
+``measurements/``, and ``runs/`` holds the facility's own record of each run,
+which nrw reads and never writes. Its own metadata is a small header, and the
+experiment's own context under ``experiment``. ``analysis/`` holds the fits,
+one container per sample with a container per fit in it
+(:mod:`nr_workbench.tiled.analysis`).
 
-A push writes a tree's records, the last writer winning: a record whose fields
-differ is replaced, one that matches is left alone, and fields another program
-keeps on a record stay. Nothing else is touched: a record only Tiled holds,
-another program's node, anything outside the tree. Whatever is made takes its
+A push writes the records it is given: a record whose fields differ is
+replaced, one that matches is left alone, and fields another program keeps on
+a record stay. ``nrw tiled push`` gives it none whose copy on Tiled changed
+since the two sides last agreed. Nothing else is touched: a record only Tiled
+holds, another program's node, anything outside the tree. Whatever is made takes its
 parent's access tags, because a node made without them is its maker's alone,
 unseen by everyone else on the experiment; a parent with none is refused.
 
@@ -22,12 +26,13 @@ says what each field is and which query answers which question.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from nr_workbench.experiment.model import Catalog, RunKey
 from nr_workbench.tiled import server as server_module
+from nr_workbench.tiled.schema import ISAAC, NEUTRONS
 from nr_workbench.tiled.server import TiledSyncError, tags_of
 
 #: The containers a push writes, in the experiment's own node.
@@ -36,9 +41,10 @@ RUNS = "runs"
 SAMPLES = "samples"
 ANALYSIS = "analysis"
 
-#: The facility's reduced files, in the experiment's own node: read, never
-#: written, by nrw.
-AUTOREDUCTION = "autoreduction"
+#: Where a facility's experiment keeps nrw's records of measurements, which
+#: nrw calls :data:`RUNS`: ``runs/`` there holds the facility's own record of
+#: each run.
+MEASUREMENTS = "measurements"
 
 #: Where in ``context/``'s own metadata the experiment's context is kept:
 #: one key, so nrw's three fields sit apart from what other programs write
@@ -56,6 +62,11 @@ CONTEXT_SPEC = ("context-experiment", "1")
 RUN_SPEC = ("context-run", "2")
 SAMPLE_SPEC = ("context-sample", "2")
 
+#: What the facility's own record of a run says it is, in ``context/runs/``
+#: of a facility's experiment: written by the facility's programs, read by
+#: nrw.
+FACILITY_RUN_SPEC = ("context-run", "4")
+
 #: What a reader finds in a tree's header, beside ``server`` and
 #: ``experiment``: each tree, its spec, its fields and its links, and the
 #: query that answers each usual question, in the Tiled client's own terms.
@@ -65,7 +76,9 @@ GUIDE: dict[str, Any] = {
         "`node`, the experiment's own node. Search keys are top-level fields. "
         "Each record, and context's `experiment`, says who wrote it: "
         "pushed_by (their login), pushed_at, and pushed_as (the identity they "
-        "authenticated to this server as)."
+        "authenticated to this server as). `schemas` holds the JSON Schema of "
+        "each spec in the tree, by name and version: what each field means, "
+        "and how to write it."
     ),
     "trees": {
         "context/runs/<run>-<kind>": (
@@ -103,6 +116,64 @@ GUIDE: dict[str, Any] = {
 }
 
 
+#: :data:`GUIDE` in a facility's experiment, whose nodes the ``neutrons``
+#: schema set names.
+NEUTRONS_GUIDE: dict[str, Any] = {
+    "about": (
+        f"{GUIDE['about']} What only nr-workbench keeps on a record is under "
+        "`nr_workbench`."
+    ),
+    "trees": {
+        "context/measurements/<run>-<kind>": (
+            "one measurement, named for its first run (spec context-measurement "
+            "1): run, kind, sample_id, measurement_type, condition, include, "
+            "note, name (empty: its first run's title), ipts, written_by; "
+            "links.sample, links.data (its reduced files), links.runs (the "
+            "facility's record of each of its runs, which holds its title and "
+            "start time)"
+        ),
+        "context/runs/<run>": (
+            "the facility's own record of one run (spec context-run 4): run, "
+            "title, start_time, measurement (first_run, segment, segments); "
+            "written by the facility's programs, not by nr-workbench"
+        ),
+        "context/samples/<sample_id>": (
+            "one sample (spec context-sample 3): title, description, mounting, "
+            "measurement_conditions, analysis_plan, ipts, written_by; links.fits"
+        ),
+        "analysis/<sample_id>/<fit_id>": (
+            "one fit as analysed data (spec analysis-fit 4): sample_id, runs, "
+            "labels, starred, chisq, parameters, problem (bumps' file of the "
+            "fitted problem), data (each reduced file as the fit read it, with "
+            "its sha256 and its `tiled` node); links.sample, links.runs"
+        ),
+        "reduced/<run>/<version>/<file>": (
+            "one reduced file, of one reduction of a run (`latest` is the "
+            "newest), as the facility's reduction wrote it; not written by "
+            "nr-workbench"
+        ),
+    },
+    "queries": {
+        "the measurements of a sample": (
+            "context/measurements: Key('sample_id') == <sample_id>"
+        ),
+        "a measurement": (
+            "context/measurements/<run>-steady, or context/measurements: "
+            "Key('run') == <run>"
+        ),
+        "the reduced files of a measurement": "the measurement's links.data",
+        "the title of a measurement": "context/runs/<run>, its first run's",
+        "the fits of a sample": "the children of analysis/<sample_id>",
+        "the fits that used a run": (
+            "analysis/<sample_id>: Contains('runs', <run>); the sample is the "
+            "measurement's sample_id"
+        ),
+        "a sample's final fit": "analysis/<sample_id>: Contains('labels', 'final')",
+        "the starred fits of a sample": "analysis/<sample_id>: Key('starred') == True",
+    },
+}
+
+
 @dataclass(frozen=True)
 class Tree:
     """One tree a push writes in the experiment's node.
@@ -118,6 +189,13 @@ class Tree:
         part_key: The metadata field that names such a container.
         ignore: The fields left out when a record is compared with Tiled's
             copy: who wrote it, and when, rather than what it says.
+        holds: The specs of its records.
+        named: Each of its containers a schema set names otherwise on Tiled:
+            by set, nrw's name and the set's. nrw's own name stays its name
+            everywhere but on Tiled.
+        theirs: The containers other programs write records in, by schema
+            set, each with its records' spec: nrw reads them and never writes
+            them.
     """
 
     name: str
@@ -126,13 +204,47 @@ class Tree:
     part_spec: tuple[str, str] | None = None
     part_key: str | None = None
     ignore: tuple[str, ...] = ()
+    holds: tuple[tuple[str, str], ...] = ()
+    named: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    theirs: Mapping[str, Mapping[str, tuple[str, str]]] = field(default_factory=dict)
+
+    @property
+    def specs(self) -> list[tuple[str, str]]:
+        """Every spec of a node in it, its own first."""
+        part = [self.part_spec] if self.part_spec is not None else []
+        return [self.spec, *part, *self.holds]
+
+    def on_tiled(self, name: str, schema_set: str) -> str:
+        """The container nrw calls *name*, as *schema_set* names it on Tiled."""
+        return self.named.get(schema_set, {}).get(name, name)
+
+    def kept(self, name: str, schema_set: str) -> str | None:
+        """The container *name* on Tiled, in *schema_set*, as nrw calls it;
+        ``None`` when the set names another program's container so."""
+        named = self.named.get(schema_set, {})
+        for ours, theirs in named.items():
+            if name == theirs:
+                return ours
+        return None if name in named else name
+
+    def shown(self, path: str, schema_set: str) -> str:
+        """A record's path, such as ``runs/234277-steady``, as *schema_set*
+        names it on Tiled."""
+        container, slash, key = path.partition("/")
+        return self.on_tiled(container, schema_set) + slash + key
 
 
 #: ``context/``: the catalog's runs and samples. A record's revision is this
 #: project's own count of its edits, so a record pulled from Tiled matches it
 #: when what it says does.
 CONTEXT_TREE = Tree(
-    CONTEXT, CONTEXT_SPEC, fixed=(RUNS, SAMPLES), ignore=("rev", "updated_at")
+    CONTEXT,
+    CONTEXT_SPEC,
+    fixed=(RUNS, SAMPLES),
+    ignore=("rev", "updated_at"),
+    holds=(RUN_SPEC, SAMPLE_SPEC),
+    named={NEUTRONS: {RUNS: MEASUREMENTS}},
+    theirs={NEUTRONS: {RUNS: FACILITY_RUN_SPEC}},
 )
 
 
@@ -182,8 +294,14 @@ class Remote:
         node: Its container; ``None`` when it is not made yet.
         metadata: Its container's own metadata, as read.
         containers: The containers in it, by name.
-        records: Each record's metadata there, by container and key.
-        others: What else the tree holds, which nrw neither reads nor writes.
+        records: Each record there, as nrw keeps it
+            (:func:`~nr_workbench.tiled.schema.as_kept`), by container and key.
+        others: What else the tree holds, which nrw does not write, as named
+            on Tiled.
+        raw: Each record's metadata as it is there, by container and key.
+        schema_set: The schema set of the experiment it is in.
+        theirs: Each record of another program's that nrw reads
+            (:attr:`Tree.theirs`), by its container and key on Tiled.
     """
 
     node: Any = None
@@ -191,6 +309,37 @@ class Remote:
     containers: dict[str, Any] = field(default_factory=dict)
     records: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     others: list[str] = field(default_factory=list)
+    raw: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    schema_set: str = ISAAC
+    theirs: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+
+
+def facility_runs(remote: Remote) -> dict[int, dict[str, Any]]:
+    """The facility's record of each run, by run, in a facility's
+    ``context/runs/``; none in a project's experiment."""
+    found: dict[int, dict[str, Any]] = {}
+    for (container, _), record in remote.theirs.items():
+        run = record.get("run")
+        if container == RUNS and isinstance(run, int) and not isinstance(run, bool):
+            found[run] = record
+    return found
+
+
+def facility_fields(remote: Remote) -> dict[int, dict[str, Any]]:
+    """A measurement's fields its experiment's schema set leaves to the
+    facility (:func:`~nr_workbench.tiled.schema.unwritten`), as the
+    facility's record of each run holds them, by run: a measurement's are
+    those of its first run. Each is trimmed, as the catalog keeps it."""
+    from nr_workbench.experiment.model import clean_title_snapshot
+    from nr_workbench.tiled.schema import unwritten
+
+    left = unwritten(RUN_SPEC, remote.schema_set)
+    return {
+        run: {
+            name: clean_title_snapshot(record[name]) for name in left if name in record
+        }
+        for run, record in facility_runs(remote).items()
+    }
 
 
 def run_key(key: RunKey) -> str:
@@ -203,18 +352,35 @@ def path_in(node: str, *parts: str) -> str:
     return "/".join((node, *parts))
 
 
-def header(ipts: str, node: str, url: str = "") -> dict[str, Any]:
-    """A tree's own metadata: whose it is, who writes it, where its links
-    lead, and the guide to reading it. ``node`` is the experiment's path:
-    not ``experiment``, which is where ``context/`` keeps the experiment's
-    own context."""
+def header(
+    ipts: str, node: str, url: str = "", tree: Tree = CONTEXT_TREE
+) -> dict[str, Any]:
+    """*tree*'s own metadata: whose it is, who writes it, where its links
+    lead, the guide to reading it, and the schema of each spec in it, nrw's
+    and other programs', by name and version, from the experiment's schema
+    set. ``node`` is the
+    experiment's path: not ``experiment``, which is where ``context/`` keeps
+    the experiment's own context."""
+    from nr_workbench.tiled.schema import schema_of, schema_set_for, spec_in
+
+    schema_set = schema_set_for(node)
+    schemas: dict[str, dict[str, Any]] = {}
+    held = [spec_in(kept, schema_set) for kept in tree.specs]
+    for name, version in [*held, *tree.theirs.get(schema_set, {}).values()]:
+        schemas.setdefault(name, {})[version] = schema_of((name, version), schema_set)
     return {
         "ipts": ipts,
         "written_by": "nr-workbench",
         "server": url,
         "node": node,
-        "guide": GUIDE,
+        "guide": guide_for(schema_set),
+        "schemas": schemas,
     }
+
+
+def guide_for(schema_set: str) -> dict[str, Any]:
+    """The guide a tree's header carries in *schema_set*."""
+    return NEUTRONS_GUIDE if schema_set == NEUTRONS else GUIDE
 
 
 @dataclass(frozen=True)
@@ -256,20 +422,36 @@ def plan_experiment(catalog: Catalog, remote: Remote) -> ExperimentPlan:
 
 
 def records_of(
-    catalog: Catalog, *, ipts: str, node: str, reduced: Mapping[int, Sequence[str]]
+    catalog: Catalog,
+    *,
+    ipts: str,
+    node: str,
+    reduced: Mapping[int, Mapping[str, str]],
+    runs_there: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> list[Record]:
     """The catalog's records as a push writes them: samples, then runs, so a
-    reader never meets a run whose sample is not there yet.
+    reader never meets a run whose sample is not there yet. A run's fields
+    nrw never writes in the experiment's schema set are left out
+    (:func:`~nr_workbench.tiled.schema.never_written`).
 
     Args:
         catalog: The project's catalog.
         ipts: The experiment.
         node: Its own node's path, which every link is under.
-        reduced: The reduced files in ``autoreduction/``, by run
+        reduced: The reduced files in the experiment's node, by run, each
+            one's path there by name
             (:func:`~nr_workbench.tiled.data.reduced_by_run`): a run's record
             links each of its own.
+        runs_there: The facility's record of each run (:func:`facility_runs`):
+            in a facility's experiment, a measurement's record links those of
+            its runs.
     """
     from nr_workbench.experiment.store import run_fields, sample_fields
+    from nr_workbench.tiled.schema import never_written, schema_set_for
+
+    schema_set = schema_set_for(node)
+    left = never_written(RUN_SPEC, schema_set)
+    linked = RUNS in CONTEXT_TREE.theirs.get(schema_set, {})
 
     # nrw's own fields alone: a column a newer nrw wrote is that nrw's to
     # send, and its type is not known to be JSON's.
@@ -286,48 +468,93 @@ def records_of(
         )
         for sample_id, entry in sorted(catalog.samples.items())
     ]
-    runs = [
-        Record(
-            RUNS,
-            run_key(key),
-            {
-                **run_fields(entry),
-                "ipts": ipts,
-                "links": {
-                    "sample": (
-                        path_in(node, CONTEXT, SAMPLES, entry.sample_id)
-                        if entry.sample_id
-                        else None
-                    ),
-                    "data": [
-                        path_in(node, AUTOREDUCTION, name)
-                        for name in reduced.get(key.run, ())
-                    ],
-                },
-            },
-            RUN_SPEC,
+    runs = []
+    for key, entry in sorted(catalog.runs.items()):
+        links: dict[str, Any] = {
+            "sample": (
+                path_in(node, CONTEXT, SAMPLES, entry.sample_id)
+                if entry.sample_id
+                else None
+            ),
+            "data": [
+                path_in(node, where) for where in reduced.get(key.run, {}).values()
+            ],
+        }
+        if linked:
+            links["runs"] = [
+                path_in(node, CONTEXT, RUNS, str(run))
+                for run in _runs_of(key.run, runs_there or {})
+            ]
+        fields = {
+            name: value for name, value in run_fields(entry).items() if name not in left
+        }
+        runs.append(
+            Record(
+                RUNS, run_key(key), {**fields, "ipts": ipts, "links": links}, RUN_SPEC
+            )
         )
-        for key, entry in sorted(catalog.runs.items())
-    ]
     return samples + runs
 
 
-def read_remote(experiment: Any, tree: Tree = CONTEXT_TREE) -> Remote:
-    """*tree* in the experiment's node *experiment*, read once."""
+def _runs_of(first: int, runs_there: Mapping[int, Mapping[str, Any]]) -> list[int]:
+    """The runs of the measurement whose first run is *first*, as the
+    facility's records of them say: its own, and each that names it its
+    measurement's first."""
+    found = []
+    for run, record in runs_there.items():
+        measurement = record.get("measurement")
+        named = (
+            measurement.get("first_run") if isinstance(measurement, Mapping) else None
+        )
+        if run == first or named == first:
+            found.append(run)
+    return sorted(found)
+
+
+def read_remote(
+    experiment: Any, tree: Tree = CONTEXT_TREE, *, path: str | None = None
+) -> Remote:
+    """*tree* in the experiment's node *experiment*, read once. Its
+    containers and records are named as nrw names them (:meth:`Tree.kept`);
+    what else it holds is in ``others``, as named on Tiled.
+
+    Args:
+        experiment: The experiment's node.
+        tree: The tree read.
+        path: The experiment's node's path, whose schema set names the
+            tree's containers; needed for a tree some set names otherwise.
+
+    Raises:
+        ValueError: *tree* has containers a set names otherwise, and no
+            *path* says which set.
+    """
+    if path is None and tree.named:
+        raise ValueError(f"reading {tree.name}/ needs the experiment's path")
     try:
         node = experiment[tree.name]
     except KeyError:
         return Remote()
-    remote = Remote(node=node, metadata=dict(node.metadata))
+    from nr_workbench.tiled.schema import as_kept, schema_set_for
+
+    schema_set = schema_set_for(path or "")
+    remote = Remote(node=node, metadata=dict(node.metadata), schema_set=schema_set)
     for name, container in node.items():
-        if (tree.fixed and name not in tree.fixed) or (
-            tree.part_spec and not _says(container, tree.part_spec)
+        if name in tree.theirs.get(schema_set, {}):
+            for key, child in container.items():
+                remote.theirs[(name, key)] = dict(child.metadata)
+        kept = tree.kept(name, schema_set)
+        if (
+            kept is None
+            or (tree.fixed and kept not in tree.fixed)
+            or (tree.part_spec and not _says(container, tree.part_spec))
         ):
             remote.others.append(name)
             continue
-        remote.containers[name] = container
+        remote.containers[kept] = container
         for key, child in container.items():
-            remote.records[(name, key)] = dict(child.metadata)
+            raw = dict(child.metadata)
+            remote.raw[(kept, key)] = raw
+            remote.records[(kept, key)] = as_kept(_specs_of(child), raw)
     remote.others.sort()
     return remote
 
@@ -401,7 +628,22 @@ def push(
             write failed. The message names what was written before it: a
             push run again writes only what is still different.
     """
+    from nr_workbench.tiled.schema import (
+        as_kept,
+        as_written,
+        schema_set_for,
+        spec_in,
+        written_over,
+    )
+
     Spec = server_module.library().Spec  # noqa: N806 - the client's class
+    schema_set = schema_set_for(path)
+    writes = context_plan is not None and context_plan.writes
+    mark = dict(signed or {})
+    own = {**context_plan.fields, **mark} if writes else None
+    _check_schemas(
+        remote, planned, ipts=ipts, path=path, url=url, tree=tree, mark=mark, own=own
+    )
     written: list[Planned] = []
     where = f"{tree.name}/"
     unchecked = True
@@ -415,31 +657,19 @@ def push(
             _kept(parent[key], tags, where)
 
     try:
-        writes = context_plan is not None and context_plan.writes
-        mark = dict(signed or {})
-        own = {**context_plan.fields, **mark} if writes else None
         node, node_tags = remote.node, None
         if node is None:
             node_tags = _given(experiment, "The experiment's own node")
             node = experiment.create_container(
                 tree.name,
-                metadata={
-                    **header(ipts, path, url),
-                    **({EXPERIMENT: own} if writes else {}),
-                },
-                specs=[Spec(*tree.spec)],
+                metadata=_tree_metadata(None, ipts, path, url, own, tree),
+                specs=[Spec(*spec_in(tree.spec, schema_set))],
                 access_tags=node_tags,
             )
             check(experiment, tree.name, node_tags)
         else:
             metadata = dict(node.metadata)
-            wanted = {**metadata, **header(ipts, path, url)}
-            if writes:
-                there = metadata.get(EXPERIMENT)
-                there = dict(there) if isinstance(there, Mapping) else {}
-                # nrw's fields over Tiled's; a key another program keeps there
-                # stays.
-                wanted[EXPERIMENT] = {**there, **own}
+            wanted = _tree_metadata(metadata, ipts, path, url, own, tree)
             if wanted != metadata:
                 node.replace_metadata(metadata=wanted)
         containers: dict[str, tuple[Any, list[str] | None]] = {
@@ -449,17 +679,23 @@ def push(
         def container(name: str) -> tuple[Any, list[str] | None]:
             nonlocal where
             if name not in containers:
-                # Made with the tree's tags, as given or as read.
+                # Made with the tree's tags, as given or as read, and named
+                # as the schema set names it.
                 tags = node_tags or _given(node, f"{tree.name}/")
-                where = f"{tree.name}/{name}/"
+                named = tree.on_tiled(name, schema_set)
+                where = f"{tree.name}/{named}/"
                 part = name not in tree.fixed and tree.part_spec is not None
                 made = node.create_container(
-                    name,
+                    named,
                     metadata={tree.part_key: name} if part and tree.part_key else None,
-                    specs=[Spec(*tree.part_spec)] if part and tree.part_spec else None,
+                    specs=(
+                        [Spec(*spec_in(tree.part_spec, schema_set))]
+                        if part and tree.part_spec
+                        else None
+                    ),
                     access_tags=tags,
                 )
-                check(node, name, tags)
+                check(node, named, tags)
                 containers[name] = (made, tags)
             return containers[name]
 
@@ -470,36 +706,40 @@ def push(
                 continue
             record = item.record
             parent, tags = container(record.container)
-            where = record.path
+            where = tree.shown(record.path, schema_set)
+            spec = spec_in(record.spec, schema_set)
+            fields = as_written(record.spec, record.fields, schema_set)
             if item.action == "create":
                 if unless_moved and record.key in parent:
                     continue
-                given = tags or _given(parent, f"{record.container}/")
+                given = tags or _given(
+                    parent, f"{tree.on_tiled(record.container, schema_set)}/"
+                )
                 parent.create_container(
                     record.key,
-                    metadata={**record.fields, **mark},
-                    specs=[Spec(*record.spec)],
+                    metadata={**fields, **mark},
+                    specs=[Spec(*spec)],
                     access_tags=given,
                 )
                 check(parent, record.key, given)
             else:
                 there = parent[record.key]
-                if unless_moved and dict(there.metadata) != remote.records.get(
-                    (record.container, record.key)
-                ):
+                if unless_moved and as_kept(
+                    _specs_of(there), there.metadata
+                ) != remote.records.get((record.container, record.key)):
                     continue
                 # Fields another program keeps on it stay; nrw's are written
                 # over theirs. It says what it is now in the record's spec,
                 # which replaces any version of it; another program's specs
                 # and its tags stay.
                 others = [
-                    spec
-                    for spec in getattr(there, "specs", None) or ()
-                    if getattr(spec, "name", None) != record.spec[0]
+                    own
+                    for own in _specs_of(there)
+                    if getattr(own, "name", None) != spec[0]
                 ]
                 there.replace_metadata(
-                    metadata={**dict(there.metadata), **record.fields, **mark},
-                    specs=[Spec(*record.spec), *others],
+                    metadata={**written_over(there.metadata, fields), **mark},
+                    specs=[Spec(*spec), *others],
                 )
             written.append(item)
     except server_module.http_errors() as exc:
@@ -508,6 +748,121 @@ def push(
             "were written before it; push again to write the rest."
         ) from None
     return written
+
+
+def _tree_metadata(
+    there: Mapping[str, Any] | None,
+    ipts: str,
+    path: str,
+    url: str,
+    own: Mapping[str, Any] | None,
+    tree: Tree,
+) -> dict[str, Any]:
+    """*tree*'s own metadata as a push writes it: the header over what is
+    *there*, and the experiment's context, *own*, when it is written, over
+    the context there. A key another program keeps there stays."""
+    wanted = {**(there or {}), **header(ipts, path, url, tree)}
+    if own is not None:
+        held = (there or {}).get(EXPERIMENT)
+        wanted[EXPERIMENT] = {**(held if isinstance(held, Mapping) else {}), **own}
+    return wanted
+
+
+def _check_schemas(
+    remote: Remote,
+    planned: list[Planned],
+    *,
+    ipts: str,
+    path: str,
+    url: str,
+    tree: Tree,
+    mark: Mapping[str, Any],
+    own: Mapping[str, Any] | None,
+) -> None:
+    """Check each node a push would write, as it would write it, against its
+    spec's schema in the experiment's schema set
+    (:func:`~nr_workbench.tiled.schema.schema_set_for`): what it would hold,
+    and who may write what in it
+    (:func:`~nr_workbench.tiled.schema.not_nrws`).
+
+    Raises:
+        TiledSyncError: One breaks its schema, or writes a field that is not
+            nrw's to write or changes a fixed one; nothing is written. The
+            message names each node, its spec, and how.
+    """
+    from nr_workbench.tiled.schema import (
+        as_written,
+        not_nrws,
+        problems,
+        schema_set_for,
+        spec_in,
+        written_over,
+    )
+
+    schema_set = schema_set_for(path)
+    there = dict(remote.node.metadata) if remote.node is not None else {}
+    wanted = _tree_metadata(there or None, ipts, path, url, own, tree)
+    writes = [
+        *header(ipts, path, url, tree),
+        *([EXPERIMENT] if own is not None else []),
+    ]
+    # Each node: where it is, its spec, the fields nrw writes, what it holds.
+    nodes = [
+        (
+            f"{tree.name}/",
+            spec_in(tree.spec, schema_set),
+            {name: wanted[name] for name in writes},
+            there,
+        )
+    ]
+    made: set[str] = set()
+    for item in planned:
+        if item.action == "same":
+            continue
+        record = item.record
+        name = record.container
+        part = name not in tree.fixed and tree.part_spec is not None
+        if part and name not in remote.containers and name not in made:
+            made.add(name)
+            metadata = {tree.part_key: name} if tree.part_key else {}
+            nodes.append(
+                (
+                    f"{tree.name}/{tree.on_tiled(name, schema_set)}/",
+                    spec_in(tree.part_spec, schema_set),
+                    metadata,
+                    {},
+                )
+            )
+        fields = as_written(record.spec, record.fields, schema_set)
+        nodes.append(
+            (
+                f"{tree.name}/{tree.shown(record.path, schema_set)}",
+                spec_in(record.spec, schema_set),
+                {**fields, **mark},
+                remote.raw.get((name, record.key)) or {},
+            )
+        )
+    checked = [node for node in nodes if node[1] is not None]
+    broken = [
+        f"  {where} ({' '.join(spec)}): {problem}"
+        for where, spec, written, held in checked
+        for problem in problems(spec, written_over(held, written), schema_set)
+    ]
+    if broken:
+        raise TiledSyncError(
+            f"Nothing was written: what nrw would write breaks the {schema_set} "
+            "schema of its spec:\n" + "\n".join(broken)
+        )
+    theirs = [
+        f"  {where} ({' '.join(spec)}): {problem}"
+        for where, spec, written, held in checked
+        for problem in not_nrws(spec, written, held, schema_set)
+    ]
+    if theirs:
+        raise TiledSyncError(
+            "Nothing was written: what nrw would write is not nrw's to write, "
+            f"as the {schema_set} schema of its spec says:\n" + "\n".join(theirs)
+        )
 
 
 def _kept(node: Any, given: list[str], where: str) -> None:
@@ -527,6 +882,11 @@ def _kept(node: Any, given: list[str], where: str) -> None:
         "was made. A server keeps only tags sent as its own version of Tiled "
         "sends them: the Tiled client here and the server differ in version."
     )
+
+
+def _specs_of(node: Any) -> list[Any]:
+    """The specs *node* names, as the client gives them."""
+    return list(getattr(node, "specs", None) or ())
 
 
 def _says(node: Any, spec: tuple[str, str]) -> bool:

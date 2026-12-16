@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:neutrons:context-run:4",
+  "title": "context-run 4",
+  "description": "The facility's own record of one run (one acquisition) of the experiment: the node `context/runs/<run>`, written by the facility's programs from its data catalog. nr-workbench reads it, and keeps its own records of measurements in `context/measurements/`. Writing: each field names in `x-writers` who may write it: `nr-workbench`, `facility` (the facility's own programs), or `*` (any program); what a field holds is written by its writers, unless a field within it names its own. A writer writes only the fields it may, replaces those, and keeps every other field on the node; of a field several may write, the last writer's value stays. A field marked `x-fixed` is written once, when its record is made, and never changed. A field no schema names is the program's that adds it. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "required": [
+    "run",
+    "written_by"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "run": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run number.",
+      "x-writers": [
+        "facility"
+      ],
+      "x-fixed": true
+    },
+    "title": {
+      "type": "string",
+      "description": "The run's title, as the data acquisition recorded it.",
+      "x-writers": [
+        "facility"
+      ]
+    },
+    "start_time": {
+      "type": "string",
+      "description": "When the run started: ISO 8601, with its offset from UTC.",
+      "x-writers": [
+        "facility"
+      ]
+    },
+    "measurement": {
+      "type": "object",
+      "description": "The run's place in the measurement it is a segment of, such as one angle of a full-Q measurement.",
+      "x-writers": [
+        "facility"
+      ],
+      "required": [
+        "first_run",
+        "segment",
+        "segments"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "first_run": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The measurement's first run, which nr-workbench names its record of the measurement for."
+        },
+        "segment": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "This run's place in the measurement, from 1."
+        },
+        "segments": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many runs the measurement has."
+        }
+      }
+    },
+    "written_by": {
+      "type": "string",
+      "description": "The program that wrote this version, such as `nr-workbench`.",
+      "x-writers": [
+        "*"
+      ]
+    },
+    "pushed_by": {
+      "type": "string",
+      "description": "Who wrote this version: the computer login of the person.",
+      "x-writers": [
+        "*"
+      ]
+    },
+    "pushed_at": {
+      "type": "string",
+      "description": "When this version was written, ISO-8601 UTC.",
+      "x-writers": [
+        "*"
+      ]
+    },
+    "pushed_as": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none.",
+      "x-writers": [
+        "*"
+      ]
+    }
+  }
+}

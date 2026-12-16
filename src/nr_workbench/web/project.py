@@ -691,7 +691,7 @@ class ProjectData:
         )
 
         resolved = str(self._resolve_fit(fit_id)["fit_id"])
-        address, experiment = self._experiment_on_tiled()
+        address, experiment, _ = self._experiment_on_tiled()
         where = f"{address}/{ANALYSIS}"
         sample, key, node = find_fit(experiment, resolved, where)
         found = versions(node)
@@ -781,9 +781,9 @@ class ProjectData:
         )
         from nr_workbench.web.catalog_history import version_changes
 
-        address, experiment = self._experiment_on_tiled()
+        address, experiment, path = self._experiment_on_tiled()
         where = f"{address}/{CONTEXT}"
-        node, part = find_record(experiment, record, where)
+        node, part = find_record(experiment, record, where, path=path)
         shown = [
             {
                 "number": version.number,
@@ -806,9 +806,9 @@ class ProjectData:
             "versions": shown,
         }
 
-    def _experiment_on_tiled(self) -> tuple[str, Any]:
-        """The experiment's address on Tiled, and its node, read with the
-        person's login.
+    def _experiment_on_tiled(self) -> tuple[str, Any, str]:
+        """The experiment's address on Tiled, its node, read with the
+        person's login, and the node's path.
 
         Raises:
             NoServer: The project names no Tiled server.
@@ -827,13 +827,13 @@ class ProjectData:
         if not ipts:
             raise TiledSyncError("nrw.toml names no IPTS, so no experiment on Tiled.")
         chosen = server(self.root)
-        experiment = experiment_node(connect(self.root), chosen.experiment_path(ipts))
+        path = chosen.experiment_path(ipts)
+        experiment = experiment_node(connect(self.root), path)
         if experiment is None:
             raise TiledSyncError(
-                f"{chosen.experiment_path(ipts)} is not on {chosen.url}, or not "
-                "shared with this login."
+                f"{path} is not on {chosen.url}, or not shared with this login."
             )
-        return chosen.address(ipts), experiment
+        return chosen.address(ipts), experiment, path
 
     def _notes_for(self, fit_id: str, sample: Any, directory: Path) -> dict[str, Any]:
         """The prose about one fit: its own note, and the reports citing it.

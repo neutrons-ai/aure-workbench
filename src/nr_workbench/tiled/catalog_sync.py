@@ -142,8 +142,8 @@ class CatalogSync:
 
         tiled = self._connect()
         with talking(tiled.url, library()):
-            remote = read_remote(tiled.experiment)
-            remote_fits = read_remote(tiled.experiment, ANALYSIS_TREE)
+            remote = read_remote(tiled.experiment, path=tiled.path)
+            remote_fits = read_remote(tiled.experiment, ANALYSIS_TREE, path=tiled.path)
         catalog = ParquetCatalogStore.for_project(self.root).load()
         base = SyncBase(self.root, tiled.where)
         fits_base = base_of(self.root, tiled.address)
@@ -211,7 +211,7 @@ class CatalogSync:
         tiled = self._connect()
         with talking(tiled.url, library()):
             catalog = ParquetCatalogStore.for_project(self.root).load()
-            remote = read_remote(tiled.experiment)
+            remote = read_remote(tiled.experiment, path=tiled.path)
             if remote.node is None and not share:
                 return _status(
                     UNSHARED,
@@ -224,7 +224,7 @@ class CatalogSync:
             if yours:
                 alike = _push(self.root, tiled, remote, catalog, yours)
                 base.record(alike, None, here_revs(catalog))
-                remote = read_remote(tiled.experiment)
+                remote = read_remote(tiled.experiment, path=tiled.path)
             found = states(catalog, remote, base.load(), base.revs())
             base.record(agreed(found), held(catalog, remote), here_revs(catalog))
             return _summary(
@@ -248,7 +248,7 @@ class CatalogSync:
         from nr_workbench.tiled.sync import YOURS
 
         base = base_of(self.root, tiled.address)
-        remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+        remote = read_remote(tiled.experiment, ANALYSIS_TREE, path=tiled.path)
         found = fit_states(self.root, remote, base.load())
         kept = set() if share else set(held_back(found, base))
         yours = {s.name for s in found if s.state == YOURS} - kept
@@ -266,7 +266,7 @@ class CatalogSync:
                     where=f"{tiled.address}/{ANALYSIS}",
                 )
             )
-            remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+            remote = read_remote(tiled.experiment, ANALYSIS_TREE, path=tiled.path)
         if share:
             base.record({}, held_back=[])
         return keep_agreed(self.root, tiled.address, remote)
@@ -338,7 +338,7 @@ class CatalogSync:
             store = ParquetCatalogStore.for_project(self.root)
             base = SyncBase(self.root, tiled.where)
             with talking(tiled.url, library()):
-                remote = read_remote(tiled.experiment)
+                remote = read_remote(tiled.experiment, path=tiled.path)
             catalog = store.load()
             found = states(catalog, remote, base.load(), base.revs())
             if only is not None:
@@ -376,7 +376,7 @@ class CatalogSync:
                     left = [*left, *fits_left]
                     if to_push:
                         _push(self.root, tiled, remote, stored, to_push)
-                        remote = read_remote(tiled.experiment)
+                        remote = read_remote(tiled.experiment, path=tiled.path)
                     base.record(
                         agreed(states(stored, remote, {})),
                         held(stored, remote),
@@ -420,7 +420,7 @@ class CatalogSync:
         from nr_workbench.tiled.context import read_remote
         from nr_workbench.tiled.fit_sync import base_of, fit_states, take, tiled_fits
 
-        remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+        remote = read_remote(tiled.experiment, ANALYSIS_TREE, path=tiled.path)
         found = [
             s
             for s in fit_states(
@@ -471,7 +471,7 @@ class CatalogSync:
                     where=f"{tiled.address}/{ANALYSIS}",
                 )
             )
-            remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+            remote = read_remote(tiled.experiment, ANALYSIS_TREE, path=tiled.path)
         return keep_agreed(self.root, tiled.address, remote)
 
     def rebuild(self, fit_id: str) -> dict[str, Any]:
@@ -492,7 +492,7 @@ class CatalogSync:
         with self._lock:
             tiled = self._connect()
             with talking(tiled.url, library()):
-                remote = read_remote(tiled.experiment, ANALYSIS_TREE)
+                remote = read_remote(tiled.experiment, ANALYSIS_TREE, path=tiled.path)
                 try:
                     built = rebuild(self.root, remote, fit_id)
                 except LookupError as exc:
@@ -601,7 +601,7 @@ def _push(
 ) -> dict[str, dict[str, Any]]:
     """Push the records *names* names, each left that changed on Tiled since
     *remote* was read; what Tiled now holds as here, by name."""
-    from nr_workbench.tiled.context import plan_experiment, plan_push
+    from nr_workbench.tiled.context import facility_runs, plan_experiment, plan_push
     from nr_workbench.tiled.context import records_of as records
     from nr_workbench.tiled.data import reduced_by_run
     from nr_workbench.tiled.sync import push_catalog
@@ -613,7 +613,11 @@ def _push(
         [
             record
             for record in records(
-                catalog, ipts=tiled.ipts, node=tiled.path, reduced=reduced
+                catalog,
+                ipts=tiled.ipts,
+                node=tiled.path,
+                reduced=reduced,
+                runs_there=facility_runs(remote),
             )
             if record.path in names
         ],

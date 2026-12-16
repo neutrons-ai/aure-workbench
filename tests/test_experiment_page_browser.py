@@ -277,7 +277,12 @@ def test_a_run_is_edited_from_its_row(page: Page, site: Site, project: Path) -> 
     assert page.js("document.getElementById('expt-run-sample').value") == "S1"
     assert page.js(f"{DIALOG_TYPE}.value") == "steady"  # never set: steady
     assert page.js("document.getElementById('expt-run-used').checked") is True
+    # An empty name reads as the run's title, which the field shows.
+    title = page.text("expt-run-dialog-about")
+    assert page.js("document.getElementById('expt-run-name').placeholder") == title
+    assert page.js("document.getElementById('expt-run-name').value") == ""
 
+    page.js("document.getElementById('expt-run-name').value = 'Air, first'")
     page.js(
         f"{{ const t = {DIALOG_TYPE}; t.value = '__new__';"
         " t.dispatchEvent(new Event('change'));"
@@ -300,6 +305,10 @@ def test_a_run_is_edited_from_its_row(page: Page, site: Site, project: Path) -> 
         "Beam dropped halfway.",
         False,
     )
+    assert entry.name == "Air, first"
+    open_edit(page, 234277)
+    assert page.js("document.getElementById('expt-run-name').value") == "Air, first"
+    page.click("expt-run-cancel")
     # The row says so: its button is filled and shows the notes. The type
     # added is a choice in the bar from now on.
     assert "btn-secondary" in page.js(f"{edit_button(234277)}.className")
@@ -864,6 +873,7 @@ def test_a_view_only_page_offers_no_writes_and_no_cancel(
         open_edit(page, 234277)
         assert page.text("expt-run-status") == "View only."
         for box in (
+            "expt-run-name",
             "expt-run-sample",
             "expt-run-condition",
             "expt-run-used",

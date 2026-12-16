@@ -20,7 +20,8 @@ fit is one container whose metadata is its record, the fit as analysed data:
   the push authenticated to Tiled as (``pushed_as``); and each change to its
   files since it ran (``changes``, :mod:`nr_workbench.provenance.changes`);
 * the links: its sample's record and its runs' records in ``context/``, and
-  for each reduced file the ``autoreduction/`` node of that name, beside
+  for each reduced file its node in the experiment's (in ``reduced/``, of
+  the run's newest reduction, or ``autoreduction/``), beside
   the sha256 of what the fit read; with ``sample_id``, ``runs``, ``labels``
   and ``starred`` at the top, for search.
 
@@ -38,7 +39,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -47,8 +48,8 @@ from typing import Any
 from nr_workbench.experiment.model import RunKey
 from nr_workbench.tiled.context import (
     ANALYSIS,
-    AUTOREDUCTION,
     CONTEXT,
+    CONTEXT_TREE,
     RUNS,
     SAMPLES,
     Record,
@@ -57,6 +58,7 @@ from nr_workbench.tiled.context import (
     path_in,
     run_key,
 )
+from nr_workbench.tiled.schema import schema_set_for
 
 #: What each node says it is: a spec's name, and its fields' version.
 ANALYSIS_SPEC = ("analysis-experiment", "1")
@@ -70,6 +72,7 @@ ANALYSIS_TREE = Tree(
     part_spec=ANALYSIS_SAMPLE_SPEC,
     part_key="sample_id",
     ignore=("pushed_at", "pushed_by", "pushed_as", "nr_workbench"),
+    holds=(FIT_SPEC,),
 )
 
 #: A fit's files a record carries as text, by their names in its directory.
@@ -141,7 +144,7 @@ def fit_records(
     *,
     ipts: str,
     node: str,
-    reduced: Mapping[int, Sequence[str]],
+    reduced: Mapping[int, Mapping[str, str]],
     pushed_as: str | None = None,
 ) -> tuple[list[Record], list[Left]]:
     """The project's fits as a push writes them over *remote*.
@@ -155,7 +158,8 @@ def fit_records(
         remote: ``analysis/`` as it was read.
         ipts: The experiment.
         node: Its own node's path, which every link is under.
-        reduced: The reduced files in ``autoreduction/``, by run
+        reduced: The reduced files in the experiment's node, by run, each
+            one's path there by name
             (:func:`~nr_workbench.tiled.data.reduced_by_run`).
         pushed_as: The identity the push authenticated as, or ``None`` when
             the server names none.
@@ -249,7 +253,7 @@ def record_of(
     pushed_by: str,
     ipts: str,
     node: str,
-    reduced: Mapping[int, Sequence[str]],
+    reduced: Mapping[int, Mapping[str, str]],
     pushed_as: str | None = None,
 ) -> dict[str, Any]:
     """One fit's record, as Tiled holds it.
@@ -263,7 +267,8 @@ def record_of(
         pushed_by: Who runs it: the computer login.
         ipts: The experiment.
         node: Its own node's path, which every link is under.
-        reduced: The reduced files in ``autoreduction/``, by run.
+        reduced: The reduced files in the experiment's node, by run, each
+            one's path there by name.
         pushed_as: The identity the push authenticated to Tiled as.
 
     Returns:
@@ -295,19 +300,24 @@ def record_of(
     record["fit"] = fit_files(directory)
     record["curves"] = curves(directory)
     record["data"] = data_files(root, directory, record["inputs"])
-    on_tiled = {name for names in reduced.values() for name in names}
+    on_tiled = {
+        name: where for files in reduced.values() for name, where in files.items()
+    }
     for recorded, item in record["data"].items():
-        name = PurePosixPath(recorded).name
-        item["tiled"] = path_in(node, AUTOREDUCTION, name) if name in on_tiled else None
+        where = on_tiled.get(PurePosixPath(recorded).name)
+        item["tiled"] = path_in(node, where) if where is not None else None
     sample = str(entry.get("sample") or "")
     runs = runs_read(record["data"])
     record.update(_search_keys(curation))
     record["ipts"] = ipts
     record["sample_id"] = sample
     record["runs"] = runs
+    measurements = CONTEXT_TREE.on_tiled(RUNS, schema_set_for(node))
     record["links"] = {
         "sample": path_in(node, CONTEXT, SAMPLES, sample),
-        "runs": [path_in(node, CONTEXT, RUNS, run_key(RunKey(run))) for run in runs],
+        "runs": [
+            path_in(node, CONTEXT, measurements, run_key(RunKey(run))) for run in runs
+        ],
     }
     record["changes"] = carried(
         FitIndex(ProjectLayout(root=root).index_file), str(entry.get("fit_id"))

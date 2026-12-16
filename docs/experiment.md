@@ -39,6 +39,7 @@ anyone who prefers it:
 nrw experiment settings --ipts 34347 --write   # or the Settings page
 nrw experiment status              # every run, its state and its sample
 nrw experiment assign 234277 234280 --sample Sample6 --type steady --condition OCV
+nrw experiment assign 234277 --name "Cu/Pt, OCV"   # empty, it reads as the run's title
 nrw experiment apply               # shows what would be written; changes nothing
 nrw experiment apply --write       # writes it
 ```
@@ -245,8 +246,9 @@ The side column can be made wider: drag the handle between it and the table,
 and double-click the handle to put it back.
 
 One run is edited from its row in the Runs table. The **edit** button at the
-end of the row opens that measurement: its sample, type and condition, whether
-it is **used**, and the notes on it -- realigned, the potentiostat failed, a
+end of the row opens that measurement: its name (left empty, it reads as its
+first run's title, which the field shows), its sample, type and condition,
+whether it is **used**, and the notes on it -- realigned, the potentiostat failed, a
 segment that looks high. **Save** writes the run at once. Each run's notes go
 under *Measurement conditions*, with the run named first (`- Run 218386:
 realigned after mounting`), so nobody has to guess later which measurement a
@@ -268,6 +270,8 @@ misread it:
 - **A second table with a Run column.**
 
 A run's notes may not hold `<!--`, `-->` or a table with a Run column either.
+A measurement's name is in no file but the catalog: it is one line, and may
+hold any of these.
 A heading line in them is kept: sample.md indents a note's lines under its
 run, where no reader takes one for a heading.
 
@@ -629,9 +633,10 @@ fresh runs `nrw tiled pull --ipts IPTS-34347`, which
 makes the experiment's project in `IPTS-34347/` and pulls into it: the
 catalog, the reduced files, and each fit as it was recorded, on the Fits
 page, with the catalog applied to `samples/`.
-`nrw fit run --from <fit_id>` runs one again from its own problem file. The
-last writer wins, each way. See [experiment-sources.md](experiment-sources.md),
-"Tiled".
+`nrw fit run --from <fit_id>` runs one again from its own problem file. A pull
+takes Tiled's copy wherever the two differ; a push holds back each record
+changed on Tiled since the two sides last agreed, for `nrw tiled sync`. See
+[experiment-sources.md](experiment-sources.md), "Tiled".
 
 ## Unattended agents
 

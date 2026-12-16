@@ -1004,12 +1004,20 @@ def tiled_history_command(**kwargs: object) -> None:
 @click.option(
     "--dry-run", is_flag=True, help="Say what would be written; write nothing."
 )
+@click.option(
+    "--overwrite",
+    is_flag=True,
+    help="Write the records changed on Tiled over Tiled's copy too.",
+)
 @click.option("--yes", is_flag=True, help="Skip the confirmation.")
 def tiled_push_command(**kwargs: object) -> None:
     """Write the catalog to context/, and the starred and final fits to analysis/.
 
-    The last writer wins: a record that differs is written over Tiled's copy,
-    keeping fields other programs keep on it. Records Tiled alone holds stay.
+    A record that differs is written over Tiled's copy, keeping fields other
+    programs keep on it, unless Tiled's copy changed since the two sides last
+    agreed, or while you were asked: that one is held back and named, for
+    `nrw tiled sync`; with --overwrite it is written too. A record deleted on
+    Tiled is written again. Records Tiled alone holds stay.
     """
     from nr_workbench.commands.tiled_cmd import run_push
 
@@ -1092,15 +1100,18 @@ def join_command(address: str) -> None:
     """Join an experiment shared on Tiled, from the line you were sent.
 
     ADDRESS is the experiment's, such as
-    https://tiled.example.org/projects/isaac/IPTS-34567; `nrw tiled status`
+    https://tiled.example.org/neutrons/REF_L/IPTS-34567; `nrw tiled status`
     prints the line to send. It finds the experiment there, logging you in
-    when you are not; then saves the server in ~/.nrw, makes the experiment's
-    project in ./IPTS-34567 or updates it, as `nrw tiled pull --ipts` does,
-    and serves it, opening its Experiment page. Ctrl-C stops the server;
+    when you are not; then saves the server in ~/.nrw and the node in the
+    project's .env, makes the experiment's project in ./IPTS-34567 or updates
+    it with the experiment's catalog and fits, as `nrw tiled pull --ipts
+    --context --fits` does, and serves it, opening its Experiment page.
+    Reduced files are copied when you pull them. Ctrl-C stops the server;
     paste the line again to update.
 
     Nothing is written before it asks you, when your other projects use
-    another server, or when your TILED_API_KEY would be sent to a new one.
+    another server, when your TILED_API_KEY would be sent to a new one, or
+    when the project is under another node already.
     """
     from nr_workbench.commands.join import run_join
 
@@ -1677,6 +1688,11 @@ def experiment_settings_command(**kwargs: object) -> None:
 @click.option(
     "--note", default=None, help="A note for the page (not written to sample.md)."
 )
+@click.option(
+    "--name",
+    default=None,
+    help="The measurement's name; empty, it reads as its first run's title.",
+)
 @click.option("--exclude", is_flag=True, help="Record the runs as not used.")
 @click.option("--include", is_flag=True, help="Record the runs as used again.")
 @click.option("--root", type=click.Path(file_okay=False), help="Project root.")
@@ -1758,7 +1774,11 @@ def import_command(**kwargs: object) -> None:
 @main.command("serve")
 @click.option("--root", type=click.Path(file_okay=False), help="Project root.")
 @click.option("--host", default="127.0.0.1", show_default=True, help="Interface.")
-@click.option("--port", default=8765, show_default=True, type=int, help="Port.")
+@click.option(
+    "--port",
+    type=int,
+    help="Port. [default: 8765, or the next free one when another program holds it]",
+)
 @click.option(
     "--debug",
     is_flag=True,

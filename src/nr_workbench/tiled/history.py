@@ -46,33 +46,53 @@ class RecordNotOnTiled(LookupError):
 
 def is_record(name: str) -> bool:
     """Whether *name* names a catalog record rather than a fit."""
-    from nr_workbench.tiled.context import RUNS, SAMPLES
+    from nr_workbench.tiled.context import MEASUREMENTS, RUNS, SAMPLES
 
-    return name == EXPERIMENT_RECORD or name.startswith((f"{RUNS}/", f"{SAMPLES}/"))
+    return name == EXPERIMENT_RECORD or name.startswith(
+        (f"{RUNS}/", f"{MEASUREMENTS}/", f"{SAMPLES}/")
+    )
 
 
-def find_record(experiment: Any, name: str, where: str) -> tuple[Any, str | None]:
+def find_record(
+    experiment: Any, name: str, where: str, *, path: str
+) -> tuple[Any, str | None]:
     """The node that holds catalog record *name*, and the key of its metadata
     the record is under: ``None`` when the metadata is the record.
 
     Args:
         experiment: The experiment's node.
-        name: ``experiment``, ``samples/<id>`` or ``runs/<run>-<kind>``.
+        name: ``experiment``, ``samples/<id>``, or a measurement: as nrw
+            names it, ``runs/<run>-<kind>``, or as the experiment's schema
+            set names it on Tiled (``measurements/<run>-<kind>`` in a
+            facility's).
         where: The ``context/`` node's address, for the refusal.
+        path: The experiment's node's path, whose schema set names the
+            containers.
 
     Raises:
         RecordNotOnTiled: *name* is not such a name, or Tiled holds no such
             record.
     """
-    from nr_workbench.tiled.context import CONTEXT, EXPERIMENT, RUNS, SAMPLES
+    from nr_workbench.tiled.context import (
+        CONTEXT,
+        CONTEXT_TREE,
+        EXPERIMENT,
+        RUNS,
+        SAMPLES,
+    )
+    from nr_workbench.tiled.schema import schema_set_for
 
+    schema_set = schema_set_for(path)
     container, _, key = name.partition("/")
+    kept = container if container in (RUNS, SAMPLES) else None
+    kept = kept or CONTEXT_TREE.kept(container, schema_set)
     if name != EXPERIMENT_RECORD and (
-        container not in (RUNS, SAMPLES) or not key or "/" in key
+        kept not in (RUNS, SAMPLES) or not key or "/" in key
     ):
+        runs = CONTEXT_TREE.on_tiled(RUNS, schema_set)
         raise RecordNotOnTiled(
             f"{name} names no catalog record: name one as experiment, "
-            "samples/<id> or runs/<run>-<kind>."
+            f"samples/<id> or {runs}/<run>-<kind>."
         )
     try:
         context = experiment[CONTEXT]
@@ -80,7 +100,7 @@ def find_record(experiment: Any, name: str, where: str) -> tuple[Any, str | None
             if not isinstance(dict(context.metadata).get(EXPERIMENT), Mapping):
                 raise KeyError(name)
             return context, EXPERIMENT
-        return context[container][key], None
+        return context[CONTEXT_TREE.on_tiled(kept, schema_set)][key], None
     except KeyError:
         raise RecordNotOnTiled(
             f"No {name} in {where}: it has not been pushed from this experiment."
@@ -147,6 +167,8 @@ def versions(node: Any, part: str | None = None) -> list[Version]:
         part: The key of *node*'s metadata the record is under, from
             :func:`find_record`; ``None`` when the metadata is the record.
     """
+    from nr_workbench.tiled.schema import as_kept
+
     revisions = node.metadata_revisions
     found = []
     for position in range(len(revisions)):
@@ -155,13 +177,16 @@ def versions(node: Any, part: str | None = None) -> list[Version]:
         found.append(
             Version(
                 number=int(revision.get("revision_number") or position + 1),
-                record=dict(attributes.get("metadata") or {}),
+                record=as_kept(
+                    attributes.get("specs") or (), attributes.get("metadata") or {}
+                ),
                 replaced_at=_stamp(attributes.get("time_updated")),
             )
         )
     found.sort(key=lambda version: version.number)
     last = found[-1].number if found else 0
-    found.append(Version(number=last + 1, record=dict(node.metadata), current=True))
+    now = as_kept(getattr(node, "specs", None) or (), node.metadata)
+    found.append(Version(number=last + 1, record=now, current=True))
     return found if part is None else _of_part(found, part)
 
 

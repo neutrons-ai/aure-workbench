@@ -24,11 +24,18 @@ from nr_workbench.provenance import curation
 
 from .test_tiled_analysis import experiment, pushed  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
+    FACILITYS_RUN,
+    REDUCTIONS,
     FakeNode,
     FakeTiled,
     catalogued,
+    described,
+    facility,
     nrw,
+    on_the_facilitys_node,
     tiled,
+    titled,
+    with_the_facilitys_runs,
 )
 
 
@@ -106,6 +113,143 @@ def test_sync_pushes_what_changed_here_and_takes_what_changed_on_tiled(
     assert "CA, theirs" in (agreed / "samples/S1/sample.md").read_text()
     again = synced(agreed, "--yes")
     assert "The catalog and Tiled say the same." in again.output
+
+
+def test_sync_on_the_facilitys_node_pushes_and_takes_as_on_a_projects(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    experiment = facility(tiled, REDUCTIONS)
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    retitle(project, "Mine")
+    changed_on_tiled(experiment, "measurements/234280-steady", condition="CA, theirs")
+
+    shown = synced(project, "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    assert "↓ measurements/234280-steady" in shown.output, "named as on Tiled"
+    assert "Pushed 1 record(s); took 1 from Tiled." in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Mine"
+    assert store(project).load().runs[RunKey(234280)].condition == "CA, theirs"
+
+
+def test_sync_on_the_facilitys_node_takes_a_runs_title_from_the_facility(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """A title given here is the facility's to write: taken over, never
+    pushed, never a conflict."""
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    experiment = with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    titled(project, 234277, title="Mine")
+
+    shown = synced(project, "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    assert "↓ measurements/234277-steady  (changed on Tiled: title)" in shown.output
+    assert "Pushed 0 record(s); took 1 from Tiled." in shown.output
+    assert store(project).load().runs[RunKey(234277)].title == FACILITYS_RUN["title"]
+    assert "title" not in experiment["context/measurements/234277-steady"].metadata
+    again = synced(project, "--yes")
+    assert "The catalog and Tiled say the same." in again.output
+
+
+# --------------------------------------------------------------------------
+# nrw tiled push, over a change on Tiled
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("node", ["isaac", "facility"])
+def test_a_push_holds_back_a_record_changed_on_tiled_and_says_to_sync(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, node: str
+) -> None:
+    """Written over, a colleague's change would be lost: the rest is pushed."""
+    if node == "facility":
+        on_the_facilitys_node(project)
+        experiment = facility(tiled, REDUCTIONS)
+    runs = "measurements" if node == "facility" else "runs"
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    retitle(project, "Mine")
+    changed_on_tiled(experiment, f"{runs}/234280-steady", condition="CA, theirs")
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    assert "0 new, 1 changed, 1 the same, 1 held back" in shown.output
+    assert f"↓ {runs}/234280-steady  (changed on Tiled: condition)" in shown.output
+    assert "Held back 1 record(s) changed on Tiled" in shown.output
+    assert "`nrw tiled sync`" in shown.output
+    there = experiment[f"context/{runs}/234280-steady"].metadata
+    assert there["condition"] == "CA, theirs"
+    assert experiment["context/samples/S1"].metadata["title"] == "Mine"
+    assert synced(project, "--yes").exit_code == 0
+    assert "Tiled already holds this catalog." in pushed(project).output
+
+
+def test_a_push_holds_back_a_record_changed_on_both_sides(
+    agreed: Path, experiment: FakeNode
+) -> None:
+    retitle(agreed, "Mine")
+    changed_on_tiled(experiment, "samples/S1", title="Bob's")
+
+    shown = pushed(agreed)
+
+    assert shown.exit_code == 0, shown.output
+    assert "! samples/S1  (changed on both sides: title)" in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Bob's"
+
+
+def test_with_no_base_a_push_holds_back_each_record_that_differs(
+    agreed: Path, experiment: FakeNode
+) -> None:
+    """Nothing says Tiled's copy did not change."""
+    (agreed / ".nrw" / "cache" / "tiled-base.json").unlink()
+    retitle(agreed, "Mine")
+
+    shown = pushed(agreed)
+
+    assert "! samples/S1  (differs; nothing says which side changed it: title)" in (
+        shown.output
+    )
+    assert experiment["context/samples/S1"].metadata["title"] == "Cu/Pt"
+
+
+def test_a_push_holds_back_the_experiments_context_changed_on_tiled(
+    project: Path, tiled: FakeTiled, experiment: FakeNode
+) -> None:
+    catalogued(project)
+    described(project, summary="Mine")
+    assert pushed(project).exit_code == 0
+    head = experiment["context"]
+    there = dict(head.metadata)
+    head.replace_metadata(
+        metadata={**there, "experiment": {**there["experiment"], "summary": "Bob's"}}
+    )
+    described(project, rev=1, notes="My notes")
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    assert "Held back 1 record(s)" in shown.output
+    assert head.metadata["experiment"]["summary"] == "Bob's"
+
+
+def test_an_overwrite_writes_over_a_change_on_tiled(
+    agreed: Path, experiment: FakeNode
+) -> None:
+    retitle(agreed, "Mine")
+    changed_on_tiled(experiment, "samples/S1", title="Bob's")
+
+    shown = pushed(agreed, "--overwrite")
+
+    assert shown.exit_code == 0, shown.output
+    assert "held back" not in shown.output.lower()
+    assert experiment["context/samples/S1"].metadata["title"] == "Mine"
 
 
 def test_changes_to_different_fields_on_each_side_are_merged(
@@ -213,6 +357,87 @@ def test_a_record_changed_on_tiled_while_asked_is_not_pushed_and_said_so(
     assert experiment["context/samples/S1"].metadata["title"] == "Bob's"
 
 
+def test_a_push_leaves_a_record_changed_on_tiled_while_asked_and_says_so(
+    agreed: Path, experiment: FakeNode, monkeypatch
+) -> None:
+    """Checked before the question, a record could change before the write."""
+    import click
+
+    retitle(agreed, "Mine")
+
+    def meanwhile(*args, **kwargs):
+        changed_on_tiled(experiment, "samples/S1", title="Bob's")
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(agreed))
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 0 record(s)." in shown.output
+    assert (
+        "! samples/S1  (changed on Tiled while you were asked: left as Tiled has it)"
+    ) in shown.output
+    assert "Held back 1 record(s) changed on Tiled" in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Bob's"
+    again = pushed(agreed)
+    assert "! samples/S1  (changed on both sides: title)" in again.output
+
+
+def test_a_push_leaves_the_experiments_context_changed_on_tiled_while_asked(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
+) -> None:
+    import click
+
+    catalogued(project)
+    described(project, summary="Mine")
+    assert pushed(project).exit_code == 0
+    described(project, rev=1, notes="My notes")
+    head = experiment["context"]
+
+    def meanwhile(*args, **kwargs):
+        there = dict(head.metadata)
+        head.replace_metadata(
+            metadata={
+                **there,
+                "experiment": {**there["experiment"], "summary": "Bob's"},
+            }
+        )
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(project))
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 0 record(s)." in shown.output
+    assert "! the experiment's context  (changed on Tiled while you were asked" in (
+        shown.output
+    )
+    assert head.metadata["experiment"]["summary"] == "Bob's"
+    assert head.metadata["experiment"].get("notes") != "My notes"
+
+
+def test_an_overwrite_writes_over_a_change_made_while_asked(
+    agreed: Path, experiment: FakeNode, monkeypatch
+) -> None:
+    import click
+
+    retitle(agreed, "Mine")
+
+    def meanwhile(*args, **kwargs):
+        changed_on_tiled(experiment, "samples/S1", title="Bob's")
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(agreed), "--overwrite")
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 1 record(s)." in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Mine"
+
+
 def test_a_difference_with_no_base_is_not_called_a_change_on_both_sides(
     agreed: Path, experiment: FakeNode
 ) -> None:
@@ -225,7 +450,7 @@ def test_a_difference_with_no_base_is_not_called_a_change_on_both_sides(
     assert "! samples/S1  (differs; nothing says which side changed it: title)" in (
         shown.output
     )
-    assert "`nrw tiled push --only context`" in shown.output
+    assert "`nrw tiled push --only context --overwrite`" in shown.output
 
 
 def test_a_record_that_went_back_here_is_said_so(

@@ -1,12 +1,18 @@
 """Reduced files copied in from Tiled, when the data mount is out of reach.
 
-The experiment's ``autoreduction/`` on Tiled holds the files the reduction
-wrote into ``new_reduction/``, one ``bytes`` node per file, named as the file
-(another process registers them). A pull copies each one the data folder
-lacks into that folder, and nothing else: a file the folder holds already, or
-comes to hold while the pull runs, is left as it is, since a size or a time
-would not tell a re-reduction from the same file. The folder watcher does the
-rest, as for any file that appears.
+The experiment's node holds the files the reduction wrote, one ``bytes`` node
+per file, named as the file (another process registers them), in one of two
+layouts. A facility's node (``neutrons/REF_L/IPTS-1``) keeps them in
+``reduced/``: a node per run, holding a node per reduction of it, named for
+its time, and ``latest``, the newest; a reduction's files may sit in a folder
+of it (``new_reduction/``). A project's node (``projects/isaac/IPTS-1``) keeps
+them in ``autoreduction/``, by name. Of a facility's, the files of each run's
+newest reduction are read, at the path of that reduction.
+
+A pull copies each one the data folder lacks into that folder, and nothing
+else: a file the folder holds already, or comes to hold while the pull runs,
+is left as it is, since a size or a time would not tell a re-reduction from
+the same file. The folder watcher does the rest, as for any file that appears.
 
 Only names the reduction writes are copied. Each is written under a hidden
 name and renamed whole, so the watcher never reads half of one. Nothing is
@@ -20,15 +26,50 @@ output, rather than raising it, and draws a progress bar for every file.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from nr_workbench.tiled.server import TiledSyncError, http_errors
 
-#: Where the reduced files are, in the experiment's own node.
+#: Where a project's node keeps the reduced files, by name.
 AUTOREDUCTION = "autoreduction"
+
+#: Where a facility's node keeps them: a node per run, each holding a node per
+#: reduction of the run and :data:`LATEST`, the newest.
+REDUCED = "reduced"
+
+#: A run's newest reduction, in a facility's node.
+LATEST = "latest"
+
+
+@dataclass(frozen=True)
+class OnTiled:
+    """A reduced file on Tiled.
+
+    Attributes:
+        name: Its name, there and in the data folder.
+        node: Its node.
+        path: Where it is in the experiment's node: what a link names.
+    """
+
+    name: str
+    node: Any
+    path: str
+
+
+@dataclass(frozen=True)
+class Reduced:
+    """The reduced files an experiment's node holds.
+
+    Attributes:
+        tree: Where it keeps them: :data:`REDUCED` or :data:`AUTOREDUCTION`.
+        files: Each file, by name, in name order.
+    """
+
+    tree: str
+    files: dict[str, OnTiled]
 
 
 @dataclass(frozen=True)
@@ -50,35 +91,92 @@ def run_of(name: str) -> int | None:
     return parsed
 
 
-def reduced_by_run(experiment: Any) -> dict[int, list[str]]:
-    """The reduced files in the experiment's ``autoreduction/``, by run, in
-    name order: what a run's record and a fit's link to. Nothing when the
-    experiment has none, or none shared with this login."""
-    autoreduction = autoreduction_of(experiment)
-    by_run: dict[int, list[str]] = {}
-    for name in autoreduction or ():
+def reduced_by_run(experiment: Any) -> dict[int, dict[str, str]]:
+    """The reduced files in the experiment's node, by run: each one's path
+    there, by name, in name order. What a run's record and a fit's link to.
+    Nothing when the experiment has none, or none shared with this login."""
+    found = reduced_files(experiment)
+    by_run: dict[int, dict[str, str]] = {}
+    for name, file in found.files.items() if found is not None else ():
         run = run_of(name)
         if run is not None:
-            by_run.setdefault(run, []).append(name)
-    return {run: sorted(names) for run, names in by_run.items()}
+            by_run.setdefault(run, {})[name] = file.path
+    return by_run
 
 
-def autoreduction_of(experiment: Any) -> Any | None:
-    """The experiment node's ``autoreduction/``; ``None`` when it has none, or
-    none shared with this login: the server says the same for both."""
+def reduced_files(experiment: Any) -> Reduced | None:
+    """The reduced files the experiment's node holds: in ``reduced/``, a
+    facility's, or ``autoreduction/``, a project's. ``None`` when it holds
+    neither, or neither shared with this login: the server says the same for
+    both."""
+    reduced = _child(experiment, REDUCED)
+    if reduced is not None:
+        files: dict[str, OnTiled] = {}
+        for run, node in sorted(reduced.items()):
+            version, newest = _newest(node)
+            if newest is None:
+                continue
+            for where, name, file in _files_in(newest):
+                path = "/".join((REDUCED, run, version, *where, name))
+                files.setdefault(name, OnTiled(name, file, path))
+        return Reduced(REDUCED, dict(sorted(files.items())))
+    autoreduction = _child(experiment, AUTOREDUCTION)
+    if autoreduction is None:
+        return None
+    return Reduced(
+        AUTOREDUCTION,
+        {
+            name: OnTiled(name, node, f"{AUTOREDUCTION}/{name}")
+            for name, node in sorted(autoreduction.items())
+        },
+    )
+
+
+def _child(node: Any, key: str) -> Any | None:
+    """*node*'s child *key*; ``None`` when it has none shared with this
+    login."""
     try:
-        return experiment[AUTOREDUCTION]
+        return node[key]
     except KeyError:
         return None
 
 
+def _newest(run: Any) -> tuple[str, Any | None]:
+    """A run's newest reduction in a facility's node, and the name of its
+    node: the one ``latest`` names, and ``latest`` when it names none of the
+    run's; the last by name when the run has no ``latest``."""
+    versions = dict(run.items())
+    latest = versions.pop(LATEST, None)
+    if latest is None:
+        if not versions:
+            return LATEST, None
+        named = max(versions)
+        return named, versions[named]
+    version = (latest.metadata or {}).get("version")
+    if not (isinstance(version, str) and version in versions):
+        version = LATEST
+    return version, latest
+
+
+def _files_in(
+    node: Any, where: tuple[str, ...] = ()
+) -> Iterator[tuple[tuple[str, ...], str, Any]]:
+    """Each file in *node*, at any depth: the folders it is in, its name, and
+    its node."""
+    for key, child in node.items():
+        if child.item["attributes"].get("structure_family") == "container":
+            yield from _files_in(child, (*where, key))
+        else:
+            yield where, key, child
+
+
 def plan_pull(
-    autoreduction: Any, folder: Path | None, *, runs: Iterable[int] = ()
+    files: Mapping[str, OnTiled], folder: Path | None, *, runs: Iterable[int] = ()
 ) -> tuple[list[Missing], int]:
-    """What a pull would copy from *autoreduction* into *folder*.
+    """What a pull would copy of *files* into *folder*.
 
     Args:
-        autoreduction: The experiment's ``autoreduction/`` node.
+        files: The reduced files on Tiled, by name (:attr:`Reduced.files`).
         folder: The data folder; ``None`` when it cannot be worked out, and
             so holds nothing.
         runs: Only these runs; all of them when empty.
@@ -88,14 +186,14 @@ def plan_pull(
     """
     wanted = set(runs)
     missing, held = [], 0
-    for name, node in autoreduction.items():
+    for name, file in files.items():
         run = run_of(name)
         if run is None or (wanted and run not in wanted):
             continue
         if folder is not None and (folder / name).exists():
             held += 1
         else:
-            missing.append(Missing(name, node))
+            missing.append(Missing(name, file.node))
     return sorted(missing, key=lambda m: m.name), held
 
 

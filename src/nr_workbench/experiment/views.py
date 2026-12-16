@@ -106,6 +106,7 @@ def run_row(
         "condition": entry.condition if entry else "",
         "include": entry.include if entry else True,
         "note": entry.note if entry else "",
+        "name": entry.name if entry else "",
         "rev": entry.rev if entry else 0,
         # The samples whose data/ folders hold its files.
         "held_by": list(held.sample_ids) if held is not None else [],

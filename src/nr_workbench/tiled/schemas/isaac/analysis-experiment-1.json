@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:isaac:analysis-experiment:1",
+  "title": "analysis-experiment 1",
+  "description": "The `analysis/` node of an experiment: its fits, a node per sample (spec analysis-sample) holding a node per fit (spec analysis-fit). Its metadata is the tree's header. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "properties": {
+    "ipts": {
+      "type": "string",
+      "description": "The experiment: its IPTS, `IPTS-<n>`."
+    },
+    "written_by": {
+      "type": "string",
+      "description": "The program that writes the tree: `nr-workbench`."
+    },
+    "server": {
+      "type": "string",
+      "description": "The Tiled server every link is on."
+    },
+    "node": {
+      "type": "string",
+      "description": "The experiment's own node: every link is a path on `server` under it."
+    },
+    "guide": {
+      "type": "object",
+      "description": "For a reader: each tree under the experiment's node, the fields of its records, and the query that answers each usual question."
+    },
+    "schemas": {
+      "type": "object",
+      "description": "The JSON Schema of each spec of a node in the tree, the tree's own included: `schemas[<name>][<version>]`.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "required": [
+    "ipts",
+    "written_by",
+    "server",
+    "node",
+    "guide"
+  ],
+  "additionalProperties": true
+}

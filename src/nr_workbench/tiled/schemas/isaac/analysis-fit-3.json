@@ -1,0 +1,371 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:isaac:analysis-fit:3",
+  "title": "analysis-fit 3",
+  "description": "One fit of a sample, as analysed data: the node `analysis/<sample_id>/<fit_id>`. It carries the fitted problem whole (`problem`: bumps' serialized FitProblem, model, best-fit parameters and the data), the parameters with their uncertainties, the computed curves, the reduced files as the fit read them, and its provenance and curation. Writing: a writer replaces the fields it writes and keeps every other field on the node, so another program may add fields of its own beside these; of the fields both write, the last writer's stay. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "properties": {
+    "fit_id": {
+      "type": "string",
+      "description": "The fit's id."
+    },
+    "sample": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The sample fitted; null for a fit of no sample."
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The model's name."
+    },
+    "method": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The fitter: `dream`, `de`, `lm`, ..."
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "How the fit ended."
+    },
+    "chisq": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "The reduced chi-squared of the best fit."
+    },
+    "n_free": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The number of free parameters."
+    },
+    "converged": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether the fitter says it converged; null when it does not say."
+    },
+    "started_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "When the fit started, ISO-8601 UTC."
+    },
+    "finished_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "When the fit finished, ISO-8601 UTC."
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The note given when the fit was run."
+    },
+    "stack": {
+      "description": "The layer stack fitted, as the fit recorded it."
+    },
+    "run_key": {
+      "description": "What identifies the fit's inputs and model, as the fit recorded it."
+    },
+    "inputs_digest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A digest of the fit's inputs."
+    },
+    "data_digest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A digest of the data the fit read."
+    },
+    "script_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The sha256 of the model script."
+    },
+    "index": {
+      "type": "object",
+      "description": "The fit's line in the project's fit index, whole."
+    },
+    "curation": {
+      "type": "object",
+      "description": "What people have said of the fit.",
+      "properties": {
+        "starred": {
+          "type": "boolean"
+        },
+        "discarded": {
+          "description": "Set when the fit was discarded."
+        },
+        "deleted": {
+          "description": "Set when the fit was deleted."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Labels it holds, such as `final`."
+        },
+        "promotions": {
+          "type": "object",
+          "description": "For each label, why it was given: reason, who, at, forced."
+        }
+      },
+      "required": [
+        "starred",
+        "labels",
+        "promotions"
+      ]
+    },
+    "manifest": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The fit's provenance package (manifest.json)."
+    },
+    "inputs": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Every input the fit read, with its role, path and sha256 (inputs.json)."
+    },
+    "env": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The versions of the software the fit ran with."
+    },
+    "assessment": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The fit's assessment, when one was made."
+    },
+    "n_points": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The number of data points fitted."
+    },
+    "parameters": {
+      "type": "array",
+      "description": "Each fitted parameter: its value, its bounds, and the sampler's statistics when it ran one (std, median, p68, p95).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "files": {
+      "type": "object",
+      "description": "The fit's own files, by name: model.py, spec.yaml, model.md, NOTES.md.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A file, whole: its text, its sha256 and its size in bytes.",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "sha256",
+          "bytes"
+        ]
+      }
+    },
+    "problem": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "bumps' serialized FitProblem: the file's name, its text, sha256 and size."
+    },
+    "fit": {
+      "type": "object",
+      "description": "The fitter's own output files, by name (`.par`, `-err.json`).",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A file, whole: its text, its sha256 and its size in bytes.",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "sha256",
+          "bytes"
+        ]
+      }
+    },
+    "curves": {
+      "type": "array",
+      "description": "Each data segment's computed curves: R(q) with the data (refl), the slabs, and the SLD profile thinned for a plot.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "data": {
+      "type": "object",
+      "description": "Each reduced file the fit read, by its path in the project: its role, sha256 and text as read, and `tiled`, its node on the server, or null.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "tiled": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tiled"
+        ]
+      }
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Labels it holds: for search."
+    },
+    "starred": {
+      "type": "boolean",
+      "description": "Whether it is starred: for search."
+    },
+    "ipts": {
+      "type": "string",
+      "description": "The experiment: its IPTS."
+    },
+    "sample_id": {
+      "type": "string",
+      "description": "The sample: for search."
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "The runs whose reduced files it read: for search."
+    },
+    "links": {
+      "type": "object",
+      "description": "Paths on the server: the fit's sample and runs, under `context/`.",
+      "properties": {
+        "sample": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "sample",
+        "runs"
+      ]
+    },
+    "changes": {
+      "type": "array",
+      "description": "Each change made to the fit's files since it ran."
+    },
+    "nr_workbench": {
+      "type": "string",
+      "description": "The version of nr-workbench that wrote it."
+    },
+    "written_by": {
+      "type": "string",
+      "description": "The program that wrote it: `nr-workbench`."
+    },
+    "pushed_by": {
+      "type": "string",
+      "description": "Who wrote this version: the computer login of the person."
+    },
+    "pushed_at": {
+      "type": "string",
+      "description": "When this version was written, ISO-8601 UTC."
+    },
+    "pushed_as": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none."
+    }
+  },
+  "required": [
+    "fit_id",
+    "curation",
+    "labels",
+    "starred",
+    "ipts",
+    "sample_id",
+    "runs",
+    "links",
+    "parameters",
+    "files",
+    "data",
+    "written_by"
+  ],
+  "additionalProperties": true
+}

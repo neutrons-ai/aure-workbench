@@ -454,6 +454,41 @@ def test_a_fit_whose_notes_are_not_text_is_left_out_and_the_rest_still_syncs(
     assert experiment["context/samples/S1"].metadata["title"] == "Cu, again"
 
 
+def test_a_push_holds_back_a_fit_changed_on_tiled(
+    shared: CatalogSync, project: Path, experiment: FakeNode
+) -> None:
+    notes_on_tiled(experiment, "Bob's notes")
+
+    shown = pushed(project, "--only", "fits")
+
+    assert shown.exit_code == 0, shown.output
+    assert f"↓ fits/{A}  (changed on Tiled: NOTES.md)" in shown.output
+    assert "Held back 1 record(s)" in shown.output
+    assert record(experiment)["files"]["NOTES.md"]["text"] == "Bob's notes"
+
+
+def test_a_push_leaves_a_fit_changed_on_tiled_while_asked(
+    shared: CatalogSync, project: Path, experiment: FakeNode, monkeypatch
+) -> None:
+    import click
+
+    notes(project).write_text("My notes")
+
+    def meanwhile(*args, **kwargs):
+        notes_on_tiled(experiment, "Bob's notes")
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(project), "--only", "fits")
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 0 fit(s)" in shown.output
+    assert f"{A}  (changed on Tiled while you were asked" in shown.output
+    assert "Held back 1 record(s)" in shown.output
+    assert record(experiment)["files"]["NOTES.md"]["text"] == "Bob's notes"
+
+
 def test_a_record_of_the_fit_under_another_sample_is_not_this_fits(
     shared: CatalogSync, project: Path, experiment: FakeNode
 ) -> None:

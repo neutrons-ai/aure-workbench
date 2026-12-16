@@ -39,13 +39,16 @@ from .test_tiled_analysis import (  # noqa: F401 - fixtures
 from .test_tiled_sync import (  # noqa: F401 - fixtures
     KEY,
     NOW,
+    REDUCTIONS,
     SEGMENT,
     URL,
     FakeNode,
     FakeTiled,
     catalogued,
     described,
+    facility,
     nrw,
+    on_the_facilitys_node,
     on_tiled,
     project_env,
     tiled,
@@ -74,6 +77,36 @@ def catalog_of(project: Path):
 # --------------------------------------------------------------------------
 # --context
 # --------------------------------------------------------------------------
+
+
+def test_a_colleague_on_the_facilitys_node_pulls_its_catalog_and_its_fits(
+    project: Path, colleague: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    on_the_facilitys_node(colleague)
+    facility(tiled, REDUCTIONS)
+    catalogued(project, fits_to_perform="Fit the SEI thickness.")
+    described(project, summary="Does Li plate on Cu?")
+    fitted(project)
+    starred(project)
+    assert pushed(project).exit_code == 0
+
+    shown = pulled(colleague, "--context", "--fits")
+
+    assert shown.exit_code == 0, shown.output
+    assert "neutrons/REF_L/IPTS-00001/context" in shown.output
+    catalog = catalog_of(colleague)
+    assert catalog.runs[RunKey(234277)].condition == "OCV"
+    assert catalog.samples["S1"].fits_to_perform == "Fit the SEI thickness.", (
+        "read back from the facility's analysis_plan"
+    )
+    assert catalog.experiment.summary == "Does Li plate on Cu?"
+    assert index_of(colleague).find(A)["chisq"] == 1.2, "kept under nr_workbench"
+    # The same records, revisions and all: a push from here has nothing to
+    # write.
+    again = nrw("push", "--root", str(colleague), "--yes")
+    assert "Tiled already holds this catalog and these fits." in again.output
 
 
 def test_a_colleague_pulls_the_catalog_and_it_then_matches_tileds(
@@ -803,8 +836,9 @@ def test_no_reduced_data_on_tiled_is_said_and_the_rest_is_pulled(
 
     assert shown.exit_code == 0, shown.output
     assert (
-        "projects/isaac/IPTS-00001/autoreduction is not on Tiled, or not shared "
-        "with this login: no reduced file to copy."
+        "Neither projects/isaac/IPTS-00001/reduced nor projects/isaac/IPTS-00001/"
+        "autoreduction is on Tiled, or shared with this login: no reduced file "
+        "to copy."
     ) in shown.output
     assert catalog_of(colleague).runs[RunKey(234277)].condition == "OCV"
     assert index_of(colleague).find(A)["chisq"] == 1.2

@@ -33,7 +33,9 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     FakeTiled,
     catalogued,
     described,
+    facility,
     nrw,
+    on_the_facilitys_node,
     tiled,
 )
 
@@ -255,6 +257,60 @@ def test_a_samples_versions_say_who_pushed_each_and_which_fields_changed(
     assert lines[newest + 2] == "changed: title", "not its revision, nor who"
     oldest = lines.index("version 1")
     assert lines[oldest + 1].endswith(f" by alice as {AS}")
+
+
+def test_a_samples_versions_on_the_facilitys_node_name_the_fields_as_nrw_does(
+    project: Path, tiled: FakeTiled, monkeypatch
+) -> None:
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    facility(tiled)
+    catalogued(project, fits_to_perform="Fit the SEI.")
+    push_as(monkeypatch, project, "alice")
+    retitled(project, "Cu/Pt, annealed")
+    replanned(project, "Fit the SEI and the Cu.", rev=2)
+    push_as(monkeypatch, project, "bob")
+
+    shown = history(project, "samples/S1")
+
+    assert shown.exit_code == 0, shown.output
+    lines = [line.strip() for line in shown.output.splitlines()]
+    assert lines[0].endswith(
+        "neutrons/REF_L/IPTS-00001/context/samples/S1: 2 version(s), newest first"
+    )
+    newest = lines.index("version 2 (now)")
+    assert lines[newest + 2] == "changed: fits_to_perform, title", (
+        "not analysis_plan, nor nrw's revision kept apart"
+    )
+
+
+@pytest.mark.parametrize("name", ["measurements/234277-steady", "runs/234277-steady"])
+def test_a_measurements_versions_on_the_facilitys_node_are_found_by_either_name(
+    project: Path, tiled: FakeTiled, monkeypatch, name: str
+) -> None:
+    """``measurements/`` as Tiled names it there; ``runs/`` as nrw does, which
+    the web page sends."""
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    facility(tiled)
+    catalogued(project)
+    push_as(monkeypatch, project, "alice")
+
+    shown = history(project, name)
+
+    assert shown.exit_code == 0, shown.output
+    assert shown.output.splitlines()[0].endswith(
+        "/context/measurements/234277-steady: 1 version(s), newest first"
+    )
+
+
+def replanned(project: Path, plan: str, rev: int) -> None:
+    from nr_workbench.experiment.model import SampleChange
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    ParquetCatalogStore.for_project(project).update(
+        samples=[SampleChange("S1", rev, {"fits_to_perform": plan})], how="test"
+    )
 
 
 def test_the_experiments_versions_leave_out_those_only_the_header_changed(

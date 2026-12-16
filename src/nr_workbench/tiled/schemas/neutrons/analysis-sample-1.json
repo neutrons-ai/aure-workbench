@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:neutrons:analysis-sample:1",
+  "title": "analysis-sample 1",
+  "description": "A sample's fits: the node `analysis/<sample_id>`, holding a node per fit. Writing: each field names in `x-writers` who may write it: `nr-workbench`, `facility` (the facility's own programs), or `*` (any program); what a field holds is written by its writers, unless a field within it names its own. A writer writes only the fields it may, replaces those, and keeps every other field on the node; of a field several may write, the last writer's value stays. A field marked `x-fixed` is written once, when its record is made, and never changed. A field no schema names is the program's that adds it. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "properties": {
+    "sample_id": {
+      "type": "string",
+      "description": "The sample.",
+      "x-writers": [
+        "nr-workbench"
+      ],
+      "x-fixed": true
+    }
+  },
+  "required": [
+    "sample_id"
+  ],
+  "additionalProperties": true
+}

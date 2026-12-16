@@ -2,10 +2,11 @@
 
 You analysed data in an nrw project before the data was on Tiled, and the
 project's folder is not named after the experiment. The reduced files have
-since been registered on Tiled, in the experiment's node
-(`projects/isaac/IPTS-<n>/autoreduction/`), for example with
-`tools/tiled_register_reduced.py`. This is how to link the project to that
-experiment.
+since been registered on Tiled, in the experiment's node: the facility's
+(`neutrons/REF_L/IPTS-<n>/reduced/`), where the facility registers each
+reduction itself, or a project's (`projects/isaac/IPTS-<n>/autoreduction/`),
+for example with `tools/tiled_register_reduced.py`. This is how to link the
+project to that experiment.
 
 The folder's name does not matter. What ties a project to an experiment on
 Tiled is `[beamtime] ipts` in its `nrw.toml`. Run everything below from inside
@@ -25,6 +26,14 @@ Skip this if you have done it before. Put the server in `~/.nrw`:
 
 ```
 TILED_URL=https://tiled.example.org
+```
+
+When the experiment is on the facility's node, also put the node in the
+project's `.env`, in the project's folder (a project names none, and is
+under `projects/isaac`, otherwise):
+
+```
+TILED_EXPERIMENT_PATH=neutrons/REF_L
 ```
 
 then log in, choosing `globus` when asked which login:
@@ -56,7 +65,8 @@ nrw tiled push
 This writes the project's catalog (runs, samples, the experiment's context) to
 the experiment's `context/`, and its starred and final fits to `analysis/`.
 Now that the files are on Tiled, each run's record links to its files in
-`autoreduction/`, and each fit to every reduced file it read. Links match by
+`reduced/<run>/<version>/` (the run's newest reduction) or `autoreduction/`,
+and each fit to every reduced file it read. Links match by
 file name, so a file links only when its name here is the name it was
 registered under.
 
@@ -67,12 +77,14 @@ the data folder (`incoming/` by default) lacks, and applying the catalog then
 records a file already in a sample with the same bytes and leaves it as it
 is.
 
-## Push before you pull
+## When colleagues push too
 
 `nrw tiled pull --context` replaces a record here with Tiled's wherever the
-two differ. While the experiment on Tiled holds only `autoreduction/`, there is
-nothing to replace. Once colleagues push to the same experiment, push your
-changes first, then pull theirs.
+two differ. While the experiment on Tiled holds only its reduced files, there
+is nothing to replace. Once colleagues push to the same experiment, `nrw tiled
+sync` keeps both sides' work: it pushes your changes, takes theirs, and stops
+on a field both changed, for you to choose. A push holds back each record
+they changed since you last pushed or pulled, and says so.
 
 See [Tiled: kept in step](experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled)
 for everything `nrw tiled` does.

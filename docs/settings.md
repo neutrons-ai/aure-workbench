@@ -3,8 +3,8 @@
 | File | Belongs to | Holds | Committed |
 |---|---|---|---|
 | `nrw.toml` | the project | the IPTS, the data folder, the watcher, the assistants, and how nrw fits (`[fit]`) | yes |
-| `.env` in the project | you, on this machine | the language-model endpoint and its key; the Settings page's *Language model* writes it | no (gitignored) |
-| `~/.nrw` | you | the same, for all your projects; the ISAAC Portal and its key (`ISAAC_URL`, `ISAAC_KEY`); and the Tiled server and the node its experiments are under (`TILED_URL`, `TILED_EXPERIMENT_PATH`), which `nrw join` writes | — |
+| `.env` in the project | you, on this machine | the language-model endpoint and its key, which the Settings page's *Language model* writes; and the Tiled node the experiment is under (`TILED_EXPERIMENT_PATH`), which `nrw join` writes | no (gitignored) |
+| `~/.nrw` | you | the same, for all your projects; the ISAAC Portal and its key (`ISAAC_URL`, `ISAAC_KEY`); the Tiled server (`TILED_URL`), which `nrw join` writes; and the node experiments are under when a project names none (`TILED_EXPERIMENT_PATH`) | — |
 | `~/.aure` | you, and AuRE | the endpoint too, and AuRE's own fit defaults (`FIT_METHOD`, `FIT_STEPS`, `FIT_BURN`) | — |
 
 [fitting.md](fitting.md) has what `[fit]` takes, and how AuRE's fits are set

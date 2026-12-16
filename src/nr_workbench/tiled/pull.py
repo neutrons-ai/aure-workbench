@@ -3,8 +3,11 @@
 ``nrw tiled pull --context`` writes Tiled's runs, samples and experiment
 context into this project's catalog. A record Tiled holds and the catalog
 lacks is added; one that says something else in the catalog is replaced by
-Tiled's; one only the catalog holds is left. The edits are held to the
-catalog's own rules, and a record they refuse writes nothing at all.
+Tiled's; one only the catalog holds is left. On a facility's node, a run's
+title and start time are the facility's: each is taken from its record of
+the measurement's first run, for a run only the catalog holds too. The edits
+are held to the catalog's own rules, and a record they refuse writes nothing
+at all.
 
 ``--fits`` rebuilds each fit here as Tiled records it: its directory, the
 reduced files it read, where it read them, its index line and its curation.
@@ -46,6 +49,8 @@ from nr_workbench.tiled.context import (
     SAMPLES,
     SIGNED,
     Remote,
+    facility_fields,
+    facility_runs,
     run_key,
 )
 
@@ -114,6 +119,7 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
     them. Samples are listed first, then runs, as a push writes them.
     """
     plan = ContextPull()
+    given = facility_fields(remote)
     tiled_samples: set[str] = set()
     tiled_runs: set[RunKey] = set()
     for (container, key), there in sorted(remote.records.items(), key=_samples_first):
@@ -127,6 +133,7 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
                 change: Any = SampleChange(sample_id, local.rev if local else 0, theirs)
             elif container == RUNS:
                 run = RunKey(there.get("run"), there.get("kind") or STEADY)
+                there = {**there, **given.get(run.run, {})}
                 tiled_runs.add(run)
                 local = catalog.runs.get(run)
                 theirs = _fields(there, RUN_FIELDS + RUN_SNAPSHOT_FIELDS)
@@ -157,6 +164,29 @@ def plan_context_pull(catalog: Catalog, remote: Remote) -> ContextPull:
         plan.origins[name] = signed_fields(there)
         action = "create" if local is None else "replace"
         plan.records.append(Pulled(action, path, () if local is None else changed))
+
+    signed = facility_runs(remote)
+    for key, entry in sorted(catalog.runs.items()):
+        if key in tiled_runs:
+            continue
+        theirs = {
+            name: value
+            for name, value in given.get(key.run, {}).items()
+            if getattr(entry, name) != value
+        }
+        if not theirs:
+            continue
+        path = f"{RUNS}/{run_key(key)}"
+        change = RunChange(key, entry.rev, theirs)
+        try:
+            apply_changes(catalog, runs=[change], now="")
+        except CatalogValidationError as exc:
+            plan.refused.append((path, str(exc)))
+            continue
+        tiled_runs.add(key)
+        plan.runs.append(change)
+        plan.origins[changelog.run_record(key)] = signed_fields(signed[key.run])
+        plan.records.append(Pulled("replace", path, tuple(theirs)))
 
     there = (
         dict(remote.node.metadata).get(EXPERIMENT) if remote.node is not None else None

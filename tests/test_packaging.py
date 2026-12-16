@@ -177,6 +177,23 @@ def test_wheel_contains_every_web_asset_recursively(wheel_namelist: list[str]) -
     )
 
 
+def test_wheel_contains_every_tiled_schema(wheel_namelist: list[str]) -> None:
+    """The schemas of what nrw writes on Tiled are package data: a push
+    checks each record against one, and a tree's header carries them."""
+    schemas = REPO_ROOT / "src" / "nr_workbench" / "tiled" / "schemas"
+    on_disk = sorted(
+        path.relative_to(REPO_ROOT / "src").as_posix()
+        for path in schemas.rglob("*.json")
+    )
+    assert on_disk, "no Tiled schemas found in this checkout"
+    missing = [path for path in on_disk if path not in set(wheel_namelist)]
+
+    assert not missing, (
+        f"Tiled schemas missing from the wheel: {missing}. Check the "
+        "'tiled/schemas/**/*.json' glob in [tool.setuptools.package-data]."
+    )
+
+
 def test_wheel_requires_pyarrow_unconditionally(
     wheel_path: Path, wheel_namelist: list[str]
 ) -> None:

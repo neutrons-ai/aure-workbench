@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nr-workbench:neutrons:context-experiment:1",
+  "title": "context-experiment 1",
+  "description": "The `context/` node of an experiment: the experiment's catalog, holding `runs/` (a node per measurement, spec context-run) and `samples/` (a node per sample, spec context-sample). Its metadata is the tree's header and the experiment's own context. Writing: each field names in `x-writers` who may write it: `nr-workbench`, `facility` (the facility's own programs), or `*` (any program); what a field holds is written by its writers, unless a field within it names its own. A writer writes only the fields it may, replaces those, and keeps every other field on the node; of a field several may write, the last writer's value stays. A field marked `x-fixed` is written once, when its record is made, and never changed. A field no schema names is the program's that adds it. Tiled keeps each version it replaces as a metadata revision.",
+  "type": "object",
+  "properties": {
+    "ipts": {
+      "type": "string",
+      "description": "The experiment: its IPTS, `IPTS-<n>`.",
+      "x-writers": [
+        "nr-workbench"
+      ],
+      "x-fixed": true
+    },
+    "written_by": {
+      "type": "string",
+      "description": "The program that writes the tree: `nr-workbench`.",
+      "x-writers": [
+        "*"
+      ]
+    },
+    "server": {
+      "type": "string",
+      "description": "The Tiled server every link is on.",
+      "x-writers": [
+        "nr-workbench"
+      ]
+    },
+    "node": {
+      "type": "string",
+      "description": "The experiment's own node: every link is a path on `server` under it.",
+      "x-writers": [
+        "nr-workbench"
+      ]
+    },
+    "guide": {
+      "type": "object",
+      "description": "For a reader: each tree under the experiment's node, the fields of its records, and the query that answers each usual question.",
+      "x-writers": [
+        "nr-workbench"
+      ]
+    },
+    "schemas": {
+      "type": "object",
+      "description": "The JSON Schema of each spec of a node in the tree, the tree's own included: `schemas[<name>][<version>]`.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object"
+        }
+      },
+      "x-writers": [
+        "nr-workbench"
+      ]
+    },
+    "experiment": {
+      "type": "object",
+      "description": "What the experimenter said about the whole experiment, and who wrote it last.",
+      "properties": {
+        "summary": {
+          "type": "string",
+          "description": "What the proposal sets out to learn.",
+          "x-writers": [
+            "*"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Anything else every measurement needs.",
+          "x-writers": [
+            "*"
+          ]
+        },
+        "pushed_by": {
+          "type": "string",
+          "description": "Who wrote this version: the computer login of the person.",
+          "x-writers": [
+            "*"
+          ]
+        },
+        "pushed_at": {
+          "type": "string",
+          "description": "When this version was written, ISO-8601 UTC.",
+          "x-writers": [
+            "*"
+          ]
+        },
+        "pushed_as": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The identity the writer authenticated to Tiled as, `id (provider)`; null when the server names none.",
+          "x-writers": [
+            "*"
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "notes"
+      ],
+      "additionalProperties": true,
+      "x-writers": [
+        "*"
+      ]
+    }
+  },
+  "required": [
+    "ipts",
+    "written_by",
+    "server",
+    "node",
+    "guide"
+  ],
+  "additionalProperties": true
+}

@@ -1184,6 +1184,7 @@
       condition: row.condition || "",
       include: row.include !== false,
       note: row.note || "",
+      name: row.name || "",
     };
   }
 
@@ -1198,6 +1199,7 @@
       condition: $("expt-run-condition").value.trim(),
       include: $("expt-run-used").checked,
       note: $("expt-run-note").value,
+      name: $("expt-run-name").value.trim(),
     };
   }
 
@@ -1220,6 +1222,8 @@
     } else if (name === "include") {
       $("expt-run-used").checked = value;
       describeUsed();
+    } else if (name === "name") {
+      $("expt-run-name").value = value;
     } else {
       $("expt-run-note").value = value;
     }
@@ -1245,13 +1249,15 @@
     $("expt-run-dialog-title").textContent = "Run " + row.run;
     pointClock("expt-run-clock", "runs/" + row.run + "-" + row.kind);
     $("expt-run-dialog-about").textContent = row.title || "";
+    // What an empty name reads as.
+    $("expt-run-name").placeholder = row.title || "";
     Object.entries(runDialog.shown).forEach(function ([name, value]) {
       setRunDialogField(name, value);
     });
     const off = !state.writable;
     [
-      "expt-run-sample", "expt-run-new-sample", "expt-run-condition",
-      "expt-run-used", "expt-run-note", "expt-run-save",
+      "expt-run-name", "expt-run-sample", "expt-run-new-sample",
+      "expt-run-condition", "expt-run-used", "expt-run-note", "expt-run-save",
     ].forEach(function (id) {
       $(id).disabled = off;
     });
