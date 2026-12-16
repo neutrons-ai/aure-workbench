@@ -40,7 +40,7 @@ machine: its runs, its samples and its fits.
    enter the code it prints in the browser page that opens. It then makes the
    project in a new folder, `IPTS-34567/`, holding the experiment's samples
    and its fits, and opens its Experiment page in your browser. Reduced data
-   is copied when you choose it: `nrw tiled pull --data --runs RUN`. `Ctrl-C` in the terminal stops the server.
+   is copied when you choose it: on the Experiment page's **On Tiled** panel, or with `nrw tiled pull --data --runs RUN`. `Ctrl-C` in the terminal stops the server.
 
 3. **Open the folder in VS Code** when you want to work on the analysis with
    Claude Code or GitHub Copilot: **File → Open Folder…**, or from the project

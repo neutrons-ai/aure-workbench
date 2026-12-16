@@ -1759,6 +1759,8 @@ def _pull_measurements(
     replace_rebuilt: bool = False,
     dry_run: bool,
     yes: bool,
+    say: Callable[..., None] = click.secho,
+    confirm: Callable[[list[str]], None] | None = None,
 ) -> None:
     """The files of each measurement one of *runs* is of, of one reduction:
     each the data folder lacks copied in, and each it holds of an earlier
@@ -1772,6 +1774,10 @@ def _pull_measurements(
     reduction is copied only once the person says so (*yes* for a script):
     the folder then holds both, which the Experiment page asks a person to
     settle.
+
+    What it does is said through *say* (``click.secho``'s arguments); the
+    second reduction is asked of *confirm*, given what it warns of, which
+    raises to copy nothing; a question in the terminal when ``None``.
     """
     from nr_workbench.tiled.data import AUTOREDUCTION, REDUCED
     from nr_workbench.tiled.manifest import chosen_reduction, held_reductions, refresh
@@ -1812,7 +1818,7 @@ def _pull_measurements(
             raise click.ClickException(
                 f"Tiled holds no reduced file of run(s) {said}: nothing was copied."
             )
-        click.echo(f"Tiled holds no reduced file of run(s) {said}.")
+        say(f"Tiled holds no reduced file of run(s) {said}.")
     planned: dict[str, list[Any]] = {"copy": [], "replace": [], "rebuilt": []}
     second: list[str] = []
     for first, measurement in sorted(chosen.items()):
@@ -1825,6 +1831,7 @@ def _pull_measurements(
             f"({REDUCTION_SAID[name]})",
             files,
             sorted_out,
+            say=say,
         )
         for kind, kept in planned.items():
             kept += sorted_out[kind]
@@ -1835,14 +1842,17 @@ def _pull_measurements(
             )
     if second:
         for line in second:
-            click.secho(f"  ! {line}", fg="yellow")
-        click.echo(
+            say(f"  ! {line}", fg="yellow")
+        say(
             "    The data folder then holds both reductions of it, and the "
             "Experiment page asks which to use."
         )
         if not (yes or dry_run):
-            click.confirm("Copy the second reduction too?", abort=True)
-    _carry_out(project, experiment, folder, planned, dry_run=dry_run)
+            if confirm is None:
+                click.confirm("Copy the second reduction too?", abort=True)
+            else:
+                confirm(second)
+    _carry_out(project, experiment, folder, planned, dry_run=dry_run, say=say)
 
 
 def _sorted_out(
@@ -1890,7 +1900,13 @@ _LEFT = {
 REBUILT_ASIDE = ".rebuilt"
 
 
-def _said(heading: str, files: list[Any], sorted_out: dict[str, list[Any]]) -> None:
+def _said(
+    heading: str,
+    files: list[Any],
+    sorted_out: dict[str, list[Any]],
+    *,
+    say: Callable[..., None] = click.secho,
+) -> None:
     """What a pull does with *files*, after *heading*, which says from where
     to where."""
     copy, stale, left = sorted_out["copy"], sorted_out["replace"], sorted_out["left"]
@@ -1902,15 +1918,15 @@ def _said(heading: str, files: list[Any], sorted_out: dict[str, list[Any]]) -> N
         line += f", {len(stale)} of them of an earlier reduction: replaced"
     if rebuilt:
         line += f", {len(rebuilt)} of them rebuilt from the monitor: replaced"
-    click.echo(line)
+    say(line)
     for file in copy:
-        click.echo(f"  + {file.name}")
+        say(f"  + {file.name}")
     for file in stale:
-        click.echo(f"  ~ {file.name}  (reduced again on Tiled)")
+        say(f"  ~ {file.name}  (reduced again on Tiled)")
     for file in rebuilt:
-        click.echo(f"  ~ {file.name}  (rebuilt here: moved to {REBUILT_ASIDE}/)")
+        say(f"  ~ {file.name}  (rebuilt here: moved to {REBUILT_ASIDE}/)")
     for file, state in left:
-        click.echo(f"  = {file.name}  ({_LEFT[state]})")
+        say(f"  = {file.name}  ({_LEFT[state]})")
 
 
 def _node_at(experiment: Any, path: str) -> Any:
@@ -1958,6 +1974,7 @@ def _carry_out(
     sorted_out: dict[str, list[Any]],
     *,
     dry_run: bool,
+    say: Callable[..., None] = click.secho,
 ) -> None:
     """Do what *sorted_out* says (:func:`_sorted_out`): copy each file on
     Tiled the data folder lacks; replace each it holds of an earlier reduction
@@ -1978,14 +1995,14 @@ def _carry_out(
     if not (copy or stale or rebuilt):
         return
     if dry_run:
-        click.echo("Nothing copied (--dry-run).")
+        say("Nothing copied (--dry-run).")
         return
     # What a file here is replaced by, and whether, is Tiled's to say now:
     # the manifest, which anything in the project may write, only listed it.
     fresh = _read_again(experiment, [*stale, *rebuilt])
     for file in stale:
         if file.name not in fresh or state_of(fresh[file.name], folder) != RE_REDUCED:
-            click.echo(
+            say(
                 f"  = {file.name}  (not replaced: Tiled, read again, does not "
                 "have its bytes as an earlier reduction)"
             )
@@ -1999,7 +2016,7 @@ def _carry_out(
         written = pull(
             [Missing(f.name, _node_at(experiment, f.path)) for f in copy], folder
         )
-        click.echo(f"Copied {len(written)} file(s) into {folder}.")
+        say(f"Copied {len(written)} file(s) into {folder}.")
     renewed: dict[str, frozenset[str]] = {}
     if stale:
         earlier = {f.name: frozenset(f.earlier) for f in stale}
@@ -2010,9 +2027,7 @@ def _carry_out(
             ],
             folder,
         )
-        click.echo(
-            f"Replaced {len(replaced)} file(s) of an earlier reduction in {folder}."
-        )
+        say(f"Replaced {len(replaced)} file(s) of an earlier reduction in {folder}.")
         renewed.update({name: earlier[name] for name in replaced})
     if rebuilt:
         held = {f.name: sha256_of(folder / f.name) for f in rebuilt}
@@ -2029,7 +2044,7 @@ def _carry_out(
             folder,
             aside=folder / REBUILT_ASIDE,
         )
-        click.echo(
+        say(
             f"Replaced {len(replaced)} rebuilt file(s) with Tiled's; they are in "
             f"{folder / REBUILT_ASIDE}."
         )
@@ -2039,10 +2054,10 @@ def _carry_out(
     try:
         refreshed = refresh_copies(project, renewed, folder)
     except (ApplyBusy, ApplyRefused) as exc:
-        click.echo(f"The samples' copies were not refreshed: {exc}")
+        say(f"The samples' copies were not refreshed: {exc}")
         return
     for sample, name in refreshed:
-        click.echo(f"  samples/{sample}: its copy of {name} refreshed")
+        say(f"  samples/{sample}: its copy of {name} refreshed")
 
 
 def _pull_fits(

@@ -208,7 +208,9 @@ After that, what was changed here only is pushed at once, signed and logged,
 as `nrw tiled push` would, unless the record changed on Tiled in the moment
 since it was read: the next check then shows it as a conflict. What was
 changed on Tiled is offered, not taken: the nav bar says how many updates or
-conflicts there are, the Experiment page's **Tiled** panel lists them, and
+conflicts there are (and how many measurements on Tiled are new here, which
+the **On Tiled** panel lists: below), the Experiment page's **Tiled** panel
+lists them, and
 marks each such sample and run. **Pull updates** takes every update; a record
 changed on both sides in different fields is written with both changes, here
 and on Tiled. A conflict -- one field changed on both sides -- waits for
@@ -492,8 +494,27 @@ What was read of Tiled is kept in `.nrw/cache/tiled-reduced.json`, never
 pushed: each run's reductions, the newest one's files with their sha256 and
 those of the earlier reductions, and each measurement as compared with the
 data folder at that read. Each `nrw tiled data` and `pull --data` reads again
-only the runs whose `latest` moved. `nrw tiled status` says which files a
-pull would copy, before it is run.
+only the runs whose `latest` moved, and so does each check `nrw serve` makes
+while a page is open. `nrw tiled status` says which files a pull would copy,
+before it is run.
+
+**On the Experiment page.** The nav bar's Tiled badge also counts the
+measurements on Tiled none of whose files are here yet, an excluded one not
+counted. The **On Tiled** panel lists each measurement that is new here,
+partly here, rebuilt here from the monitor's report, or re-reduced since it
+was pulled, with its runs, its reduction and how many of its segments Tiled
+holds; the reduction and the combined file are chosen above the list, as
+`--reduction` and `--combined` choose them. Tick measurements, then **Pull**
+copies their files as `nrw tiled pull --data --run` does, and **Replace**
+moves a measurement's rebuilt files to `.rebuilt/` and copies Tiled's, as
+`--replace-rebuilt` does; what the pull did is shown under the list. A
+second reduction is copied only after **Copy the second reduction too**. The
+files land in the data folder; the page lists them, and applies those of a
+measurement already in a sample to `samples/` as it notices them there. **Exclude** and **Include** set the measurement's
+`include` in the catalog, whether its files are here or not: a measurement
+excluded may still be pulled, by a person or by nr-watcher, and is kept out
+of the samples. The panel is shown on a server bound to this machine, which
+reads Tiled with your login.
 
 **Pulling the catalog.** `pull --context` writes Tiled's runs, samples and
 experiment context into this project's catalog: a record the catalog lacks is

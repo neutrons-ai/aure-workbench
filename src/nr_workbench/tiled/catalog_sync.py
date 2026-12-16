@@ -12,6 +12,12 @@ An experiment whose catalog Tiled does not hold yet is shared only when the
 person asks (:meth:`CatalogSync.share`): its first push makes every record
 readable by everyone on the experiment.
 
+Each check also reads what Tiled holds of the experiment's reduced files, into
+the manifest (:mod:`nr_workbench.tiled.manifest`), and says how many
+measurements are new here, rebuilt here, or reduced again since pulled. The
+page lists them (:meth:`CatalogSync.data`) and pulls those the person ticks
+(:meth:`CatalogSync.pull_data`), as ``nrw tiled pull --data --run`` does.
+
 A background thread checks every :data:`CHECK_SECONDS` while a page is open,
 and soon after each save. It runs only on a server bound to this machine that
 may write, with a Tiled server and an IPTS set: it reads and writes Tiled with
@@ -66,6 +72,23 @@ class NotSetUp(SyncRefused):
     """No IPTS: nothing on Tiled to sync with."""
 
 
+class SecondReduction(SyncRefused):
+    """A pull would copy a measurement's second reduction beside the one
+    here: nothing was copied, until the person says so.
+
+    Attributes:
+        warned: What it would copy beside what, a line per measurement.
+    """
+
+    def __init__(self, warned: list[str]) -> None:
+        super().__init__(
+            "The data folder would then hold two reductions of a measurement: "
+            + "; ".join(warned)
+            + ". Nothing was copied."
+        )
+        self.warned = warned
+
+
 class CatalogSync:
     """The catalog and Tiled, kept in step.
 
@@ -95,6 +118,9 @@ class CatalogSync:
         self.clock = clock
         self.on_pulled = on_pulled
         self._lock = threading.Lock()
+        # Pulls of reduced files, one at a time; apart from the checks, which
+        # must never wait on a download.
+        self._pull_lock = threading.Lock()
         self._start_lock = threading.Lock()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
@@ -210,6 +236,7 @@ class CatalogSync:
 
         tiled = self._connect()
         with talking(tiled.url, library()):
+            data = self._data(tiled)
             catalog = ParquetCatalogStore.for_project(self.root).load()
             remote = read_remote(tiled.experiment, path=tiled.path)
             if remote.node is None and not share:
@@ -217,6 +244,7 @@ class CatalogSync:
                     UNSHARED,
                     "Tiled holds no catalog of this experiment yet. Shared, "
                     "every record here can be read by everyone on the experiment.",
+                    data=data,
                 )
             base = SyncBase(self.root, tiled.where)
             found = states(catalog, remote, base.load(), base.revs())
@@ -229,7 +257,8 @@ class CatalogSync:
             base.record(agreed(found), held(catalog, remote), here_revs(catalog))
             return _summary(
                 states(catalog, remote, base.load(), base.revs())
-                + self._check_fits(tiled)
+                + self._check_fits(tiled),
+                data=data,
             )
 
     def _check_fits(self, tiled: _Tiled, *, share: bool = False) -> list[Any]:
@@ -284,6 +313,161 @@ class CatalogSync:
                 self._check_fits(tiled, share=True)
             self._checked = None
         return self.check(force=True)
+
+    # ------------------------------------------------------------------
+    # The reduced files
+    # ------------------------------------------------------------------
+
+    def data(
+        self, *, reduction: str | None = None, combined: bool | None = None
+    ) -> dict[str, Any]:
+        """What Tiled holds of the experiment's reduced files, measurement by
+        measurement, against the data folder, as ``nrw tiled data --json``
+        lists it; each measurement with its catalog record's ``include`` and
+        ``rev``.
+
+        Args:
+            reduction: The reduction to list (``partial`` or
+                ``autoreduction``); ``[tiled.pull]``'s when ``None``, and a
+                measurement's files here say which.
+            combined: Whether its combined file counts; ``[tiled.pull]``'s
+                when ``None``.
+
+        Raises:
+            SyncRefused: The server does not sync, or the project's settings
+                or catalog cannot be read.
+            TiledSyncError: Tiled could not be read.
+        """
+        if not self.enabled:
+            raise SyncRefused(self._status["message"])
+        import click
+
+        from nr_workbench.tiled.server import library, talking
+
+        tiled = self._connect()
+        with talking(tiled.url, library()):
+            try:
+                return self._listing(tiled, reduction=reduction, combined=combined)
+            except click.ClickException as exc:
+                raise SyncRefused(exc.message) from None
+
+    def pull_data(
+        self,
+        runs: Collection[int],
+        *,
+        reduction: str | None = None,
+        combined: bool | None = None,
+        replace_rebuilt: bool = False,
+        yes: bool = False,
+    ) -> dict[str, Any]:
+        """Pull the measurements *runs* are of into the data folder, as
+        ``nrw tiled pull --data --run`` does: each file it lacks copied, each
+        of an earlier reduction replaced, and with *replace_rebuilt* each
+        rebuilt from the monitor moved to ``.rebuilt/``; each sample's copy
+        unchanged since nrw copied it follows. The catalog is not applied
+        here: the page's poller applies a sample whose files changed.
+
+        Returns:
+            ``said``, what the pull said, line by line, and ``status``, a
+            check's after it.
+
+        Raises:
+            SecondReduction: It would copy a measurement's second reduction,
+                and *yes* is not given; nothing was copied.
+            SyncRefused: The server does not sync, the data folder is not one
+                nrw can write, or Tiled holds none of the runs' files.
+            TiledSyncError: Tiled could not be read, or a file not copied;
+                the message says what was copied before it.
+        """
+        if not self.enabled:
+            raise SyncRefused(self._status["message"])
+        import click
+
+        from nr_workbench.commands.tiled_cmd import _pull_folder, _pull_measurements
+        from nr_workbench.tiled.server import library, talking
+
+        said: list[str] = []
+
+        def say(message: str = "", **_style: Any) -> None:
+            said.append(message)
+
+        def confirm(warned: list[str]) -> None:
+            raise SecondReduction(warned)
+
+        folder, why = _pull_folder(self.root, None)
+        if folder is None:
+            raise SyncRefused(why)
+        with self._pull_lock:
+            tiled = self._connect(data_sources=True)
+            with talking(tiled.url, library()):
+                try:
+                    _pull_measurements(
+                        self.root,
+                        tiled.experiment,
+                        folder,
+                        tiled.path,
+                        tiled.address,
+                        runs=tuple(runs),
+                        reduction=reduction,
+                        combined=combined,
+                        replace_rebuilt=replace_rebuilt,
+                        dry_run=False,
+                        yes=yes,
+                        say=say,
+                        confirm=confirm,
+                    )
+                except click.ClickException as exc:
+                    raise SyncRefused(exc.message) from None
+            self._checked = None
+        return {"said": said, "status": self.check(force=True)}
+
+    def _listing(
+        self,
+        tiled: _Tiled,
+        *,
+        reduction: str | None = None,
+        combined: bool | None = None,
+    ) -> dict[str, Any]:
+        from nr_workbench.commands.tiled_cmd import data_listing
+        from nr_workbench.experiment.model import RunKey
+        from nr_workbench.experiment.store import ParquetCatalogStore
+
+        found = data_listing(
+            self.root,
+            tiled.experiment,
+            tiled.address,
+            reduction=reduction,
+            combined=combined,
+        )
+        catalog = ParquetCatalogStore.for_project(self.root).load()
+        for measurement in found["measurements"]:
+            entry = catalog.runs.get(RunKey(measurement["run"]))
+            measurement["include"] = entry.include if entry is not None else True
+            measurement["rev"] = entry.rev if entry is not None else 0
+        return found
+
+    def _data(self, tiled: _Tiled) -> dict[str, Any]:
+        """How many measurements Tiled holds that are new here, rebuilt here,
+        or reduced again since pulled, an excluded one not counted; the
+        manifest refreshed on the way. A failure is said in it, not raised:
+        the catalog's check goes on."""
+        import click
+
+        from nr_workbench.tiled.manifest import NEW, RE_REDUCED_SINCE, REBUILT_HERE
+
+        try:
+            found = self._listing(tiled)
+        except click.ClickException as exc:
+            return {"error": exc.message}
+        except Exception as exc:  # noqa: BLE001 - the catalog's check goes on
+            _LOG.warning("Reading the reduced files on Tiled: %s", exc)
+            return {"error": f"The reduced files on Tiled could not be read: {exc}"}
+        used = [m for m in found["measurements"] if m["include"]]
+        return {
+            "new": sum(m["state"] == NEW for m in used),
+            "rebuilt": sum(m["state"] == REBUILT_HERE for m in used),
+            "re_reduced": sum(m["state"] == RE_REDUCED_SINCE for m in used),
+        }
 
     # ------------------------------------------------------------------
     # Taking Tiled's changes
@@ -527,7 +711,7 @@ class CatalogSync:
                 continue
             self.check(force=True)
 
-    def _connect(self) -> _Tiled:
+    def _connect(self, *, data_sources: bool = False) -> _Tiled:
         from nr_workbench.project.config import load_config
         from nr_workbench.tiled.context import CONTEXT
         from nr_workbench.tiled.server import (
@@ -544,7 +728,7 @@ class CatalogSync:
         if not ipts:
             raise NotSetUp("nrw.toml names no IPTS, so no experiment on Tiled.")
         chosen = server(self.root)
-        client = connect(self.root)
+        client = connect(self.root, data_sources=data_sources)
         path = chosen.experiment_path(ipts)
         with talking(chosen.url, library()):
             experiment = experiment_node(client, path)
@@ -650,14 +834,15 @@ def _status(state: str, message: str, **more: Any) -> dict[str, Any]:
         "records": {},
         "rebuild": [],
         "share_fits": [],
+        "data": None,
         **more,
     }
 
 
-def _summary(found: list[Any]) -> dict[str, Any]:
+def _summary(found: list[Any], *, data: dict[str, Any] | None = None) -> dict[str, Any]:
     """The status a check ends with: each record's state, what Tiled's
     updates change, and each conflict's fields, here, on Tiled, and as both
-    last agreed."""
+    last agreed; and *data*, how the reduced files on Tiled stand here."""
     from nr_workbench.tiled.fit_sync import PREFIX
     from nr_workbench.tiled.sync import BOTH, CONFLICT, THEIRS, YOURS
 
@@ -723,6 +908,7 @@ def _summary(found: list[Any]) -> dict[str, Any]:
         records={s.name: s.state for s in found},
         rebuild=only_on_tiled,
         share_fits=share_fits,
+        data=data,
     )
 
 

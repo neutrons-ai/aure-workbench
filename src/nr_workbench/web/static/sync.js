@@ -2,7 +2,8 @@
  * kept up to date, and NRWSync for a page that shows more of it.
  *
  * The server checks Tiled in the background while a page is open
- * (tiled/catalog_sync.py). This asks for its last answer every half minute, and has it
+ * (tiled/catalog_sync.py): the catalog, and how many measurements Tiled holds
+ * that are new here. This asks for its last answer every half minute, and has it
  * check again when the page comes back into view. Every value is set as text.
  */
 "use strict";
@@ -29,14 +30,27 @@
     indicator.classList.toggle("d-none", !shown);
     if (!shown) return;
     let text = shown[0];
+    let colour = shown[1];
     if (status.state === "updates") text = "Tiled: " + status.updates.length + " update(s)";
     if (status.state === "conflicts") {
       text = "Tiled: " + status.conflicts.length + " conflict(s)";
     }
+    // Measurements on Tiled none of whose files are here yet.
+    const fresh = status.data && status.data.new;
+    if (fresh) {
+      const measurements = fresh + " new measurement(s)";
+      if (status.state === "in-sync") {
+        text = "Tiled: " + measurements;
+        colour = "text-bg-info";
+      } else {
+        text += " · " + measurements;
+      }
+    }
     const badge = indicator.querySelector(".badge");
-    badge.className = "badge " + shown[1];
+    badge.className = "badge " + colour;
     badge.textContent = text;
-    indicator.title = status.message + (status.checked_at ? " (checked " + status.checked_at + ")" : "");
+    indicator.title = status.message + (status.checked_at ? " (checked " + status.checked_at + ")" : "") +
+      (status.data && status.data.error ? " " + status.data.error : "");
     listeners.forEach(function (listener) {
       listener(status);
     });

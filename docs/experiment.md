@@ -139,7 +139,8 @@ never more than ten minutes, then stops, along with any `claude` it started.
 By default the page watches `incoming/`, a folder in the project that `nrw
 init` creates. `nrw tiled pull --data` copies the experiment's reduced files
 into it from Tiled (`nrw tiled data` lists them by measurement, and `--run
-RUN` pulls one), and a file copied there by hand counts the same. Git
+RUN` pulls one; the page's **On Tiled** panel does both), and a file copied
+there by hand counts the same. Git
 ignores what lands in it: each sample's own copy, in `samples/<id>/data/`, is
 the one committed. A relative location is read from the project folder, so it
 names the same folder on every machine.
