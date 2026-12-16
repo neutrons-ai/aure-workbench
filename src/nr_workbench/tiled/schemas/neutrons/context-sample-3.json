@@ -15,10 +15,11 @@
     },
     "title": {
       "type": "string",
-      "description": "A short title for the sample.",
+      "description": "A short title for the sample. One line, without `|`.",
       "x-writers": [
         "*"
-      ]
+      ],
+      "pattern": "^[^|\\r\\n]*$"
     },
     "description": {
       "type": "string",

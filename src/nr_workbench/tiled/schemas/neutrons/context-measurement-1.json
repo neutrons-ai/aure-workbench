@@ -38,17 +38,19 @@
     },
     "measurement_type": {
       "type": "string",
-      "description": "What kind of measurement, such as `full Q`.",
+      "description": "What kind of measurement, such as `full Q`. One line, without `|`: `sample.md` lists it in a table, whose columns `|` separates.",
       "x-writers": [
         "*"
-      ]
+      ],
+      "pattern": "^[^|\\r\\n]*$"
     },
     "condition": {
       "type": "string",
-      "description": "What it was measured under, such as `OCV`.",
+      "description": "What it was measured under, such as `OCV`. One line, without `|`: `sample.md` lists it in a table, whose columns `|` separates.",
       "x-writers": [
         "*"
-      ]
+      ],
+      "pattern": "^[^|\\r\\n]*$"
     },
     "include": {
       "type": "boolean",
@@ -66,10 +68,11 @@
     },
     "name": {
       "type": "string",
-      "description": "The measurement's name, as the experimenter gives it; empty, it reads as the title of its first run, in the facility's record of that run (`context/runs/<run>`).",
+      "description": "The measurement's name, as the experimenter gives it; empty, it reads as the title of its first run, in the facility's record of that run (`context/runs/<run>`). One line.",
       "x-writers": [
         "*"
-      ]
+      ],
+      "pattern": "^[^\\r\\n]*$"
     },
     "ipts": {
       "type": "string",

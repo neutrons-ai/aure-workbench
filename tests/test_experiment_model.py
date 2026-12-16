@@ -224,6 +224,13 @@ def test_a_measurements_name_is_one_line() -> None:
         assign(Catalog(), 218386, name="Cu/Pt\nat OCV")
 
 
+def test_a_measurements_name_may_hold_what_sample_md_would_refuse() -> None:
+    """It is in no table and in no file but the catalog."""
+    named = assign(Catalog(), 218386, name="Cu | Ti <!-- first -->")
+
+    assert named.runs[RunKey(218386)].name == "Cu | Ti <!-- first -->"
+
+
 def test_clean_title_snapshot_trims_and_never_refuses() -> None:
     """The title comes from the instrument; refusing it would block the edit."""
     assert clean_title_snapshot(" CuPt_d8-THF-218386-1.\n") == "CuPt_d8-THF-218386-1."

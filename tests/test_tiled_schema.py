@@ -191,6 +191,26 @@ def test_any_app_may_name_a_measurement() -> None:
     assert fields["name"][WRITERS] == [ANY_WRITER]
 
 
+@pytest.mark.parametrize(
+    ("spec", "field", "value", "kept"),
+    [
+        (("context-measurement", "1"), "condition", "CA | 1 V", False),
+        (("context-measurement", "1"), "measurement_type", "full Q\nagain", False),
+        (("context-sample", "3"), "title", "Cu | Pt", False),
+        (("context-measurement", "1"), "name", "Cu/Ti | first OCV", True),
+        (("context-measurement", "1"), "name", "Cu/Ti\nfirst OCV", False),
+    ],
+)
+def test_the_facilitys_schemas_say_what_nrw_refuses_in_a_line_another_app_writes(
+    spec: tuple[str, str], field: str, value: str, kept: bool
+) -> None:
+    """Refused only when read back, it would stop every pull of the
+    experiment."""
+    fields = schema_of(spec, NEUTRONS)["properties"]
+
+    assert Draft202012Validator(fields[field]).is_valid(value) is kept
+
+
 def test_a_projects_measurements_have_no_name_there() -> None:
     """The isaac set's schemas came first, and stay as they are: a name
     another program wrote there is not read."""

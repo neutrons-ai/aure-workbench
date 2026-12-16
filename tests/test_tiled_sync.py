@@ -1871,14 +1871,14 @@ def test_on_the_facilitys_node_a_measurements_name_is_written_and_read_back(
     assert pushed(project).exit_code == 0
     measurement = experiment["context/measurements/234277-steady"]
     other = experiment["context/measurements/234280-steady"].metadata
-    measurement.metadata["name"] = "Cu/Ti, first OCV"
+    measurement.metadata["name"] = "Cu/Ti | first OCV"
 
     shown = nrw("pull", "--context", "--root", str(project), "--yes")
 
     assert shown.exit_code == 0, shown.output
     assert other["name"] == "", "empty: it reads as its first run's title"
     runs = ParquetCatalogStore.for_project(project).load().runs
-    assert runs[RunKey(234277)].name == "Cu/Ti, first OCV"
+    assert runs[RunKey(234277)].name == "Cu/Ti | first OCV", "a name is in no table"
 
 
 def test_a_colleague_on_the_facilitys_node_pulls_no_run_from_the_facilitys_records(

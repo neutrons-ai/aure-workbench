@@ -270,6 +270,8 @@ misread it:
 - **A second table with a Run column.**
 
 A run's notes may not hold `<!--`, `-->` or a table with a Run column either.
+A measurement's name is in no file but the catalog: it is one line, and may
+hold any of these.
 A heading line in them is kept: sample.md indents a note's lines under its
 run, where no reader takes one for a heading.
 

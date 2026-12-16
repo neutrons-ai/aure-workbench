@@ -169,7 +169,8 @@ Should one be built again, it implements `CatalogStore` above, and must:
   applies to the page's own edits: sample ids that are safe as folder names,
   one-line values without `|` or line breaks, and prose without headings or
   comment markers. Every one of these is written into `sample.md`, which people
-  and the unattended agent read as the sample's truth.
+  and the unattended agent read as the sample's truth. A measurement's name is
+  written into no file: it is one line, and may hold `|`.
 - **Answer within a deadline.** A page or command that waits for a service that
   stopped answering must fail after a timeout, and say which service.
 - **Never fall back to the project's files.** An edit meant for everyone must not
@@ -326,7 +327,9 @@ schema names is the program's that adds it. A push writes only the fields nrw
 may write, and writes nothing when it would change one it may not, naming
 it. Of a measurement, any program may write its sample, whether it is used,
 its type, condition, note and name; its links and nrw's bookkeeping are
-nrw's. A fit, its curation included, is nrw's alone.
+nrw's. A fit, its curation included, is nrw's alone. A line any program may
+write says in its schema, with a `pattern`, what nrw would refuse in it when
+pulled: a line break, and in a type, a condition or a sample's title, `|`.
 
 The two sets describe the same records. `neutrons` keeps at the top level
 the fields another program reads, named as the facility names them, and
