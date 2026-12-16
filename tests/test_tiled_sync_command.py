@@ -357,6 +357,87 @@ def test_a_record_changed_on_tiled_while_asked_is_not_pushed_and_said_so(
     assert experiment["context/samples/S1"].metadata["title"] == "Bob's"
 
 
+def test_a_push_leaves_a_record_changed_on_tiled_while_asked_and_says_so(
+    agreed: Path, experiment: FakeNode, monkeypatch
+) -> None:
+    """Checked before the question, a record could change before the write."""
+    import click
+
+    retitle(agreed, "Mine")
+
+    def meanwhile(*args, **kwargs):
+        changed_on_tiled(experiment, "samples/S1", title="Bob's")
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(agreed))
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 0 record(s)." in shown.output
+    assert (
+        "! samples/S1  (changed on Tiled while you were asked: left as Tiled has it)"
+    ) in shown.output
+    assert "Held back 1 record(s) changed on Tiled" in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Bob's"
+    again = pushed(agreed)
+    assert "! samples/S1  (changed on both sides: title)" in again.output
+
+
+def test_a_push_leaves_the_experiments_context_changed_on_tiled_while_asked(
+    project: Path, tiled: FakeTiled, experiment: FakeNode, monkeypatch
+) -> None:
+    import click
+
+    catalogued(project)
+    described(project, summary="Mine")
+    assert pushed(project).exit_code == 0
+    described(project, rev=1, notes="My notes")
+    head = experiment["context"]
+
+    def meanwhile(*args, **kwargs):
+        there = dict(head.metadata)
+        head.replace_metadata(
+            metadata={
+                **there,
+                "experiment": {**there["experiment"], "summary": "Bob's"},
+            }
+        )
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(project))
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 0 record(s)." in shown.output
+    assert "! the experiment's context  (changed on Tiled while you were asked" in (
+        shown.output
+    )
+    assert head.metadata["experiment"]["summary"] == "Bob's"
+    assert head.metadata["experiment"].get("notes") != "My notes"
+
+
+def test_an_overwrite_writes_over_a_change_made_while_asked(
+    agreed: Path, experiment: FakeNode, monkeypatch
+) -> None:
+    import click
+
+    retitle(agreed, "Mine")
+
+    def meanwhile(*args, **kwargs):
+        changed_on_tiled(experiment, "samples/S1", title="Bob's")
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(agreed), "--overwrite")
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 1 record(s)." in shown.output
+    assert experiment["context/samples/S1"].metadata["title"] == "Mine"
+
+
 def test_a_difference_with_no_base_is_not_called_a_change_on_both_sides(
     agreed: Path, experiment: FakeNode
 ) -> None:

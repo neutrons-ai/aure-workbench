@@ -574,7 +574,9 @@ def run_push(
     on Tiled changed since the two sides last agreed, or that differs when
     nothing says they agreed (:func:`~nr_workbench.tiled.sync.changed_on_tiled`),
     is held back and named, for ``nrw tiled sync``; ``--overwrite`` writes it
-    too. One confirmation covers both trees. ``--only`` narrows the push to
+    too. Each is looked at again as it is written: one changed on Tiled while
+    the person was asked is held back as well. One confirmation covers both
+    trees. ``--only`` narrows the push to
     one; ``--dry-run`` says what would be written, and writes nothing.
     """
     from nr_workbench.experiment.changelog import EXPERIMENT_RECORD
@@ -717,7 +719,7 @@ def run_push(
                 abort=True,
             )
         if writes_context and context_plan is not None and catalog is not None:
-            _push_context(
+            held_back += _push_context(
                 project,
                 experiment,
                 remote,
@@ -729,6 +731,7 @@ def run_push(
                 url=chosen.url,
                 pushed_as=pushed_as,
                 where=f"{place}/{CONTEXT}",
+                overwrite=overwrite,
             )
         elif remote is not None and catalog is not None:
             # Only fits to write: the catalog's records were compared all the
@@ -743,6 +746,7 @@ def run_push(
                 path=path,
                 url=chosen.url,
                 tree=ANALYSIS_TREE,
+                unless_moved=not overwrite,
             )
             from nr_workbench.provenance.changes import log_pushed
 
@@ -752,6 +756,9 @@ def run_push(
                 f"{place}/{ANALYSIS}",
             )
             click.echo(f"Pushed {len(written)} fit(s) to {ANALYSIS}/.")
+            moved = _moved(planned_fits, written, lambda r: r.path)
+            _echo_moved(moved)
+            held_back += len(moved)
             _keep_fits_agreed(project, place, experiment)
     _say_held_back(held_back)
 
@@ -770,6 +777,28 @@ def _held_back(
         else:
             kept.append(item)
     return kept, held
+
+
+def _moved(
+    planned: list[Any], written: list[Any], name_of: Callable[[Any], str]
+) -> list[str]:
+    """The name, by *name_of*, of each record of *planned* a push meant to
+    write and left: its copy on Tiled changed after it was read."""
+    wrote = {name_of(item.record) for item in written}
+    return [
+        name_of(item.record)
+        for item in _changes(planned)
+        if name_of(item.record) not in wrote
+    ]
+
+
+def _echo_moved(names: list[str]) -> None:
+    """Each record a push left because it changed on Tiled after it was
+    read (:func:`_moved`)."""
+    for name in names:
+        click.echo(
+            f"  ! {name}  (changed on Tiled while you were asked: left as Tiled has it)"
+        )
 
 
 def _say_held_back(count: int) -> None:
@@ -934,10 +963,17 @@ def _push_context(
     url: str,
     pushed_as: str | None,
     where: str,
-) -> None:
+    overwrite: bool = False,
+) -> int:
     """Write the catalog's records that differ to ``context/``, each signed
     with who pushed it, log each one written in the catalog's log, and keep
-    each as what both sides now hold."""
+    each as what both sides now hold.
+
+    Unless *overwrite*, a record, or the experiment's context, whose copy on
+    Tiled changed after *remote* was read is left as Tiled has it, and named.
+    Returns how many were left.
+    """
+    from nr_workbench.experiment.changelog import EXPERIMENT_RECORD
     from nr_workbench.tiled.sync import held, here_revs, push_catalog
 
     written, alike = push_catalog(
@@ -952,10 +988,18 @@ def _push_context(
         url=url,
         pushed_as=pushed_as,
         where=where,
+        unless_moved=not overwrite,
     )
     _keep_base(project, where, alike, held(catalog, remote), here_revs(catalog))
-    also = " and the experiment's context" if context_plan.writes else ""
+    shown = _shown_in(path)
+    moved = _moved(planned, written, lambda r: shown(r.path))
+    wrote_context = context_plan.writes and EXPERIMENT_RECORD in alike
+    if context_plan.writes and not wrote_context:
+        moved.insert(0, "the experiment's context")
+    also = " and the experiment's context" if wrote_context else ""
     click.echo(f"Pushed {len(written)} record(s){also}.")
+    _echo_moved(moved)
+    return len(moved)
 
 
 def _fit_on_tiled(experiment: Any, fit: str, where: str) -> tuple[str, str, Any]:

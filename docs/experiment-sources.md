@@ -392,10 +392,12 @@ record, a fit or the experiment's context whose copy on Tiled changed since
 the two sides last agreed (see below), or that differs when nothing says they
 agreed, is held back: the push names it, marked as `status` marks it, and
 points to `nrw tiled sync`, which takes Tiled's change and keeps this
-project's. `--overwrite` writes it over Tiled's copy all the same. A record
-only Tiled holds is left, and `status` names it. A record's revision and the time of its
-last edit are this project's own, and are left out when it is compared: a
-record pulled from Tiled matches Tiled's copy. `--dry-run` says what would be
+project's. Each record is looked at again as it is written: one changed on
+Tiled while the push asked whether to write is held back too, and named
+after the write. `--overwrite` writes it over Tiled's copy all the same. A
+record only Tiled holds is left, and `status` names it. A record's revision
+and the time of its last edit are this project's own, and are left out when
+it is compared: a record pulled from Tiled matches Tiled's copy. `--dry-run` says what would be
 written, and Tiled keeps each version a write replaced: `nrw tiled history`
 lists a record's versions, and what changed between them. Each record a push
 writes says who wrote it: `pushed_by` (the login), `pushed_at`, and

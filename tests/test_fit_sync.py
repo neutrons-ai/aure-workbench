@@ -467,6 +467,28 @@ def test_a_push_holds_back_a_fit_changed_on_tiled(
     assert record(experiment)["files"]["NOTES.md"]["text"] == "Bob's notes"
 
 
+def test_a_push_leaves_a_fit_changed_on_tiled_while_asked(
+    shared: CatalogSync, project: Path, experiment: FakeNode, monkeypatch
+) -> None:
+    import click
+
+    notes(project).write_text("My notes")
+
+    def meanwhile(*args, **kwargs):
+        notes_on_tiled(experiment, "Bob's notes")
+        return True
+
+    monkeypatch.setattr(click, "confirm", meanwhile)
+
+    shown = nrw("push", "--root", str(project), "--only", "fits")
+
+    assert shown.exit_code == 0, shown.output
+    assert "Pushed 0 fit(s)" in shown.output
+    assert f"{A}  (changed on Tiled while you were asked" in shown.output
+    assert "Held back 1 record(s)" in shown.output
+    assert record(experiment)["files"]["NOTES.md"]["text"] == "Bob's notes"
+
+
 def test_a_record_of_the_fit_under_another_sample_is_not_this_fits(
     shared: CatalogSync, project: Path, experiment: FakeNode
 ) -> None:
