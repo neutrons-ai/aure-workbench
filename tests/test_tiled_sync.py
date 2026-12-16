@@ -30,11 +30,20 @@ KEY = "K" * 32
 #: The person's server: nrw has none built in.
 URL = "https://tiled.example.org"
 
+#: The node the fake's experiments are under: a project's, whose records are
+#: the isaac set's. Not nrw's default, so :func:`own_settings` names it.
+NODE = "projects/isaac"
 
-def own_settings(text: str) -> None:
+
+def own_settings(text: str, *, node: str | None = NODE) -> None:
     """The person's ``~/.nrw``, where the suite's isolation points it: naming
-    :data:`URL` as their server, then *text*, whose own ``TILED_URL`` wins."""
-    env_module.USER_ENV_PATH.write_text(f"TILED_URL={URL}\n{text}", encoding="utf-8")
+    :data:`URL` as their server and *node* as where its experiments are (none
+    when ``None``, so nrw's default applies), then *text*, whose own settings
+    win."""
+    named = f"TILED_EXPERIMENT_PATH={node}\n" if node is not None else ""
+    env_module.USER_ENV_PATH.write_text(
+        f"TILED_URL={URL}\n{named}{text}", encoding="utf-8"
+    )
     env_module.USER_ENV_PATH.chmod(0o600)
 
 
@@ -317,7 +326,7 @@ def http(request) -> Any:
 def on_tiled(fake: FakeTiled, ipts: str = "IPTS-00001", **node: Any) -> FakeNode:
     experiment = FakeNode(**node)
     experiment.share(fake.root.log)
-    fake.root["projects/isaac"].children[ipts] = experiment
+    fake.root[NODE].children[ipts] = experiment
     return experiment
 
 
@@ -347,17 +356,17 @@ def test_the_server_is_the_one_the_person_names(project: Path) -> None:
     assert chosen.source.endswith(".nrw")
 
 
-def test_the_experiments_are_under_projects_isaac_unless_the_person_names_another(
+def test_the_experiments_are_under_neutrons_ref_l_unless_the_person_names_another(
     project: Path,
 ) -> None:
-    own_settings("")
+    own_settings("", node=None)
     chosen = server(project)
 
     assert (chosen.experiments, chosen.experiments_source) == (
-        "projects/isaac",
+        "neutrons/REF_L",
         "nrw's default",
     )
-    assert chosen.experiment_path("IPTS-1") == "projects/isaac/IPTS-1"
+    assert chosen.experiment_path("IPTS-1") == "neutrons/REF_L/IPTS-1"
 
     own_settings("TILED_EXPERIMENT_PATH=/beamlines/ref_l/\n")
     chosen = server(project)

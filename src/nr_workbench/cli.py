@@ -935,7 +935,7 @@ def tiled_group() -> None:
     """Tiled: push the catalog and the fits, say what is there, pull them back.
 
     The server is TILED_URL, and its experiments are under
-    TILED_EXPERIMENT_PATH (projects/isaac by default), read as nrw's other
+    TILED_EXPERIMENT_PATH (neutrons/REF_L by default), read as nrw's other
     settings are; `nrw join` sets both. Each command acts with your login, so
     an agent is refused them all.
     """

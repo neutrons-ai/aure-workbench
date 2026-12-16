@@ -85,7 +85,7 @@ Rules a source must keep:
 **Where Tiled keeps an experiment.** On the facility server an experiment is
 a container another process makes: the facility's `neutrons/REF_L/IPTS-<n>/`,
 or a project's `projects/isaac/IPTS-<n>/` (`TILED_EXPERIMENT_PATH` names the
-node it is under, `projects/isaac` when none is named). The facility's keeps
+node it is under, `neutrons/REF_L` when none is named). The facility's keeps
 the reduced files in `reduced/<run>/`: a node per reduction of the run, named
 for its time, and `latest`, the newest, each holding that reduction's files
 as `bytes` nodes, sometimes in a folder (`new_reduction/`); nrw reads each
@@ -266,7 +266,7 @@ the fits are still pulled. With `--data`, either stops the pull.
 
 The server is `TILED_URL`, which has no default: until it is set, every
 `nrw tiled` command says so. The experiments are under
-`TILED_EXPERIMENT_PATH`, `projects/isaac` by default. `TILED_API_KEY` is sent
+`TILED_EXPERIMENT_PATH`, `neutrons/REF_L` by default. `TILED_API_KEY` is sent
 instead of a login when set. All three are read as nrw's other settings are,
 from the shell, the project's `.env`, `~/.nrw`, then `~/.aure`.
 

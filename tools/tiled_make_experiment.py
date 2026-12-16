@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Make an experiment's node on Tiled, ``projects/isaac/IPTS-<n>``, by hand.
+"""Make an experiment's node on Tiled, ``<experiments>/IPTS-<n>``, by hand.
 
-``projects/isaac`` is nrw's default; ``TILED_EXPERIMENT_PATH`` names another.
+``<experiments>`` is ``TILED_EXPERIMENT_PATH``, read as nrw reads it, or
+``neutrons/REF_L``, nrw's default, when none is named.
 
 A test tool for prototyping, not part of nrw: on the facility's server another
 process makes each experiment's node, and ``nrw tiled push`` and ``pull``
@@ -16,7 +17,7 @@ process may later want to make the same node.
 
 Without ``--create`` it makes nothing. It says the versions of the Tiled
 client here and of the server, who the server takes you to be, the tags of
-``projects/isaac``, of an experiment given with ``--like``, and of the
+``<experiments>``, of an experiment given with ``--like``, and of the
 experiment's node when it is there already, and what ``--create`` would make.
 ``--like`` shows the kind of tags an experiment carries: give the new one the
 same kind, with its own number, never another experiment's tag, which would

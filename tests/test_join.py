@@ -124,7 +124,7 @@ def test_what_is_not_an_address_is_refused_and_nothing_is_done(
     shown = joining(text)
 
     assert shown.exit_code == 1
-    assert f"{URL}/projects/isaac/IPTS-34567" in shown.output
+    assert f"{URL}/neutrons/REF_L/IPTS-34567" in shown.output
     assert not env_module.USER_ENV_PATH.exists()
     assert list(desk.iterdir()) == [] and served == [] and tiled.asked == []
 
@@ -221,18 +221,18 @@ def test_a_node_in_the_persons_settings_is_left_for_their_other_projects(
 
 
 def test_joining_a_project_under_another_node_asks_first_and_a_no_does_nothing(
-    project: Path, tiled: FakeTiled, served: list, monkeypatch
+    project: Path, tiled: FakeTiled, experiment: FakeNode, served: list, monkeypatch
 ) -> None:
-    logged_in_on_the_facilitys_node(tiled)
+    own_settings("", node=None)
     monkeypatch.chdir(project)
 
-    shown = joining(FACILITY, answers="n\n")
+    shown = joining(answers="n\n")
 
     assert shown.exit_code == 1
-    assert "This project's experiment is under projects/isaac (nrw's default)" in (
+    assert "This project's experiment is under neutrons/REF_L (nrw's default)" in (
         shown.output
     )
-    assert "moves it to neutrons/REF_L" in shown.output
+    assert "moves it to projects/isaac" in shown.output
     assert "Nothing was written or pulled." in shown.output
     assert not (project / ".env").exists() and served == []
 
@@ -404,7 +404,7 @@ def test_a_key_and_another_server_are_asked_about_in_one_question(
 def test_join_replaces_another_server_once_the_person_says_so(
     desk: Path, tiled: FakeTiled, experiment: FakeNode, served: list
 ) -> None:
-    own_settings("TILED_URL=https://other.example.org\n")
+    own_settings("TILED_URL=https://other.example.org\n", node=None)
 
     shown = joining(answers="y\n")
 

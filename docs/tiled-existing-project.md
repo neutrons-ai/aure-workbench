@@ -28,12 +28,12 @@ Skip this if you have done it before. Put the server in `~/.nrw`:
 TILED_URL=https://tiled.example.org
 ```
 
-When the experiment is on the facility's node, also put the node in the
+When the experiment is on a project's node, also put the node in the
 project's `.env`, in the project's folder (a project names none, and is
-under `projects/isaac`, otherwise):
+under the facility's `neutrons/REF_L`, otherwise):
 
 ```
-TILED_EXPERIMENT_PATH=neutrons/REF_L
+TILED_EXPERIMENT_PATH=projects/isaac
 ```
 
 then log in, choosing `globus` when asked which login:

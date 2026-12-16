@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 #: The node the experiments are under when ``TILED_EXPERIMENT_PATH`` names
 #: none. An experiment's own node is ``<it>/<IPTS>``; another process makes
 #: it, and its ``autoreduction/``.
-DEFAULT_EXPERIMENTS = "projects/isaac"
+DEFAULT_EXPERIMENTS = "neutrons/REF_L"
 
 #: A server's address, as the messages that ask for one show it.
 EXAMPLE_URL = "https://tiled.example.org"
@@ -87,7 +87,7 @@ class Server:
     key_source: str = ""
 
     def experiment_path(self, ipts: str) -> str:
-        """The experiment's own node on the server: ``projects/isaac/IPTS-1``."""
+        """The experiment's own node on the server: ``neutrons/REF_L/IPTS-1``."""
         return f"{self.experiments}/{ipts}"
 
     def address(self, ipts: str) -> str:
