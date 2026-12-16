@@ -231,6 +231,20 @@ def test_a_measurements_name_may_hold_what_sample_md_would_refuse() -> None:
     assert named.runs[RunKey(218386)].name == "Cu | Ti <!-- first -->"
 
 
+def test_a_measurements_segment_count_is_kept_and_zero_unsets_it() -> None:
+    counted = assign(Catalog(), 218386, segments=3)
+    unset = assign(counted, 218386, base_rev=1, segments=0)
+
+    assert counted.runs[RunKey(218386)].segments == 3
+    assert unset.runs[RunKey(218386)].segments is None
+
+
+@pytest.mark.parametrize("value", [-1, 2.5, "3", True])
+def test_a_measurements_segment_count_is_a_whole_number(value: object) -> None:
+    with pytest.raises(CatalogValidationError, match="segments must be"):
+        assign(Catalog(), 218386, segments=value)
+
+
 def test_clean_title_snapshot_trims_and_never_refuses() -> None:
     """The title comes from the instrument; refusing it would block the edit."""
     assert clean_title_snapshot(" CuPt_d8-THF-218386-1.\n") == "CuPt_d8-THF-218386-1."

@@ -341,6 +341,10 @@ class RunEntry:
             readers parse.
         name: The measurement's name, as the experimenter gives it; empty, it
             reads as its first run's title (:attr:`shown_name`).
+        segments: How many angle segments the measurement has, as a person or
+            a program says (``nrw experiment assign --segments``); ``None``
+            when nobody has said. When set, it is what a measurement's segments
+            are counted against, ahead of a reduced file's own plan.
         title: The run title from the file header, kept so the catalog reads
             sensibly without the data mount. Display only -- never rendered
             into the table, where it would sit beside the condition and blind
@@ -359,6 +363,7 @@ class RunEntry:
     include: bool = True
     note: str = ""
     name: str = ""
+    segments: int | None = None
     title: str = ""
     start_time: str = ""
     rev: int = 0
@@ -374,6 +379,7 @@ class RunEntry:
             self.include,
             self.note,
             self.name,
+            self.segments,
             self.title,
             self.start_time,
         )
@@ -484,7 +490,15 @@ def clean_experiment_field(name: str, value: Any) -> str:
 
 
 #: Run fields a person may change, and how each is checked.
-RUN_FIELDS = ("sample_id", "measurement", "condition", "include", "note", "name")
+RUN_FIELDS = (
+    "sample_id",
+    "measurement",
+    "condition",
+    "include",
+    "note",
+    "name",
+    "segments",
+)
 
 #: Run fields the page fills from the source, never typed by a person.
 RUN_SNAPSHOT_FIELDS = ("title", "start_time")
@@ -518,6 +532,15 @@ def _clean_run_field(name: str, value: Any) -> Any:
         return value
     if name == "note":
         return clean_prose("note", value, headings=False)
+    if name == "segments":
+        # None, or 0 from a form left empty, says nobody knows.
+        if value is None or value == 0:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise CatalogValidationError(
+                f"segments must be a whole number of at least 1, not {value!r}"
+            )
+        return value
     if name == "title":
         return clean_title_snapshot(value)
     if name == "start_time":

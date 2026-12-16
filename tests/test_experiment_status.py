@@ -95,6 +95,16 @@ def test_judge_a_run_short_of_its_plan_is_complete_and_says_so() -> None:
     assert "2 of 3 planned segments so far" in status.reason
 
 
+def test_judge_counts_against_the_catalogs_count_ahead_of_the_headers_plan() -> None:
+    """The catalog's count is a person's or a program's word; the header's
+    plan, the reduction's."""
+    short = judge(run_with([1, 2], n=2), planned=3)
+    unplanned = judge(run_with([1, 2, 3], n=None), planned=3)
+
+    assert short.complete and "2 of 3 planned segments so far" in short.reason
+    assert "all 3 planned" in unplanned.reason
+
+
 def test_judge_a_run_whose_header_plans_nothing_is_complete() -> None:
     """``_partial.txt`` headers carry no plan: copper-oxide's run 230588."""
     status = judge(run_with([1, 2, 3], n=None))

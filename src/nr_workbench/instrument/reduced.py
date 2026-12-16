@@ -151,6 +151,32 @@ def combined_filename(run: int) -> str:
     return f"REFL_{run}_combined_data_auto.txt"
 
 
+#: The combined curve the ``new_reduction`` pipeline registers on Tiled beside
+#: its ``_autoreduction.dat`` segments. The folder scan lists it as its
+#: measurement's combined curve, and a pull from Tiled copies one in only when
+#: asked; nothing fits it (:func:`fitting_names`), because AuRE calls every
+#: ``_autoreduction.dat`` file a segment.
+COMBINED_AUTOREDUCTION_RE = re.compile(
+    r"^REFL_(?P<run>\d+)_combined_autoreduction\.dat$"
+)
+
+
+def combined_autoreduction_filename(run: int) -> str:
+    """The exact filename the ``new_reduction`` pipeline gives a combined curve."""
+    return f"REFL_{run}_combined_autoreduction.dat"
+
+
+def canonical_combined_autoreduction(name: str) -> int | None:
+    """The run of a combined ``_autoreduction.dat`` curve, only if *name* is
+    exactly the one its pipeline writes (as :func:`canonical_name` holds the
+    others); ``None`` otherwise."""
+    match = COMBINED_AUTOREDUCTION_RE.match(name)
+    if match is None:
+        return None
+    run = int(match.group("run"))
+    return run if combined_autoreduction_filename(run) == name else None
+
+
 def canonical_name(name: str) -> ReducedName | int | None:
     """Parse *name* only if it is exactly a name the reduction would write.
 
@@ -206,8 +232,10 @@ def fitting_names(names: Iterable[str]) -> list[str]:
 
     Its angle segments; or its combined curve when it has no segments at all.
     The combined curve is a stitched convenience, fitted only when nothing
-    else exists -- the rule ``nrw model new`` follows. Here so that the files
-    apply copies into a sample are the files a fit of it will read.
+    else exists -- the rule ``nrw model new`` follows. A combined
+    ``_autoreduction.dat`` curve is never fitted: AuRE would read it as a
+    segment. Here so that the files apply copies into a sample are the files a
+    fit of it will read.
 
     Args:
         names: File names of one measurement.

@@ -9,9 +9,10 @@ A segment that lands later is more data for the same run, and the new file is
 copied beside the others (see :mod:`~nr_workbench.experiment.apply`). A fit
 made before it landed is flagged by ``nrw check`` (``run-gained-data``).
 
-The header's plan (:attr:`~nr_workbench.instrument.header.ReducedHeader.
-n_segments`), when it has one, only shapes the reason: "2 of 3 planned
-segments so far".
+How many segments the measurement has -- the catalog's count when a person
+or a program has given one, otherwise the header's plan
+(:attr:`~nr_workbench.instrument.header.ReducedHeader.n_segments`) -- only
+shapes the reason: "2 of 3 planned segments so far".
 
 A run whose files do not look like one measurement -- a segment missing or
 there twice, a subrun that does not follow, headers that disagree or name
@@ -60,12 +61,14 @@ class RunStatus:
         }
 
 
-def judge(run: SourceRun | None) -> RunStatus:
+def judge(run: SourceRun | None, *, planned: int | None = None) -> RunStatus:
     """Judge one run.
 
     Args:
         run: What the source lists for it, or ``None`` if only a feed has
             announced it.
+        planned: How many segments the catalog says it has; the header's plan
+            when ``None``.
 
     Returns:
         The status.
@@ -78,7 +81,8 @@ def judge(run: SourceRun | None) -> RunStatus:
     if run.problems:
         return RunStatus(NEEDS_LOOK, run.problems[0], complete=True)
 
-    planned = run.n_segments
+    if planned is None:
+        planned = run.n_segments
     if planned is not None and run.segments != tuple(range(1, planned + 1)):
         reason = (
             f"{len(run.segments)} of {planned} planned segments so far; the rest "

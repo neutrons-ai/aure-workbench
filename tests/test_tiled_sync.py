@@ -8,6 +8,7 @@ loads it (`library`), so nothing here needs it installed, or sends anything.
 
 from __future__ import annotations
 
+import copy
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1800,8 +1801,9 @@ SECOND_RUN = {
 }
 
 
-def titled(project: Path, run: int, **fields: str) -> None:
-    """Run *run*'s title, start time or name in the project's catalog."""
+def titled(project: Path, run: int, **fields: str | int) -> None:
+    """Run *run*'s title, start time, name or segment count in the project's
+    catalog."""
     from nr_workbench.experiment.model import RunChange, RunKey
     from nr_workbench.experiment.store import ParquetCatalogStore
 
@@ -1888,6 +1890,105 @@ def test_on_the_facilitys_node_a_measurements_name_is_written_and_read_back(
     assert other["name"] == "", "empty: it reads as its first run's title"
     runs = ParquetCatalogStore.for_project(project).load().runs
     assert runs[RunKey(234277)].name == "Cu/Ti | first OCV", "a name is in no table"
+
+
+@pytest.mark.parametrize("node", ["isaac", "facility"])
+def test_a_measurements_own_record_carries_no_segment_count(
+    project: Path, tiled: FakeTiled, node: str
+) -> None:
+    """Neither set has a place for it there: the facility's record of each
+    run says its place in its measurement, for any program to read."""
+    from nr_workbench.experiment.model import RunKey
+    from nr_workbench.experiment.store import ParquetCatalogStore
+
+    tiled.context.kept = True
+    catalogued(project)
+    titled(project, 234277, segments=3)
+    if node == "facility":
+        on_the_facilitys_node(project)
+        experiment = facility(tiled, REDUCTIONS)
+        record = "context/measurements/234277-steady"
+    else:
+        experiment = reduced(tiled, {SEGMENT: b"1", COMBINED: b"2"})
+        record = "context/runs/234277-steady"
+
+    assert pushed(project).exit_code == 0
+    written = experiment[record].metadata
+    assert "segments" not in written
+    written["segments"] = 7
+
+    shown = nrw("pull", "--context", "--root", str(project), "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    runs = ParquetCatalogStore.for_project(project).load().runs
+    assert runs[RunKey(234277)].segments == 3
+
+
+FIRST_SEGMENT = {"first_run": 234277, "segment": 1, "segments": 3}
+
+
+def with_both_runs(tiled: FakeTiled) -> FakeNode:
+    """The facility's node with its records of 234277's first two runs, and
+    of 234280, which says no measurement."""
+    experiment = with_the_facilitys_runs(facility(tiled, REDUCTIONS))
+    runs = experiment["context/runs"]
+    for key, record in {
+        "234277": {**FACILITYS_RUN, "measurement": FIRST_SEGMENT},
+        "234278": SECOND_RUN,
+        "234280": {"run": 234280, "title": "alone"},
+    }.items():
+        runs.children[key] = FakeNode(metadata=copy.deepcopy(record))
+    experiment.share(experiment.log)
+    return experiment
+
+
+def test_a_push_writes_the_segment_count_into_the_facilitys_records_of_the_runs(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """Analysis needs it right, and any program may write it there: each of
+    the measurement's runs says it, and nothing else of the record changes."""
+    tiled.context.kept = True
+    catalogued(project)
+    titled(project, 234277, segments=4)
+    titled(project, 234280, segments=1)
+    on_the_facilitys_node(project)
+    experiment = with_both_runs(tiled)
+
+    shown = pushed(project)
+
+    assert shown.exit_code == 0, shown.output
+    runs = experiment["context/runs"]
+    first, second = runs["234277"].metadata, runs["234278"].metadata
+    assert first["measurement"] == {"first_run": 234277, "segment": 1, "segments": 4}
+    assert second["measurement"] == {"first_run": 234277, "segment": 2, "segments": 4}
+    assert first["written_by"] == "nr-workbench"
+    assert first["title"] == "Cu/Ti on Si, OCV"
+    assert runs["234280"].metadata == {"run": 234280, "title": "alone"}, (
+        "a record that says no measurement is the facility's to make"
+    )
+    assert "measurement.segments 3 -> 4" in shown.output
+    assert "facility's record of run(s) 234277, 234278" in shown.output
+
+
+def test_a_push_of_the_segment_count_alone_is_a_push(
+    project: Path, tiled: FakeTiled
+) -> None:
+    tiled.context.kept = True
+    catalogued(project)
+    on_the_facilitys_node(project)
+    experiment = with_both_runs(tiled)
+    assert pushed(project).exit_code == 0
+    titled(project, 234277, segments=2)
+
+    dry = pushed(project, "--dry-run")
+    held = copy.deepcopy(experiment["context/runs/234277"].metadata)
+    shown = pushed(project)
+
+    assert "Nothing written (--dry-run)." in dry.output
+    assert held["measurement"]["segments"] == 3
+    assert shown.exit_code == 0, shown.output
+    assert "already holds" not in shown.output
+    assert experiment["context/runs/234277"].metadata["measurement"]["segments"] == 2
 
 
 def test_a_colleague_on_the_facilitys_node_pulls_no_run_from_the_facilitys_records(

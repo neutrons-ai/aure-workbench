@@ -1221,6 +1221,65 @@ class CopyEntry:
         }
 
 
+def refresh_copies(
+    root: Path, renewed: Mapping[str, Collection[str]], folder: Path
+) -> list[tuple[str, str]]:
+    """Copy each file the data folder holds anew into each sample whose copy
+    of it is unchanged since nrw copied it, and was of bytes the new ones
+    replace.
+
+    A pull that replaces a re-reduced file, or a rebuilt one, does this before
+    applying, so the samples' data stays one set with the folder's. Apply
+    alone keeps a copy whose source changed (:attr:`Action.SOURCE_CHANGED`).
+
+    Args:
+        root: The project.
+        renewed: Each file replaced in the data folder, by name: what the
+            bytes it replaced may hash to.
+        folder: The data folder.
+
+    Returns:
+        Each sample and file refreshed, in order.
+
+    Raises:
+        ApplyBusy: An apply is running.
+        ApplyRefused: A sample's copy record cannot be read.
+    """
+    refreshed: list[tuple[str, str]] = []
+    samples = ProjectLayout(root=Path(root)).samples_dir
+    with _applying(Path(root), wait=30.0):
+        for sample_dir in sorted(samples.iterdir()) if samples.is_dir() else []:
+            record = read_sources(sample_dir) if sample_dir.is_dir() else {}
+            changed = False
+            for name, old in renewed.items():
+                entry = record.get(name)
+                copy = sample_dir / "data" / STEADY_DIR / name
+                if (
+                    entry is None
+                    or entry.location != STEADY_DIR
+                    or entry.sha256 not in old
+                    or copy.is_symlink()
+                    or sha256_file_or_none(copy) != entry.sha256
+                ):
+                    continue
+                data = (folder / name).read_bytes()
+                atomic_write_bytes(copy, data)
+                # The source's identity of the new bytes is apply's to record:
+                # it reads them, finds the copy alike, and records it.
+                record[name] = dataclasses.replace(
+                    entry,
+                    sha256=hashlib.sha256(data).hexdigest(),
+                    size=len(data),
+                    source_version=None,
+                    copied_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                )
+                refreshed.append((sample_dir.name, name))
+                changed = True
+            if changed:
+                write_sources(sample_dir, record)
+    return refreshed
+
+
 def read_sources(sample_dir: Path) -> dict[str, CopyEntry]:
     """What nrw has copied into a sample, by file name. Empty if nothing yet.
 

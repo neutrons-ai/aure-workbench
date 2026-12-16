@@ -135,7 +135,8 @@ NEUTRONS_GUIDE: dict[str, Any] = {
         "context/runs/<run>": (
             "the facility's own record of one run (spec context-run 4): run, "
             "title, start_time, measurement (first_run, segment, segments); "
-            "written by the facility's programs, not by nr-workbench"
+            "written by the facility's programs, not by nr-workbench; any "
+            "program may correct measurement.segment and measurement.segments"
         ),
         "context/samples/<sample_id>": (
             "one sample (spec context-sample 3): title, description, mounting, "
@@ -340,6 +341,124 @@ def facility_fields(remote: Remote) -> dict[int, dict[str, Any]]:
         }
         for run, record in facility_runs(remote).items()
     }
+
+
+@dataclass(frozen=True)
+class SegmentsWrite:
+    """A measurement's segment count, to write into the facility's record of
+    one of its runs.
+
+    Attributes:
+        key: The record's key in the facility's ``context/runs/``.
+        run: The run.
+        first_run: The measurement's first run.
+        was: What the record says now; ``None`` when it says nothing.
+        segments: The catalog's count.
+    """
+
+    key: str
+    run: int
+    first_run: int
+    was: Any
+    segments: int
+
+
+def plan_segments(catalog: Catalog, remote: Remote) -> list[SegmentsWrite]:
+    """Each facility record of a run whose ``measurement.segments`` is not
+    the count the catalog gives its measurement. Only a record that says
+    which measurement its run is of: one that says none is the facility's to
+    make, as nrw may not write its ``first_run``."""
+    from nr_workbench.experiment.model import SERIES
+
+    keyed = {
+        record["run"]: (key, record)
+        for (container, key), record in remote.theirs.items()
+        if container == RUNS
+        and isinstance(record.get("run"), int)
+        and not isinstance(record.get("run"), bool)
+    }
+    there = {run: record for run, (_, record) in keyed.items()}
+    planned = []
+    for key, entry in sorted(catalog.runs.items()):
+        if key.kind == SERIES or not entry.segments:
+            continue
+        for run in _runs_of(key.run, there):
+            tiled_key, record = keyed[run]
+            measurement = record.get("measurement")
+            if isinstance(measurement, Mapping) and (
+                measurement.get("segments") != entry.segments
+            ):
+                planned.append(
+                    SegmentsWrite(
+                        tiled_key,
+                        run,
+                        key.run,
+                        measurement.get("segments"),
+                        entry.segments,
+                    )
+                )
+    return planned
+
+
+def write_segments(
+    remote: Remote, planned: list[SegmentsWrite], *, unless_moved: bool = False
+) -> list[SegmentsWrite]:
+    """Write each of *planned* into the facility's record of its run: its
+    ``measurement.segments``, and ``written_by``, which any program may
+    write; every other field stays as the facility wrote it.
+
+    Args:
+        remote: ``context/`` as it was read for *planned*.
+        planned: From :func:`plan_segments`.
+        unless_moved: Leave a record whose copy on Tiled is no longer as
+            *remote* read it.
+
+    Returns:
+        What was written.
+
+    Raises:
+        TiledSyncError: A write failed, or a record would break its schema or
+            who may write it; the message names what was written before it.
+    """
+    from nr_workbench.tiled.schema import PROGRAM, not_nrws, problems
+
+    written: list[SegmentsWrite] = []
+    if not planned or remote.node is None:
+        return written
+    where = f"{CONTEXT}/{RUNS}/"
+    try:
+        container = remote.node[RUNS]
+        for item in planned:
+            where = f"{CONTEXT}/{RUNS}/{item.key}"
+            there = container[item.key]
+            held = dict(there.metadata)
+            if unless_moved and held != remote.theirs.get((RUNS, item.key)):
+                continue
+            measurement = held.get("measurement")
+            if not isinstance(measurement, Mapping):
+                continue
+            change = {"measurement": {"segments": item.segments}, "written_by": PROGRAM}
+            wanted = {
+                **held,
+                **change,
+                "measurement": {**measurement, "segments": item.segments},
+            }
+            broken = problems(FACILITY_RUN_SPEC, wanted, NEUTRONS) + not_nrws(
+                FACILITY_RUN_SPEC, change, held, NEUTRONS
+            )
+            if broken:
+                raise TiledSyncError(
+                    f"{where} would break its schema: {'; '.join(broken)}. "
+                    f"{len(written)} facility record(s) were written before it."
+                )
+            there.replace_metadata(metadata=wanted)
+            written.append(item)
+    except (KeyError, *server_module.http_errors()) as exc:
+        raise TiledSyncError(
+            f"{where} could not be written: {exc}. {len(written)} facility "
+            "record(s) were written before it; push again to write the rest."
+        ) from None
+    return written
 
 
 def run_key(key: RunKey) -> str:

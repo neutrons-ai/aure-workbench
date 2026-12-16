@@ -34,7 +34,10 @@ combined curve, every segment stitched into one file.
 A source lists every artifact of a measurement it can see (`SourceRun.files`,
 each with its `role`). It does not decide which ones matter. That is one rule,
 in `instrument/reduced.py` beside the file-name grammar: `fitting_names` gives
-the segments, or the combined curve when there are no segments. This is the
+the segments, or the combined curve when there are no segments. The
+`_autoreduction.dat` reduction's combined curve
+(`REFL_<run>_combined_autoreduction.dat`) is listed and never fitted, since
+AuRE reads every `_autoreduction.dat` file as a segment. This is the
 rule `nrw model new` fits by. Apply copies exactly those files
 (`SourceRun.fitting_files`), so a sample holds what a fit of it reads, and the
 quick look plots the same ones. A new artifact kind, such as tNR slices or a
@@ -127,7 +130,9 @@ remote API only offers deltas, keep the accumulated set inside the feed.
 **Acquisition is not reduction.** Each angle's `.dat` file is written once
 *that angle* has been measured, so a run's segments arrive one by one. A run is
 complete as soon as its files are listed, and a segment that lands later is
-more data for the same run (`status.judge`). A feed's announcements play no
+more data for the same run (`status.judge`). How many segments it has, as
+recorded with `nrw experiment assign --segments`, or else as its reduced files
+plan, only says how many are still to come. A feed's announcements play no
 part in that: a monitor feed announces the run being measured with
 `state="acquiring"`, and the page shows it as awaiting until its files appear.
 
@@ -251,10 +256,13 @@ Content-Security-Policy, that only its own scripts run. Other commands that chan
 | `nrw tiled status` | whose the login is, whether the experiment is on Tiled, each record there, the experiment's context and each fit, against this project's, each record not the same on both sides marked with the side that changed it since both last agreed (↑ here, ↓ on Tiled, ⇅ both, merged, ! a conflict), whether each fit there is here, and which reduced files there the data folder lacks; last, the `nrw join` line to send a collaborator |
 | `nrw tiled history RECORD` | each version of a record on Tiled, newest first: who pushed it and when, when Tiled replaced it, and which parts changed from the version before. RECORD is a fit (its id, or its end), whose parts are `NOTES.md`, the assessment, the curation, …; or a catalog record, `experiment`, `samples/<id>` or `runs/<run>-<kind>` (`measurements/<run>-<kind>` on the facility's node, where either name works), whose parts are its fields. `--diff NOTES.md`, or `--diff notes` for a catalog record, also prints the text differences. Reads only |
 | `nrw tiled sync` | pushes each catalog record changed here only, takes each changed on Tiled only, writes one changed on both sides in different fields with both changes, then applies the catalog to `samples/`; a conflict (one field changed on both sides) is left, said with both values, and ends with exit code 1, as does a merge it could not push back; what it says after is what it did, read again from Tiled; `--dry-run` says what it would do. The command form of what `nrw serve` does, starred and final fits included; a fit only on Tiled is listed for `pull --fits` |
-| `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; `--only context` or `--only fits` writes one. A record whose copy on Tiled changed since the two sides last agreed is held back and named, for `nrw tiled sync`; `--overwrite` writes it too |
+| `nrw tiled push` | writes the project's catalog to the experiment's `context/`, and its starred and final fits to `analysis/`; on the facility's node, a measurement's segment count goes into the facility's record of each of its runs; `--only context` or `--only fits` writes one. A record whose copy on Tiled changed since the two sides last agreed is held back and named, for `nrw tiled sync`; `--overwrite` writes it too |
 | `nrw tiled pull` | all three of `--context`, `--data` and `--fits`, in that order |
 | `nrw tiled pull --context` | writes Tiled's runs, samples and experiment context into the catalog, then applies it to `samples/` |
-| `nrw tiled pull --data` | copies the experiment's reduced files into the data folder, then applies the catalog to `samples/` |
+| `nrw tiled data` | the experiment's reduced files on Tiled, by measurement: the reduction listed, its segments, and its state against the data folder (new, partly here, here, re-reduced, rebuilt here, differs here), and whether Tiled has fewer segments than the catalog says it has; `--reduction`, `--combined` and `--json`. Reads only |
+| `nrw tiled pull --data` | copies the experiment's reduced files the data folder lacks, replaces each it holds of an earlier reduction than Tiled's newest, then applies the catalog to `samples/` |
+| `nrw tiled pull --data --run RUN` | the same for the measurement a run is of, whichever of its runs it is: its segment files of one reduction (`--reduction`), its combined file with `--combined`; `--run` repeats, and is also spelled `--runs` |
+| `nrw tiled pull --data --replace-rebuilt` | also moves each file nr-watcher rebuilt from the monitor's report to `.rebuilt/` in the data folder, and copies Tiled's in its place |
 | `nrw tiled pull --fits` | rebuilds each fit here as it was recorded, with the reduced files it read and its log of changes, and writes its spec and script into its sample's `models/`; a fit here already is left, and the pull says which of its files Tiled holds differently, who pushed them and when, keeping Tiled's `NOTES.md` and `model.md` in the fit's `history/` beside yours |
 | `nrw tiled pull --ipts IPTS-37740` | outside a project, makes the experiment's project in `IPTS-37740/` once it is found on Tiled, and pulls into it |
 
@@ -290,8 +298,9 @@ measurements are in `context/measurements/<run>-<kind>` (`context-measurement`
 1), named for the measurement's first run, beside `context/samples/`
 (`context-sample` 3); `context/runs/<run>` holds the facility's own record of
 each run (`context-run` 4): its title, its start time and its place in its
-measurement, written by the facility's programs. nrw reads those, and never
-writes them. Each
+measurement, written by the facility's programs; its place in its measurement
+and how many runs that has, any program may correct. nrw reads those, and
+writes only a measurement's segment count into them (see below). Each
 record links what it is joined to, as paths on the server: a run its sample
 and its files in `reduced/` (of the run's newest reduction) or
 `autoreduction/`, and on the facility's node the facility's record of each of
@@ -327,7 +336,15 @@ schema names is the program's that adds it. A push writes only the fields nrw
 may write, and writes nothing when it would change one it may not, naming
 it. Of a measurement, any program may write its sample, whether it is used,
 its type, condition, note and name; its links and nrw's bookkeeping are
-nrw's. A fit, its curation included, is nrw's alone. A line any program may
+nrw's. A measurement's segment count, recorded with `nrw experiment assign
+--segments` or on the page, has no place in nrw's own record of it. On the
+facility's node, a push, and a sync that pushes, write it as
+`measurement.segments` into the facility's record of each of the measurement's
+runs that says which measurement it is of, with `written_by`, and leave every
+other field as the facility wrote it; a record that says no measurement is the
+facility's to make. A sync that has no record to push does not write it:
+`nrw tiled push` does. Nothing takes the count back from those records into
+the project. A fit, its curation included, is nrw's alone. A line any program may
 write says in its schema, with a `pattern`, what nrw would refuse in it when
 pulled: a line break, and in a type, a condition or a sample's title, `|`.
 
@@ -434,15 +451,49 @@ ignores. A push reads back the first node it makes, and stops when the server
 did not keep its tags.
 
 **Pulling data.** `pull --data` copies each reduced file the data folder
-lacks, and leaves alone every one it holds, or that appears while it runs:
-neither a size nor a time tells a file reduced again from the same one, so
-deleting a file is how it is copied again. Each lands under a hidden name of
-its own first and is renamed whole; the folder watcher does the rest. Only
-names the reduction writes are copied. It copies into the data folder
-`nrw.toml` names (the project's own `incoming/` by default), or `--into DIR`,
-and checks it can write there before anything is pulled. `--run` narrows it to
-some runs, and `nrw tiled status` says which files a pull would copy, before
-it is run.
+lacks. Each lands under a hidden name of its own first and is renamed whole;
+the folder watcher does the rest. Only names the reduction writes are copied.
+It copies into the data folder `nrw.toml` names (the project's own
+`incoming/` by default), or `--into DIR`, and checks it can write there
+before anything is pulled.
+
+A file the folder holds is compared by its bytes with each reduction Tiled
+holds of it, by the sha256 each reduction's metadata names. One whose bytes
+are an earlier reduction's is replaced with the newest; one like none of them
+(edited here, or reduced elsewhere) is left, and deleting it is how Tiled's
+is copied. A file that appears or changes while the pull runs is left too.
+A file nr-watcher rebuilt from the monitor's report (its `# Reduction
+nr-watcher … (rebuilt from the monitor's reduction report)` line, or
+`"source": "nr-watcher"` in its `# Meta:`) is left, unless
+`--replace-rebuilt`: it is then moved to `.rebuilt/` in the data folder and
+Tiled's copied in its place. When a file is replaced, each sample's copy of
+it follows, when the copy is unchanged since nrw copied it; the pull names
+each. A project's node (`autoreduction/`) keeps no hashes: a file it holds is
+here or missing.
+
+`nrw tiled data` lists the measurements Tiled holds and the state of each,
+and `--run RUN` pulls one: the measurement a run is of, its segments being
+spread over the runs that measured them. A measurement is pulled in one
+reduction, `_partial.txt` or `_autoreduction.dat`: the one named with
+`--reduction partial` or `autoreduction`, else the one whose files are
+here, else `[tiled.pull]`'s in `nrw.toml`, else the one Tiled has. Its
+combined file, which may be stale on the facility's node (registered with
+its first segment, and not again), comes only with `--combined`. Pulling a
+measurement's second reduction asks first (`--yes` for a script): the folder
+then holds both, and the Experiment page asks which to use.
+
+```toml
+[tiled.pull]
+reduction = "partial"      # or "autoreduction"
+combined = false
+```
+
+What was read of Tiled is kept in `.nrw/cache/tiled-reduced.json`, never
+pushed: each run's reductions, the newest one's files with their sha256 and
+those of the earlier reductions, and each measurement as compared with the
+data folder at that read. Each `nrw tiled data` and `pull --data` reads again
+only the runs whose `latest` moved. `nrw tiled status` says which files a
+pull would copy, before it is run.
 
 **Pulling the catalog.** `pull --context` writes Tiled's runs, samples and
 experiment context into this project's catalog: a record the catalog lacks is

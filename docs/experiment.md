@@ -40,6 +40,7 @@ nrw experiment settings --ipts 34347 --write   # or the Settings page
 nrw experiment status              # every run, its state and its sample
 nrw experiment assign 234277 234280 --sample Sample6 --type steady --condition OCV
 nrw experiment assign 234277 --name "Cu/Pt, OCV"   # empty, it reads as the run's title
+nrw experiment assign 234277 --segments 3   # 0: unknown, and the reduced files' own plan counts
 nrw experiment apply               # shows what would be written; changes nothing
 nrw experiment apply --write       # writes it
 ```
@@ -137,7 +138,8 @@ never more than ten minutes, then stops, along with any `claude` it started.
 
 By default the page watches `incoming/`, a folder in the project that `nrw
 init` creates. `nrw tiled pull --data` copies the experiment's reduced files
-into it from Tiled, and a file copied there by hand counts the same. Git
+into it from Tiled (`nrw tiled data` lists them by measurement, and `--run
+RUN` pulls one), and a file copied there by hand counts the same. Git
 ignores what lands in it: each sample's own copy, in `samples/<id>/data/`, is
 the one committed. A relative location is read from the project folder, so it
 names the same folder on every machine.
@@ -286,7 +288,8 @@ open.
 - **copy**: new files into `samples/<id>/data/steady/`. These are the files a
   fit reads: each run's angle segments, which fits co-refine. A combined curve
   beside them stays at the source. A run that has only a combined curve is
-  copied as that.
+  copied as that, unless it is the `_autoreduction.dat` reduction's, which
+  is never fitted.
 - **move-out**: copies of runs you have since excluded, or moved to another
   sample, go to `samples/<id>/data/excluded/<run>/`. They are moved back if you
   include the run again. They are never deleted.

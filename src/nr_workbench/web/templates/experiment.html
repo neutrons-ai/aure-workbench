@@ -295,6 +295,12 @@
     <div class="form-text mt-0 mb-2" id="expt-run-name-hint">
       Left empty, the measurement reads as its first run's title.
     </div>
+    <label class="form-label mb-1" for="expt-run-segments">Segments</label>
+    <input class="form-control form-control-sm mb-0" id="expt-run-segments" type="number"
+           min="1" step="1" inputmode="numeric" aria-describedby="expt-run-segments-hint">
+    <div class="form-text mt-0 mb-2" id="expt-run-segments-hint">
+      How many angle segments it has. Left empty, the reduced files' own plan, if any.
+    </div>
     <label class="form-label mb-1" for="expt-run-sample">Sample</label>
     <select class="form-select form-select-sm mb-2" id="expt-run-sample"></select>
     <input class="form-control form-control-sm mb-2 d-none" id="expt-run-new-sample"

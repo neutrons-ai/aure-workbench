@@ -281,8 +281,10 @@ def test_a_run_is_edited_from_its_row(page: Page, site: Site, project: Path) -> 
     title = page.text("expt-run-dialog-about")
     assert page.js("document.getElementById('expt-run-name').placeholder") == title
     assert page.js("document.getElementById('expt-run-name').value") == ""
+    assert page.js("document.getElementById('expt-run-segments').value") == ""
 
     page.js("document.getElementById('expt-run-name').value = 'Air, first'")
+    page.js("document.getElementById('expt-run-segments').value = '3'")
     page.js(
         f"{{ const t = {DIALOG_TYPE}; t.value = '__new__';"
         " t.dispatchEvent(new Event('change'));"
@@ -305,9 +307,17 @@ def test_a_run_is_edited_from_its_row(page: Page, site: Site, project: Path) -> 
         "Beam dropped halfway.",
         False,
     )
-    assert entry.name == "Air, first"
+    assert (entry.name, entry.segments) == ("Air, first", 3)
     open_edit(page, 234277)
     assert page.js("document.getElementById('expt-run-name').value") == "Air, first"
+    assert page.js("document.getElementById('expt-run-segments').value") == "3"
+    # Emptied, nobody says how many it has.
+    page.js("document.getElementById('expt-run-segments').value = ''")
+    page.click("expt-run-save")
+    page.wait_for("!document.getElementById('expt-run-dialog').open", what="the save")
+    entry = ParquetCatalogStore.for_project(project).load().runs[RunKey(234277)]
+    assert entry.segments is None
+    open_edit(page, 234277)
     page.click("expt-run-cancel")
     # The row says so: its button is filled and shows the notes. The type
     # added is a choice in the bar from now on.
@@ -874,6 +884,7 @@ def test_a_view_only_page_offers_no_writes_and_no_cancel(
         assert page.text("expt-run-status") == "View only."
         for box in (
             "expt-run-name",
+            "expt-run-segments",
             "expt-run-sample",
             "expt-run-condition",
             "expt-run-used",

@@ -10,7 +10,8 @@ Two things this is careful about:
   file's identity changes.
 * **Only canonical names count.** A name the reduction would not have written
   exactly is reported, not used -- see
-  :func:`nr_workbench.instrument.reduced.canonical_name`.
+  :func:`nr_workbench.instrument.reduced.canonical_name` and
+  :func:`~nr_workbench.instrument.reduced.canonical_combined_autoreduction`.
 """
 
 from __future__ import annotations
@@ -29,8 +30,10 @@ from nr_workbench.experiment.inventory import Inventory, Probe, SourceFile, Sour
 from nr_workbench.experiment.model import RunKey, clean_title_snapshot
 from nr_workbench.experiment.sources import SourceChangedError
 from nr_workbench.instrument.reduced import (
+    COMBINED_AUTOREDUCTION_RE,
     STEADY_SUFFIXES,
     ReducedName,
+    canonical_combined_autoreduction,
     canonical_name,
     parse_combined_name,
     parse_segment_name,
@@ -185,9 +188,13 @@ class LocalDirectorySource:
                 listed.other += 1
                 continue
 
-            parsed = canonical_name(name)
+            parsed = canonical_name(name) or canonical_combined_autoreduction(name)
             if parsed is None:
-                loose = parse_segment_name(name) or parse_combined_name(name)
+                loose = (
+                    parse_segment_name(name)
+                    or parse_combined_name(name)
+                    or COMBINED_AUTOREDUCTION_RE.match(name)
+                )
                 (noncanonical if loose is not None else listed.unrecognized).append(
                     name
                 )

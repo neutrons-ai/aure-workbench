@@ -623,7 +623,7 @@ def _push(
         ],
         remote,
     )
-    _, alike = push_catalog(
+    _, alike, _ = push_catalog(
         root,
         tiled.experiment,
         remote,

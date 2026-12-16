@@ -361,6 +361,49 @@ def test_a_combined_curve_is_an_artifact_of_its_measurement_not_a_fitting_file(
     assert run.thetas[-1] is None and len(run.thetas) == len(run.files)
 
 
+def test_a_combined_autoreduction_curve_is_listed_and_never_fitted(
+    tmp_path: Path,
+) -> None:
+    """AuRE reads every ``_autoreduction.dat`` file as a segment, so the
+    curve the pipeline stitches is shown with its measurement and never
+    copied for a fit, even when it is all there is."""
+    from nr_workbench.instrument.reduced import (
+        COMBINED,
+        SEGMENT,
+        combined_autoreduction_filename,
+    )
+
+    from .experiment_fixtures import autoreduction_header, reduced_rows
+
+    write_autoreduced(tmp_path, 234277, [1, 2, 3])
+    for run in (234277, 234280):
+        (tmp_path / combined_autoreduction_filename(run)).write_text(
+            autoreduction_header(run) + reduced_rows()
+        )
+
+    inventory = source_for(tmp_path, ipts="IPTS-00001").inventory()
+    run = inventory.runs[RunKey(234277)]
+    alone = inventory.runs[RunKey(234280)]
+
+    assert [f.role for f in run.files] == [SEGMENT, SEGMENT, SEGMENT, COMBINED]
+    assert [f.segment for f in run.fitting_files] == [1, 2, 3]
+    assert [f.role for f in alone.files] == [COMBINED]
+    assert alone.fitting_files == ()
+    assert inventory.unrecognized == ()
+    assert not run.problems and not alone.problems
+
+
+def test_a_combined_autoreduction_curve_named_almost_is_reported(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "REFL_0234277_combined_autoreduction.dat").write_text("x\n")
+
+    listed = source_for(tmp_path, ipts="IPTS-00001").inventory()
+
+    assert listed.runs == {}
+    assert any("named almost" in p.message for p in listed.problems)
+
+
 def test_the_in_memory_source_lists_a_combined_curve_as_the_folder_does(
     tmp_path: Path,
 ) -> None:

@@ -77,8 +77,9 @@ def run_join(*, address: str) -> None:
     # Before the pull, which reads the node from the project's `.env`.
     run_pull(ipts=given.ipts, context=True, fits=True, yes=new)
     click.echo(
-        "\nNo reduced file was copied: `nrw tiled pull --data --runs RUN` copies "
-        "a run's, `nrw tiled pull --data` all of them."
+        "\nNo reduced file was copied: `nrw tiled data` lists the measurements, "
+        "`nrw tiled pull --data --runs RUN` copies the one a run is of, "
+        "`nrw tiled pull --data` all of them."
     )
     click.echo()
     run_serve(root=str(project), open_page=PAGE)

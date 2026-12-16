@@ -452,10 +452,12 @@ def push_catalog(
     pushed_as: str | None,
     where: str,
     unless_moved: bool = False,
-) -> tuple[list[Any], dict[str, dict[str, Any]]]:
+) -> tuple[list[Any], dict[str, dict[str, Any]], list[Any]]:
     """Write *planned* to ``context/``, and the experiment's context when
     *context_plan* writes it, each signed with who pushed it and when, and
-    log each record written in the catalog's log.
+    log each record written in the catalog's log; and on the facility's node,
+    each measurement's segment count into the facility's records of its runs
+    (:func:`~nr_workbench.tiled.context.plan_segments`).
 
     Args:
         root: The project.
@@ -475,8 +477,9 @@ def push_catalog(
             the change.
 
     Returns:
-        What was written; and, by name, each planned record's fields, which
-        Tiled now holds as they are here: what to keep as their base.
+        What was written; by name, each planned record's fields, which Tiled
+        now holds as they are here: what to keep as their base; and each
+        segment count written into a facility record.
 
     Raises:
         TiledSyncError: A write failed (:func:`~nr_workbench.tiled.context.push`).
@@ -486,7 +489,7 @@ def push_catalog(
     from nr_workbench.experiment.changelog import pushed_lines
     from nr_workbench.experiment.store import ParquetCatalogStore
     from nr_workbench.provenance import curation
-    from nr_workbench.tiled.context import CONTEXT, push
+    from nr_workbench.tiled.context import CONTEXT, plan_segments, push, write_segments
 
     if unless_moved and context_plan is not None and remote.node is not None:
         now = dict(experiment[CONTEXT].metadata).get(EXPERIMENT)
@@ -525,7 +528,10 @@ def push_catalog(
             EXPERIMENT_RECORD,
             {name: getattr(catalog.experiment, name) for name in EXPERIMENT_COMPARED},
         )
-    return written, alike
+    segments = write_segments(
+        remote, plan_segments(catalog, remote), unless_moved=unless_moved
+    )
+    return written, alike, segments
 
 
 def _held(fields: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:

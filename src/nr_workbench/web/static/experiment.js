@@ -1185,6 +1185,7 @@
       include: row.include !== false,
       note: row.note || "",
       name: row.name || "",
+      segments: row.segment_count || null,
     };
   }
 
@@ -1200,7 +1201,17 @@
       include: $("expt-run-used").checked,
       note: $("expt-run-note").value,
       name: $("expt-run-name").value.trim(),
+      segments: segmentsTyped(),
     };
+  }
+
+  /* The segment count typed: null when left empty; what was typed otherwise,
+     a whole number or not, for the server to accept or refuse. */
+  function segmentsTyped() {
+    const text = $("expt-run-segments").value.trim();
+    if (text === "") return null;
+    const number = Number(text);
+    return Number.isFinite(number) ? number : text;
   }
 
   function setRunDialogField(name, value) {
@@ -1224,6 +1235,8 @@
       describeUsed();
     } else if (name === "name") {
       $("expt-run-name").value = value;
+    } else if (name === "segments") {
+      $("expt-run-segments").value = value === null ? "" : String(value);
     } else {
       $("expt-run-note").value = value;
     }
@@ -1256,7 +1269,7 @@
     });
     const off = !state.writable;
     [
-      "expt-run-name", "expt-run-sample", "expt-run-new-sample",
+      "expt-run-name", "expt-run-segments", "expt-run-sample", "expt-run-new-sample",
       "expt-run-condition", "expt-run-used", "expt-run-note", "expt-run-save",
     ].forEach(function (id) {
       $(id).disabled = off;

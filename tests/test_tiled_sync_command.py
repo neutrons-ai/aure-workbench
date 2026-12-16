@@ -35,6 +35,7 @@ from .test_tiled_sync import (  # noqa: F401 - fixtures
     on_the_facilitys_node,
     tiled,
     titled,
+    with_both_runs,
     with_the_facilitys_runs,
 )
 
@@ -156,6 +157,26 @@ def test_sync_on_the_facilitys_node_takes_a_runs_title_from_the_facility(
     assert "title" not in experiment["context/measurements/234277-steady"].metadata
     again = synced(project, "--yes")
     assert "The catalog and Tiled say the same." in again.output
+
+
+def test_a_sync_that_pushes_writes_the_segment_count_into_the_facilitys_records(
+    project: Path, tiled: FakeTiled
+) -> None:
+    """It pushes as `nrw tiled push` does: the count goes with the records."""
+    tiled.context.kept = True
+    on_the_facilitys_node(project)
+    experiment = with_both_runs(tiled)
+    catalogued(project)
+    assert pushed(project).exit_code == 0
+    retitle(project, "Mine")
+    titled(project, 234277, segments=2)
+
+    shown = synced(project, "--yes")
+
+    assert shown.exit_code == 0, shown.output
+    runs = experiment["context/runs"]
+    assert runs["234277"].metadata["measurement"]["segments"] == 2
+    assert runs["234278"].metadata["measurement"]["segments"] == 2
 
 
 # --------------------------------------------------------------------------

@@ -313,12 +313,13 @@ def run_assign(
     condition: str | None = None,
     note: str | None = None,
     name: str | None = None,
+    segments: int | None = None,
     exclude: bool = False,
     include: bool = False,
     root: str | None = None,
 ) -> None:
-    """Record which sample runs belong to, how they were measured, and what
-    each measurement is called."""
+    """Record which sample runs belong to, how they were measured, what each
+    measurement is called and how many segments it has."""
     from nr_workbench.experiment.model import (
         CatalogValidationError,
         RecordConflict,
@@ -346,6 +347,7 @@ def run_assign(
         ("condition", condition),
         ("note", note),
         ("name", name),
+        ("segments", segments),
     ):
         if value is not None:
             fields[field] = value
@@ -356,7 +358,7 @@ def run_assign(
     if not fields:
         raise click.ClickException(
             "Nothing to record: give --sample, --unassign, --type, --condition, "
-            "--note, --name, --exclude or --include."
+            "--note, --name, --segments, --exclude or --include."
         )
 
     from nr_workbench.experiment.changelog import HOW_ASSIGN

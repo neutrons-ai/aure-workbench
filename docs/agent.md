@@ -819,6 +819,12 @@ steps = 300
 pop = 10
 ```
 
+`nrw agent limits` shows the DREAM table, and `--samples`, `--burn`,
+`--steps` and `--pop` with `--write` set it (`--clear` takes it out), through
+nrw's own editor, so another program, such as a watcher that starts sessions,
+sets them without editing `nrw.toml` itself. Without `--write` it shows the
+change and writes nothing; `--json` prints the limits and the change.
+
 Under `NRW_AGENT`, `nrw fit run` then refuses a fit that asks for more, before
 it starts, and names the limits and where each value came from, so the session
 can run it again within them. The comparison is with what the fit would
