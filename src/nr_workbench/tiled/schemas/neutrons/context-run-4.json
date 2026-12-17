@@ -35,9 +35,9 @@
     },
     "measurement": {
       "type": "object",
-      "description": "The run's place in the measurement it is a segment of, such as one angle of a full-Q measurement.",
+      "description": "The run's place in the measurement it is a segment of, such as one angle of a full-Q measurement. Which measurement it is, the facility's to say; its place in it and how many runs it has, any program's, since analysis needs them right and the facility's programs may have none or a wrong one.",
       "x-writers": [
-        "facility"
+        "*"
       ],
       "required": [
         "first_run",
@@ -49,17 +49,26 @@
         "first_run": {
           "type": "integer",
           "minimum": 1,
-          "description": "The measurement's first run, which nr-workbench names its record of the measurement for."
+          "description": "The measurement's first run, which nr-workbench names its record of the measurement for.",
+          "x-writers": [
+            "facility"
+          ]
         },
         "segment": {
           "type": "integer",
           "minimum": 1,
-          "description": "This run's place in the measurement, from 1."
+          "description": "This run's place in the measurement, from 1.",
+          "x-writers": [
+            "*"
+          ]
         },
         "segments": {
           "type": "integer",
           "minimum": 1,
-          "description": "How many runs the measurement has."
+          "description": "How many runs the measurement has.",
+          "x-writers": [
+            "*"
+          ]
         }
       }
     },

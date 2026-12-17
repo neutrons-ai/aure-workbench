@@ -21,6 +21,7 @@ from nr_workbench.experiment.model import (
     RunKey,
 )
 from nr_workbench.experiment.render import sample_md_relpath
+from nr_workbench.experiment.status import judge
 from nr_workbench.instrument.reduced import COMBINED, SEGMENT
 
 #: The state shown for a run the catalog records but the data source does not
@@ -50,6 +51,14 @@ def run_row(
     """
     source = view.source if view is not None else None
     status = view.status if view is not None else None
+    if (
+        status is not None
+        and source is not None
+        and entry is not None
+        and entry.segments
+    ):
+        # The catalog's count of its segments, ahead of the header's plan.
+        status = judge(source, planned=entry.segments)
     if status is not None:
         state, reason, complete = status.state, status.reason, status.complete
     elif held is not None:
@@ -92,7 +101,8 @@ def run_row(
         "start_time": (source.start_time if source else "")
         or (entry.start_time if entry else ""),
         "segments": segments,
-        "n_segments": source.n_segments if source else None,
+        "n_segments": (entry.segments if entry else None)
+        or (source.n_segments if source else None),
         # Every file of the measurement and what it is to it: the segments a
         # fit co-refines, and other artifacts such as the combined curve.
         "artifacts": artifacts,
@@ -107,6 +117,9 @@ def run_row(
         "include": entry.include if entry else True,
         "note": entry.note if entry else "",
         "name": entry.name if entry else "",
+        # The catalog's own count, apart from n_segments, which falls back on
+        # the header's plan: what the page's form edits.
+        "segment_count": entry.segments if entry else None,
         "rev": entry.rev if entry else 0,
         # The samples whose data/ folders hold its files.
         "held_by": list(held.sample_ids) if held is not None else [],

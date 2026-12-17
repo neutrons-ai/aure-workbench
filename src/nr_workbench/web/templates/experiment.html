@@ -102,6 +102,54 @@
       <div id="expt-sync-body" class="p-3 small"></div>
     </div>
 
+    <div class="panel d-none" id="expt-tiled-data">
+      <div class="panel-head">
+        <span>On Tiled</span>
+        <span class="hint" id="expt-tiled-state"></span>
+      </div>
+      <div class="p-3 small">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <select id="expt-tiled-reduction" class="form-select form-select-sm w-auto" aria-label="Reduction">
+            <option value="">the reduction set, or the one here</option>
+            <option value="partial">_partial.txt</option>
+            <option value="autoreduction">_autoreduction.dat</option>
+          </select>
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" id="expt-tiled-combined">
+            <label class="form-check-label" for="expt-tiled-combined">with the combined file</label>
+          </div>
+        </div>
+        <table class="table table-sm mb-2 d-none" id="expt-tiled-table">
+          <thead>
+            <tr>
+              <th scope="col"><input type="checkbox" class="form-check-input" id="expt-tiled-all" aria-label="Select all"></th>
+              <th scope="col">Measurement</th>
+              <th scope="col">Segments</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody id="expt-tiled-rows"></tbody>
+        </table>
+        <p id="expt-tiled-empty" class="text-secondary mb-2 d-none"></p>
+        <div class="d-flex flex-wrap gap-2 d-none" id="expt-tiled-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="expt-tiled-pull" disabled
+                  title="copy the files not here, and replace those of an earlier reduction">Pull</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="expt-tiled-replace" disabled
+                  title="move the files rebuilt from the monitor's report to .rebuilt/, and copy Tiled's">Replace</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="expt-tiled-exclude" disabled>Exclude</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="expt-tiled-include" disabled>Include</button>
+        </div>
+        <div id="expt-tiled-second" class="alert alert-warning py-2 mt-2 mb-0 d-none" role="alert">
+          <ul class="mb-1 ps-3" id="expt-tiled-second-list"></ul>
+          <p class="mb-2">The data folder then holds both reductions of it, and this page asks which to use.</p>
+          <button type="button" class="btn btn-sm btn-warning" id="expt-tiled-second-yes">Copy the second reduction too</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="expt-tiled-second-no">Cancel</button>
+        </div>
+        <p id="expt-tiled-status" class="small text-secondary mt-2 mb-0" aria-live="polite"></p>
+        <pre id="expt-tiled-said" class="expt-output small mt-2 mb-0 d-none"></pre>
+      </div>
+    </div>
+
     <div class="panel d-none" id="expt-models">
       <div class="panel-head">
         <span id="expt-models-title">Models</span>
@@ -295,6 +343,12 @@
     <div class="form-text mt-0 mb-2" id="expt-run-name-hint">
       Left empty, the measurement reads as its first run's title.
     </div>
+    <label class="form-label mb-1" for="expt-run-segments">Segments</label>
+    <input class="form-control form-control-sm mb-0" id="expt-run-segments" type="number"
+           min="1" step="1" inputmode="numeric" aria-describedby="expt-run-segments-hint">
+    <div class="form-text mt-0 mb-2" id="expt-run-segments-hint">
+      How many angle segments it has. Left empty, the reduced files' own plan, if any.
+    </div>
     <label class="form-label mb-1" for="expt-run-sample">Sample</label>
     <select class="form-select form-select-sm mb-2" id="expt-run-sample"></select>
     <input class="form-control form-control-sm mb-2 d-none" id="expt-run-new-sample"
@@ -331,5 +385,6 @@
 </script>
 <script src="{{ url_for('static', filename='nrwpage.js') }}"></script>
 <script src="{{ url_for('static', filename='experiment.js') }}"></script>
+<script src="{{ url_for('static', filename='tiled_data.js') }}"></script>
 <script src="{{ url_for('static', filename='models.js') }}"></script>
 {% endblock %}

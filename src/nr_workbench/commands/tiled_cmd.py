@@ -576,8 +576,11 @@ def run_push(
     is held back and named, for ``nrw tiled sync``; ``--overwrite`` writes it
     too. Each is looked at again as it is written: one changed on Tiled while
     the person was asked is held back as well. One confirmation covers both
-    trees. ``--only`` narrows the push to
-    one; ``--dry-run`` says what would be written, and writes nothing.
+    trees. On the facility's node, a measurement's segment count is written
+    into the facility's record of each of its runs
+    (:func:`~nr_workbench.tiled.context.plan_segments`). ``--only`` narrows
+    the push to one; ``--dry-run`` says what would be written, and writes
+    nothing.
     """
     from nr_workbench.experiment.changelog import EXPERIMENT_RECORD
     from nr_workbench.project.layout import ProjectLayout
@@ -589,6 +592,7 @@ def run_push(
         facility_runs,
         plan_experiment,
         plan_push,
+        plan_segments,
         push,
         read_remote,
         records_of,
@@ -632,6 +636,7 @@ def run_push(
         remote = remote_fits = context_plan = None
         planned: list[Any] = []
         planned_fits: list[Any] = []
+        segments_plan: list[Any] = []
         held: list[Any] = []
         held_fits: list[Any] = []
         if with_catalog:
@@ -659,9 +664,15 @@ def run_push(
                 if context_plan.writes and EXPERIMENT_RECORD in changed:
                     held.insert(0, changed[EXPERIMENT_RECORD])
                     context_plan = ExperimentPlan("none")
+            segments_plan = plan_segments(catalog, remote)
             _echo_context_push(
                 f"{place}/{CONTEXT}", planned, context_plan, _shown_in(path), held
             )
+            for item in segments_plan:
+                click.echo(
+                    f"  ~ {CONTEXT}/runs/{item.key}  (the facility's record: "
+                    f"measurement.segments {item.was} -> {item.segments})"
+                )
         if with_fits:
             if not dry_run:
                 # What changed since the log last said, logged first, so each
@@ -695,7 +706,7 @@ def run_push(
                     f"{place}/{ANALYSIS}: no fit is starred or final, so none is pushed"
                 )
         writes_context = context_plan is not None and bool(
-            _changes(planned) or context_plan.writes
+            _changes(planned) or context_plan.writes or segments_plan
         )
         writes_fits = bool(_changes(planned_fits))
         held_back = len(held) + len(held_fits)
@@ -976,7 +987,7 @@ def _push_context(
     from nr_workbench.experiment.changelog import EXPERIMENT_RECORD
     from nr_workbench.tiled.sync import held, here_revs, push_catalog
 
-    written, alike = push_catalog(
+    written, alike, segments = push_catalog(
         project,
         experiment,
         remote,
@@ -998,6 +1009,12 @@ def _push_context(
         moved.insert(0, "the experiment's context")
     also = " and the experiment's context" if wrote_context else ""
     click.echo(f"Pushed {len(written)} record(s){also}.")
+    if segments:
+        click.echo(
+            "Wrote the segment count into the facility's record of run(s) "
+            + ", ".join(str(item.run) for item in segments)
+            + "."
+        )
     _echo_moved(moved)
     return len(moved)
 
@@ -1282,6 +1299,182 @@ def _folder_of(project: Path) -> Path | None:
     return experiment_config_for(project).source.path
 
 
+#: How a person reads each reduction: by its segment files' ending.
+REDUCTION_SAID = {"partial": "_partial.txt", "autoreduction": "_autoreduction.dat"}
+
+
+def _pull_settings(project: Path) -> Any:
+    """``[tiled.pull]`` of the project's nrw.toml."""
+    from nr_workbench.project.config import ProjectConfigError, load_config
+    from nr_workbench.tiled.data import read_pull_settings
+
+    try:
+        return read_pull_settings(load_config(project).raw)
+    except ProjectConfigError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _planned(catalog: Any) -> dict[int, int]:
+    """How many segments each measurement has, by its first run, as the
+    catalog says."""
+    from nr_workbench.experiment.model import SERIES
+
+    return {
+        key.run: entry.segments
+        for key, entry in catalog.runs.items()
+        if key.kind != SERIES and entry.segments
+    }
+
+
+def data_listing(
+    project: Path,
+    experiment: Any,
+    place: str,
+    *,
+    reduction: str | None = None,
+    combined: bool | None = None,
+    folder: Path | None = None,
+) -> dict[str, Any]:
+    """What Tiled holds of the experiment's reduced files, measurement by
+    measurement, against the data folder; the manifest refreshed on the way.
+
+    Args:
+        project: The project.
+        experiment: The experiment's node on Tiled.
+        place: Its address.
+        reduction: The reduction to list, as a person names it; when ``None``,
+            ``[tiled.pull]``'s, and a measurement's files here say which.
+        combined: Whether its combined file counts; ``[tiled.pull]``'s when
+            ``None``.
+        folder: The data folder; the one nrw.toml names when ``None``.
+    """
+    from nr_workbench.tiled.manifest import refresh, summary
+
+    settings = _pull_settings(project)
+    insist = reduction is not None
+    reduction = reduction or settings.reduction
+    combined = settings.combined if combined is None else combined
+    folder = folder if folder is not None else _folder_of(project)
+    planned = _planned(_catalog(project))
+    manifest = refresh(
+        project,
+        experiment,
+        place,
+        folder=folder,
+        planned=planned,
+        wanted=reduction,
+        combined=combined,
+    )
+    return {
+        "place": place,
+        "tree": manifest.tree,
+        "folder": str(folder) if folder is not None else None,
+        "reduction": reduction,
+        "combined": combined,
+        "measurements": [
+            summary(
+                m,
+                folder,
+                planned=planned.get(m.run),
+                wanted=reduction,
+                insist=insist,
+                combined=combined,
+            )
+            for m in manifest.measurements().values()
+        ],
+    }
+
+
+def run_data(
+    *,
+    root: str | None = None,
+    reduction: str | None = None,
+    combined: bool | None = None,
+    as_json: bool = False,
+) -> None:
+    """List what Tiled holds of the experiment's reduced files, measurement by
+    measurement, and the state of each against the data folder."""
+    from nr_workbench.tiled.server import connect, experiment_node
+
+    project = _project(root)
+    ipts = _ipts(project)
+    with _asking(project) as (chosen, _):
+        path = chosen.experiment_path(ipts)
+        experiment = experiment_node(connect(project), path)
+        if experiment is None:
+            raise click.ClickException(
+                f"{path} is not on {chosen.url}, or not shared with this login."
+            )
+        found = data_listing(
+            project,
+            experiment,
+            chosen.address(ipts),
+            reduction=reduction,
+            combined=combined,
+        )
+    if as_json:
+        click.echo(json.dumps(found, indent=2))
+        return
+    _echo_listing(found, path)
+
+
+def _echo_listing(found: dict[str, Any], path: str) -> None:
+    """:func:`data_listing`, for a person."""
+    from nr_workbench.tiled.data import AUTOREDUCTION, REDUCED
+
+    if found["tree"] is None:
+        click.echo(
+            f"Neither {path}/{REDUCED} nor {path}/{AUTOREDUCTION} is on Tiled, or "
+            "shared with this login: no reduced file to list."
+        )
+        return
+    measurements, folder = found["measurements"], found["folder"]
+    against = (
+        f"against {folder}"
+        if folder is not None
+        else "and the data folder cannot be worked out from nrw.toml"
+    )
+    click.echo(f"{path}/{found['tree']}: {len(measurements)} measurement(s), {against}")
+    for m in measurements:
+        click.echo("  " + _listed(m, combined=found["combined"]))
+    if any(m["state"] != "here" for m in measurements):
+        click.echo(
+            "`nrw tiled pull --data --run RUN` pulls a measurement; `--json` lists "
+            "each file."
+        )
+
+
+def _listed(m: dict[str, Any], *, combined: bool) -> str:
+    """One measurement's line."""
+    numbers = [int(n) for n in m["segments"]]
+    count = len(numbers)
+    if m["planned"]:
+        segments = f"{count} of {m['planned']} segment(s)"
+    else:
+        segments = f"{count} segment(s)"
+    said = [
+        f"{m['run']:<8}",
+        f"{REDUCTION_SAID[m['reduction']]:<18}",
+        f"{segments:<18}",
+    ]
+    notes = [m["state"]]
+    if m["incomplete"]:
+        notes.append(
+            "Tiled has segment(s) " + ", ".join(map(str, numbers)) + " so far"
+            if numbers
+            else "Tiled has no segment yet"
+        )
+    held = m["combined"]
+    if combined and held is not None:
+        notes.append(
+            f"combined {held['state']}" + (", possibly stale" if held["stale"] else "")
+        )
+    for other in m["others"]:
+        here = " (here too)" if other in m["others_here"] else ""
+        notes.append(f"also {REDUCTION_SAID[other]}{here}")
+    return " ".join(said) + "; ".join(notes)
+
+
 def _pull_folder(project: Path, into: str | None) -> tuple[Path | None, str]:
     """The folder ``pull --data`` copies into, checked before anything is
     pulled: a pull of the catalog and the fits with it must not stop halfway.
@@ -1325,6 +1518,9 @@ def run_pull(
     data: bool = False,
     fits: bool = False,
     runs: tuple[int, ...] = (),
+    reduction: str | None = None,
+    combined: bool | None = None,
+    replace_rebuilt: bool = False,
     into: str | None = None,
     dry_run: bool = False,
     yes: bool = False,
@@ -1334,7 +1530,11 @@ def run_pull(
 
     ``--context`` writes Tiled's records into the catalog, Tiled's copy
     winning, after one confirmation. ``--data`` copies each reduced file the
-    data folder lacks. ``--fits`` rebuilds each fit as it was recorded
+    data folder lacks, and replaces each it holds of an earlier reduction
+    (:func:`_carry_out`); with ``--run``, those of each measurement a run
+    named is of, of one reduction (:func:`_pull_measurements`); with
+    ``--replace-rebuilt``, a file rebuilt from the monitor is moved to
+    ``.rebuilt/`` and Tiled's copied in. ``--fits`` rebuilds each fit as it was recorded
     (:func:`nr_workbench.tiled.pull.pull_fits`). With none of the three, all
     three. After ``--context`` or ``--data``, the catalog is applied to
     ``samples/``, as ``nrw experiment apply --write`` applies it. Nothing is
@@ -1350,6 +1550,13 @@ def run_pull(
     from nr_workbench.tiled.server import connect, experiment_node
 
     asked_for_data = data
+    if replace_rebuilt and (context or fits) and not data:
+        raise click.UsageError("--replace-rebuilt replaces reduced files: give --data.")
+    if (reduction is not None or combined is not None) and not runs:
+        raise click.UsageError(
+            "--reduction and --combined choose what --run pulls of a measurement: "
+            "give --run."
+        )
     if not (context or data or fits):
         context = data = fits = True
     if ipts is None:
@@ -1377,12 +1584,28 @@ def run_pull(
             )
         if no_folder:
             click.echo(f"No reduced file is copied. {no_folder}")
-        elif data:
-            _pull_data(
+        elif data and runs:
+            _pull_measurements(
+                project,
                 experiment,
                 folder,
                 path,
+                place,
                 runs=runs,
+                reduction=reduction,
+                combined=combined,
+                replace_rebuilt=replace_rebuilt,
+                dry_run=dry_run,
+                yes=yes,
+            )
+        elif data:
+            _pull_data(
+                project,
+                experiment,
+                folder,
+                path,
+                place,
+                replace_rebuilt=replace_rebuilt,
                 dry_run=dry_run,
                 required=asked_for_data,
             )
@@ -1478,29 +1701,37 @@ def _pull_context(
 
 
 def _pull_data(
+    project: Path,
     experiment: Any,
     folder: Path | None,
     path: str,
+    place: str,
     *,
-    runs: tuple[int, ...],
+    replace_rebuilt: bool = False,
     dry_run: bool,
     required: bool,
 ) -> None:
     """Each reduced file on Tiled the data folder lacks, copied in from the
-    experiment at *path*. Tiled holding none stops the pull when the reduced
-    files are *required*, and is said when they are not."""
-    from nr_workbench.tiled.data import (
-        AUTOREDUCTION,
-        REDUCED,
-        plan_pull,
-        pull,
-        reduced_files,
-    )
+    experiment at *path*, and each it holds of an earlier reduction than
+    Tiled's newest, replaced (:func:`_carry_out`). Tiled holding none stops
+    the pull when the reduced files are *required*, and is said when they are
+    not."""
+    from nr_workbench.tiled.data import AUTOREDUCTION, REDUCED, run_of
+    from nr_workbench.tiled.manifest import refresh
     from nr_workbench.tiled.server import TiledSyncError
 
     assert folder is not None
-    found = reduced_files(experiment) if experiment is not None else None
-    if found is None:
+    settings = _pull_settings(project)
+    manifest = refresh(
+        project,
+        experiment,
+        place,
+        folder=folder,
+        planned=_planned(_catalog(project)),
+        wanted=settings.reduction,
+        combined=settings.combined,
+    )
+    if manifest.tree is None:
         absent = (
             f"Neither {path}/{REDUCED} nor {path}/{AUTOREDUCTION} is on Tiled, "
             "or shared with this login"
@@ -1509,21 +1740,324 @@ def _pull_data(
             raise TiledSyncError(f"{absent}: nothing was copied.")
         click.echo(f"{absent}: no reduced file to copy.")
         return
-    where = f"{path}/{found.tree}"
-    missing, held = plan_pull(found.files, folder, runs=runs)
-    click.echo(
-        f"{where} -> {folder}: {len(missing)} file(s) to copy, {held} held "
-        "already (left as they are: delete one to copy it again)"
+    files = [f for name, f in manifest.files().items() if run_of(name) is not None]
+    sorted_out = _sorted_out(files, folder, replace_rebuilt=replace_rebuilt)
+    _said(f"{path}/{manifest.tree} -> {folder}", files, sorted_out)
+    _carry_out(project, experiment, folder, sorted_out, dry_run=dry_run)
+
+
+def _pull_measurements(
+    project: Path,
+    experiment: Any,
+    folder: Path | None,
+    path: str,
+    place: str,
+    *,
+    runs: tuple[int, ...],
+    reduction: str | None,
+    combined: bool | None,
+    replace_rebuilt: bool = False,
+    dry_run: bool,
+    yes: bool,
+    say: Callable[..., None] = click.secho,
+    confirm: Callable[[list[str]], None] | None = None,
+) -> None:
+    """The files of each measurement one of *runs* is of, of one reduction:
+    each the data folder lacks copied in, and each it holds of an earlier
+    reduction than Tiled's newest replaced (:func:`_carry_out`).
+
+    A run names the measurement it is the first run of, or one of whose
+    segments it measured. The reduction is *reduction* when Tiled has it of
+    the measurement, else the one whose files are here, else ``[tiled.pull]``'s
+    when Tiled has it, else the one Tiled has; the combined file comes only
+    with *combined* (``[tiled.pull]``'s when ``None``). A measurement's second
+    reduction is copied only once the person says so (*yes* for a script):
+    the folder then holds both, which the Experiment page asks a person to
+    settle.
+
+    What it does is said through *say* (``click.secho``'s arguments); the
+    second reduction is asked of *confirm*, given what it warns of, which
+    raises to copy nothing; a question in the terminal when ``None``.
+    """
+    from nr_workbench.tiled.data import AUTOREDUCTION, REDUCED
+    from nr_workbench.tiled.manifest import chosen_reduction, held_reductions, refresh
+
+    assert folder is not None
+    settings = _pull_settings(project)
+    insist = reduction is not None
+    wanted = reduction or settings.reduction
+    combined = settings.combined if combined is None else combined
+    manifest = refresh(
+        project,
+        experiment,
+        place,
+        folder=folder,
+        planned=_planned(_catalog(project)),
+        wanted=wanted,
+        combined=combined,
     )
-    for item in missing:
-        click.echo(f"  + {item.name}")
-    if not missing:
+    if manifest.tree is None:
+        raise click.ClickException(
+            f"Neither {path}/{REDUCED} nor {path}/{AUTOREDUCTION} is on Tiled, or "
+            "shared with this login: nothing was copied."
+        )
+    measurements = manifest.measurements()
+    chosen: dict[int, Any] = {}
+    unknown = []
+    for run in runs:
+        found = measurements.get(run) or next(
+            (m for m in measurements.values() if run in m.runs()), None
+        )
+        if found is None:
+            unknown.append(run)
+        else:
+            chosen[found.run] = found
+    if unknown:
+        said = ", ".join(map(str, unknown))
+        if not chosen:
+            raise click.ClickException(
+                f"Tiled holds no reduced file of run(s) {said}: nothing was copied."
+            )
+        say(f"Tiled holds no reduced file of run(s) {said}.")
+    planned: dict[str, list[Any]] = {"copy": [], "replace": [], "rebuilt": []}
+    second: list[str] = []
+    for first, measurement in sorted(chosen.items()):
+        name = chosen_reduction(measurement, folder, wanted, insist=insist)
+        here = held_reductions(measurement, folder)
+        files = measurement.reductions[name].files(combined=combined)
+        sorted_out = _sorted_out(files, folder, replace_rebuilt=replace_rebuilt)
+        _said(
+            f"{path}/{manifest.tree} -> {folder}: measurement {first} "
+            f"({REDUCTION_SAID[name]})",
+            files,
+            sorted_out,
+            say=say,
+        )
+        for kind, kept in planned.items():
+            kept += sorted_out[kind]
+        if sorted_out["copy"] and here and name not in here:
+            second.append(
+                f"measurement {first}: its {REDUCTION_SAID[here[0]]} files are "
+                f"here, and this copies its {REDUCTION_SAID[name]} files beside them"
+            )
+    if second:
+        for line in second:
+            say(f"  ! {line}", fg="yellow")
+        say(
+            "    The data folder then holds both reductions of it, and the "
+            "Experiment page asks which to use."
+        )
+        if not (yes or dry_run):
+            if confirm is None:
+                click.confirm("Copy the second reduction too?", abort=True)
+            else:
+                confirm(second)
+    _carry_out(project, experiment, folder, planned, dry_run=dry_run, say=say)
+
+
+def _sorted_out(
+    files: list[Any], folder: Path, *, replace_rebuilt: bool = False
+) -> dict[str, list[Any]]:
+    """*files* on Tiled by what a pull does with each: copies it (``copy``),
+    replaces the folder's, of an earlier reduction (``replace``), or rebuilt
+    from the monitor, with *replace_rebuilt* (``rebuilt``); leaves the
+    folder's, rebuilt or like none on Tiled, with which (``left``); or does
+    nothing, the folder holding it (``here``)."""
+    from nr_workbench.tiled.manifest import DIFFERS, HERE, MISSING, REBUILT, state_of
+
+    sorted_out: dict[str, list[Any]] = {
+        "copy": [],
+        "replace": [],
+        "rebuilt": [],
+        "left": [],
+        "here": [],
+    }
+    for file in files:
+        state = state_of(file, folder)
+        if state == MISSING:
+            sorted_out["copy"].append(file)
+        elif state == REBUILT and replace_rebuilt:
+            sorted_out["rebuilt"].append(file)
+        elif state in (REBUILT, DIFFERS):
+            sorted_out["left"].append((file, state))
+        elif state == HERE:
+            sorted_out["here"].append(file)
+        else:
+            sorted_out["replace"].append(file)
+    return sorted_out
+
+
+#: Why a file here is left, by its state.
+_LEFT = {
+    "rebuilt": (
+        "rebuilt here from the monitor's report: left; --replace-rebuilt replaces it"
+    ),
+    "differs": "like no reduction on Tiled: left; delete it to copy Tiled's",
+}
+
+#: Where a pull moves a data folder's rebuilt files, in it, as it copies
+#: Tiled's in their place.
+REBUILT_ASIDE = ".rebuilt"
+
+
+def _said(
+    heading: str,
+    files: list[Any],
+    sorted_out: dict[str, list[Any]],
+    *,
+    say: Callable[..., None] = click.secho,
+) -> None:
+    """What a pull does with *files*, after *heading*, which says from where
+    to where."""
+    copy, stale, left = sorted_out["copy"], sorted_out["replace"], sorted_out["left"]
+    rebuilt = sorted_out["rebuilt"]
+    line = (
+        f"{heading}: {len(copy)} file(s) to copy, {len(files) - len(copy)} held already"
+    )
+    if stale:
+        line += f", {len(stale)} of them of an earlier reduction: replaced"
+    if rebuilt:
+        line += f", {len(rebuilt)} of them rebuilt from the monitor: replaced"
+    say(line)
+    for file in copy:
+        say(f"  + {file.name}")
+    for file in stale:
+        say(f"  ~ {file.name}  (reduced again on Tiled)")
+    for file in rebuilt:
+        say(f"  ~ {file.name}  (rebuilt here: moved to {REBUILT_ASIDE}/)")
+    for file, state in left:
+        say(f"  = {file.name}  ({_LEFT[state]})")
+
+
+def _node_at(experiment: Any, path: str) -> Any:
+    """The node at *path* in the experiment's node.
+
+    Raises:
+        TiledSyncError: It is not there any more: reduced again meanwhile.
+    """
+    from nr_workbench.tiled.server import TiledSyncError
+
+    try:
+        return experiment[path]
+    except KeyError:
+        raise TiledSyncError(
+            f"{path} is no longer on Tiled: reduced again meanwhile? Pull again."
+        ) from None
+
+
+def _read_again(experiment: Any, files: list[Any]) -> dict[str, Any]:
+    """Each of *files* in a facility's ``reduced/``, as its run's reductions
+    read now give it, by name; one its run's newest reduction no longer
+    holds is left out. A file of a project's node is as listed: that node
+    keeps no hashes, and its paths are read, never kept."""
+    from nr_workbench.tiled.data import REDUCED
+    from nr_workbench.tiled.manifest import read_run
+
+    fresh: dict[str, Any] = {}
+    runs: dict[int, Any] = {}
+    for file in files:
+        if not file.path.startswith(f"{REDUCED}/"):
+            fresh[file.name] = file
+            continue
+        if file.run not in runs:
+            runs[file.run] = read_run(experiment, file.run)
+        read = runs[file.run]
+        if read is not None and file.name in read.files:
+            fresh[file.name] = read.files[file.name]
+    return fresh
+
+
+def _carry_out(
+    project: Path,
+    experiment: Any,
+    folder: Path,
+    sorted_out: dict[str, list[Any]],
+    *,
+    dry_run: bool,
+    say: Callable[..., None] = click.secho,
+) -> None:
+    """Do what *sorted_out* says (:func:`_sorted_out`): copy each file on
+    Tiled the data folder lacks; replace each it holds of an earlier reduction
+    than Tiled's newest, only when its bytes are that reduction's still, so
+    nothing edited here is lost; and move each rebuilt from the monitor to
+    :data:`REBUILT_ASIDE`, Tiled's taking its place. Each sample's copy of a
+    replaced file follows, when it is unchanged since nrw copied it
+    (:func:`~nr_workbench.experiment.apply.refresh_copies`), and is named."""
+    from nr_workbench.experiment.apply import ApplyBusy, ApplyRefused, refresh_copies
+    from nr_workbench.tiled.data import Missing, Stale, pull, replace
+    from nr_workbench.tiled.manifest import RE_REDUCED, sha256_of, state_of
+
+    copy, stale, rebuilt = (
+        sorted_out["copy"],
+        sorted_out["replace"],
+        sorted_out["rebuilt"],
+    )
+    if not (copy or stale or rebuilt):
         return
     if dry_run:
-        click.echo("Nothing copied (--dry-run).")
+        say("Nothing copied (--dry-run).")
         return
-    written = pull(missing, folder)
-    click.echo(f"Copied {len(written)} file(s) into {folder}.")
+    # What a file here is replaced by, and whether, is Tiled's to say now:
+    # the manifest, which anything in the project may write, only listed it.
+    fresh = _read_again(experiment, [*stale, *rebuilt])
+    for file in stale:
+        if file.name not in fresh or state_of(fresh[file.name], folder) != RE_REDUCED:
+            say(
+                f"  = {file.name}  (not replaced: Tiled, read again, does not "
+                "have its bytes as an earlier reduction)"
+            )
+    stale = [
+        fresh[f.name]
+        for f in stale
+        if f.name in fresh and state_of(fresh[f.name], folder) == RE_REDUCED
+    ]
+    rebuilt = [fresh.get(f.name, f) for f in rebuilt]
+    if copy:
+        written = pull(
+            [Missing(f.name, _node_at(experiment, f.path)) for f in copy], folder
+        )
+        say(f"Copied {len(written)} file(s) into {folder}.")
+    renewed: dict[str, frozenset[str]] = {}
+    if stale:
+        earlier = {f.name: frozenset(f.earlier) for f in stale}
+        replaced = replace(
+            [
+                Stale(f.name, _node_at(experiment, f.path), f.sha256, earlier[f.name])
+                for f in stale
+            ],
+            folder,
+        )
+        say(f"Replaced {len(replaced)} file(s) of an earlier reduction in {folder}.")
+        renewed.update({name: earlier[name] for name in replaced})
+    if rebuilt:
+        held = {f.name: sha256_of(folder / f.name) for f in rebuilt}
+        replaced = replace(
+            [
+                Stale(
+                    f.name,
+                    _node_at(experiment, f.path),
+                    f.sha256,
+                    frozenset({held[f.name]}),
+                )
+                for f in rebuilt
+            ],
+            folder,
+            aside=folder / REBUILT_ASIDE,
+        )
+        say(
+            f"Replaced {len(replaced)} rebuilt file(s) with Tiled's; they are in "
+            f"{folder / REBUILT_ASIDE}."
+        )
+        renewed.update({name: frozenset({sha}) for name, sha in replaced.items()})
+    if not renewed:
+        return
+    try:
+        refreshed = refresh_copies(project, renewed, folder)
+    except (ApplyBusy, ApplyRefused) as exc:
+        say(f"The samples' copies were not refreshed: {exc}")
+        return
+    for sample, name in refreshed:
+        say(f"  samples/{sample}: its copy of {name} refreshed")
 
 
 def _pull_fits(

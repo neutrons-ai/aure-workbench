@@ -26,6 +26,7 @@ output, rather than raising it, and draws a progress bar for every file.
 from __future__ import annotations
 
 import os
+import secrets
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +43,67 @@ REDUCED = "reduced"
 
 #: A run's newest reduction, in a facility's node.
 LATEST = "latest"
+
+#: Where nrw.toml says what a chosen pull copies of a measurement.
+PULL_TABLE = "tiled.pull"
+
+
+@dataclass(frozen=True)
+class PullSettings:
+    """What a chosen pull copies of a measurement unless told otherwise:
+    ``[tiled.pull]`` in nrw.toml, and these defaults without it.
+
+    Attributes:
+        reduction: Which reduction's segment files: ``"partial"``
+            (``_partial.txt``) or ``"autoreduction"`` (``_autoreduction.dat``).
+        combined: Whether that reduction's combined file too.
+    """
+
+    reduction: str = "partial"
+    combined: bool = False
+
+
+def read_pull_settings(document: Mapping[str, Any]) -> PullSettings:
+    """Read ``[tiled.pull]`` of a parsed ``nrw.toml``.
+
+    Args:
+        document: The parsed file (``ProjectConfig.raw``).
+
+    Returns:
+        The settings; the defaults for what it does not set.
+
+    Raises:
+        ProjectConfigError: A table, key or value is not one this reads: a
+            setting misspelled must not read as one that holds.
+    """
+    from nr_workbench.instrument.reduced import AUTOREDUCTION_DIALECT, PARTIAL_DIALECT
+    from nr_workbench.project.config import ProjectConfigError
+
+    tiled = document.get("tiled", {})
+    if not isinstance(tiled, Mapping):
+        raise ProjectConfigError(f"[tiled] must be a table, not {tiled!r}.")
+    table = tiled.get("pull", {})
+    if not isinstance(table, Mapping):
+        raise ProjectConfigError(f"[{PULL_TABLE}] must be a table, not {table!r}.")
+    unknown = sorted(set(table) - {"reduction", "combined"})
+    if unknown:
+        raise ProjectConfigError(
+            f"[{PULL_TABLE}] sets reduction and combined, not {', '.join(unknown)}."
+        )
+    defaults = PullSettings()
+    reduction = table.get("reduction", defaults.reduction)
+    reductions = (PARTIAL_DIALECT, AUTOREDUCTION_DIALECT)
+    if reduction not in reductions:
+        raise ProjectConfigError(
+            f"[{PULL_TABLE}] reduction is {' or '.join(map(repr, reductions))}, "
+            f"not {reduction!r}."
+        )
+    combined = table.get("combined", defaults.combined)
+    if not isinstance(combined, bool):
+        raise ProjectConfigError(
+            f"[{PULL_TABLE}] combined is true or false, not {combined!r}."
+        )
+    return PullSettings(reduction, combined)
 
 
 @dataclass(frozen=True)
@@ -171,7 +233,7 @@ def _files_in(
 
 
 def plan_pull(
-    files: Mapping[str, OnTiled], folder: Path | None, *, runs: Iterable[int] = ()
+    files: Mapping[str, OnTiled], folder: Path | None
 ) -> tuple[list[Missing], int]:
     """What a pull would copy of *files* into *folder*.
 
@@ -179,16 +241,13 @@ def plan_pull(
         files: The reduced files on Tiled, by name (:attr:`Reduced.files`).
         folder: The data folder; ``None`` when it cannot be worked out, and
             so holds nothing.
-        runs: Only these runs; all of them when empty.
 
     Returns:
         The files to copy, by name; and how many the folder holds already.
     """
-    wanted = set(runs)
     missing, held = [], 0
     for name, file in files.items():
-        run = run_of(name)
-        if run is None or (wanted and run not in wanted):
+        if run_of(name) is None:
             continue
         if folder is not None and (folder / name).exists():
             held += 1
@@ -240,7 +299,7 @@ def pull(missing: Iterable[Missing], folder: Path) -> list[Path]:
     written: list[Path] = []
     for item in missing:
         target = folder / item.name
-        partial = folder / f".{item.name}.nrw-pull"
+        partial: Path | None = None
         try:
             data = content_of(item.node)
             if data is None:
@@ -248,7 +307,7 @@ def pull(missing: Iterable[Missing], folder: Path) -> list[Path]:
                     f"{item.name} on Tiled is not one file: nothing of it was "
                     f"copied. {_before(written)}"
                 )
-            partial.write_bytes(data)
+            partial = _staged(folder, item.name, data)
             if target.exists():
                 continue  # written meanwhile, by the reduction or a person
             os.replace(partial, target)
@@ -261,9 +320,132 @@ def pull(missing: Iterable[Missing], folder: Path) -> list[Path]:
                 f"{target} could not be written: {exc}. {_before(written)}"
             ) from None
         finally:
-            partial.unlink(missing_ok=True)
+            if partial is not None:
+                partial.unlink(missing_ok=True)
         written.append(target)
     return written
+
+
+def _staged(folder: Path, name: str, data: bytes) -> Path:
+    """*data* in a hidden file of *folder* made by this call alone, to be
+    renamed to *name*: its name is new, and it is created only where nothing,
+    a link included, is there already."""
+    partial = folder / f".{name}.{secrets.token_hex(6)}.nrw-pull"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(partial, flags, 0o644)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    return partial
+
+
+@dataclass(frozen=True)
+class Stale:
+    """A file the folder holds that Tiled has a newer reduction of.
+
+    Attributes:
+        name: Its name, there and here.
+        node: Its node on Tiled.
+        sha256: What the newer bytes hash to, as their reduction says;
+            ``None`` when it says nothing.
+        replaces: What the folder's file may hash to for it to be replaced:
+            what an earlier reduction on Tiled hashed to.
+    """
+
+    name: str
+    node: Any
+    sha256: str | None
+    replaces: frozenset[str]
+
+
+def replace(
+    stale: Iterable[Stale], folder: Path, *, aside: Path | None = None
+) -> dict[str, str]:
+    """Replace each of *stale* in *folder* with Tiled's newer bytes, whole,
+    when the folder's file still hashes to one it replaces: a file written
+    meanwhile, by the reduction or a person, is left. With *aside*, a folder
+    in *folder*, the file replaced is moved there first, not written over.
+
+    Returns:
+        The sha256 of the bytes each replaced file held, by name.
+
+    Raises:
+        TiledSyncError: *folder* is not a directory nrw may write, or a file
+            could not be downloaded, or Tiled's bytes are not those its
+            reduction names. The message names what was replaced before it.
+    """
+    import hashlib
+
+    if not writable(folder):
+        raise TiledSyncError(
+            f"{folder} is not a folder nrw can write: create it, or point "
+            "[experiment.source] location at one of yours."
+        )
+    from nr_workbench.fsutil import ConfinementError, confined
+
+    if aside is not None:
+        try:
+            confined(folder, aside)
+        except ConfinementError as exc:
+            raise TiledSyncError(f"{exc} Nothing was replaced.") from None
+    replaced: dict[str, str] = {}
+    for item in stale:
+        target = folder / item.name
+        partial: Path | None = None
+        try:
+            data = content_of(item.node)
+            if data is None:
+                raise TiledSyncError(
+                    f"{item.name} on Tiled is not one file: it was not replaced. "
+                    f"{_replaced_before(replaced)}"
+                )
+            if item.sha256 and hashlib.sha256(data).hexdigest() != item.sha256:
+                raise TiledSyncError(
+                    f"{item.name} on Tiled is not the bytes its reduction names: "
+                    f"reduced again meanwhile? It was not replaced. "
+                    f"{_replaced_before(replaced)}"
+                )
+            partial = _staged(folder, item.name, data)
+            try:
+                held = hashlib.sha256(target.read_bytes()).hexdigest()
+            except OSError:
+                held = None
+            if held not in item.replaces:
+                continue  # written meanwhile, by the reduction or a person
+            if aside is not None:
+                aside.mkdir(exist_ok=True)
+                try:
+                    confined(folder, aside)
+                except ConfinementError as exc:
+                    raise TiledSyncError(
+                        f"{exc} {_replaced_before(replaced)}"
+                    ) from None
+                os.replace(target, aside / item.name)
+            os.replace(partial, target)
+        except http_errors() as exc:
+            raise TiledSyncError(
+                f"{item.name} could not be downloaded: {exc}. "
+                f"{_replaced_before(replaced)}"
+            ) from None
+        except OSError as exc:
+            raise TiledSyncError(
+                f"{target} could not be written: {exc}. {_replaced_before(replaced)}"
+            ) from None
+        finally:
+            if partial is not None:
+                partial.unlink(missing_ok=True)
+        replaced[item.name] = held
+    return replaced
+
+
+def _replaced_before(replaced: Mapping[str, str]) -> str:
+    return (
+        f"{len(replaced)} file(s) were replaced before it; pull again to replace "
+        "the rest."
+    )
 
 
 def _before(written: list[Path]) -> str:

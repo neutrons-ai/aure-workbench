@@ -78,6 +78,7 @@ _RUN_COLUMNS = (
     "include",
     "note",
     "name",
+    "segments",
     "title",
     "start_time",
     "rev",
@@ -399,6 +400,7 @@ def run_fields(entry: RunEntry) -> dict[str, Any]:
         "include": entry.include,
         "note": entry.note,
         "name": entry.name,
+        "segments": entry.segments,
         "title": entry.title,
         "start_time": entry.start_time,
         "rev": entry.rev,
@@ -434,6 +436,7 @@ def _run_from_row(row: dict[str, Any]) -> RunEntry:
             include=_bool(row, "include"),
             note=_text(row, "note"),
             name=_text(row, "name"),
+            segments=_count(row, "segments"),
             title=_text(row, "title"),
             start_time=_text(row, "start_time"),
             rev=_int(row, "rev"),
@@ -505,6 +508,15 @@ def _int(row: dict[str, Any], name: str) -> int:
     return value
 
 
+def _count(row: dict[str, Any], name: str) -> int | None:
+    value = row.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise TypeError(f"{name} is {value!r}, not a count of at least 1")
+    return value
+
+
 def _bool(row: dict[str, Any], name: str) -> bool:
     value = row.get(name)
     if not isinstance(value, bool):
@@ -571,6 +583,7 @@ def _table_bytes(
         "run": pa.int64(),
         "rev": pa.int64(),
         "include": pa.bool_(),
+        "segments": pa.int64(),
     }
     arrays = []
     names = []

@@ -253,6 +253,113 @@ def sync_rebuild() -> Any:
         return jsonify({"error": str(exc)}), 504
 
 
+#: The reductions a person names, as ``nrw tiled data --reduction`` takes them.
+_REDUCTIONS = ("partial", "autoreduction")
+
+
+@api.get("/tiled/data")
+def tiled_data() -> Any:
+    """What Tiled holds of the experiment's reduced files, measurement by
+    measurement, against the data folder, as ``nrw tiled data --json`` lists
+    it; each measurement with its catalog record's ``include`` and ``rev``.
+    ``?reduction=partial|autoreduction`` and ``?combined=1|0`` as the
+    command's options. 403 from a server others can reach; 409 when the
+    server does not sync; 502 when Tiled refuses; 503/504 when it does not
+    answer."""
+    from nr_workbench.tiled.catalog_sync import SyncRefused
+    from nr_workbench.tiled.server import NoServer, TiledSyncError
+
+    refused = _read_only()
+    if refused is not None:
+        return refused
+    reduction = request.args.get("reduction") or None
+    combined = request.args.get("combined")
+    if reduction not in (None, *_REDUCTIONS) or combined not in (None, "", "0", "1"):
+        return jsonify(
+            {"error": "reduction: partial or autoreduction; combined: 1 or 0"}
+        ), 400
+    try:
+        return jsonify(
+            SYNC_CALLS.run(
+                current_app.config["NRW_SYNC"].data,
+                reduction=reduction,
+                combined=None if not combined else combined == "1",
+            )
+        )
+    except (SyncRefused, NoServer) as exc:
+        return jsonify({"error": str(exc)}), 409
+    except TiledSyncError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Busy as exc:
+        return jsonify({"error": str(exc)}), 503
+    except TimedOut as exc:
+        return jsonify({"error": str(exc)}), 504
+
+
+@api.post("/tiled/data/pull")
+def tiled_data_pull() -> Any:
+    """Pull the measurements runs are of into the data folder, as ``nrw tiled
+    pull --data --run`` does: ``{"runs": [run], "reduction": "partial" |
+    "autoreduction" | null, "combined": bool | null, "replace_rebuilt": bool,
+    "yes": bool}``. 409 with ``second``, what it warns of, when it would copy
+    a measurement's second reduction without ``yes``, and when refused; 502
+    when Tiled refuses or a file is not copied; 503/504 when it does not
+    answer."""
+    from nr_workbench.tiled.catalog_sync import SecondReduction, SyncRefused
+    from nr_workbench.tiled.server import NoServer, TiledSyncError
+
+    refused = _read_only() or _not_json()
+    if refused is not None:
+        return refused
+    body = request.get_json()
+    runs = body.get("runs")
+    reduction = body.get("reduction")
+    combined = body.get("combined")
+    replace_rebuilt = body.get("replace_rebuilt", False)
+    yes = body.get("yes", False)
+    if (
+        not isinstance(runs, list)
+        or not runs
+        or not all(type(run) is int and run > 0 for run in runs)
+        or reduction not in (None, *_REDUCTIONS)
+        or not isinstance(combined, bool | None)
+        or not isinstance(replace_rebuilt, bool)
+        or not isinstance(yes, bool)
+    ):
+        return jsonify(
+            {
+                "error": "runs: [run]; reduction: partial, autoreduction or null; "
+                "combined: true, false or null; replace_rebuilt, yes: true or false"
+            }
+        ), 400
+    try:
+        return jsonify(
+            SYNC_CALLS.run(
+                current_app.config["NRW_SYNC"].pull_data,
+                runs,
+                reduction=reduction,
+                combined=combined,
+                replace_rebuilt=replace_rebuilt,
+                yes=yes,
+            )
+        )
+    except SecondReduction as exc:
+        return jsonify({"error": str(exc), "second": exc.warned}), 409
+    except (SyncRefused, NoServer) as exc:
+        return jsonify({"error": str(exc)}), 409
+    except TiledSyncError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Busy as exc:
+        return jsonify({"error": str(exc)}), 503
+    except TimedOut:
+        return jsonify(
+            {
+                "error": "Tiled did not answer in time. The pull may still be "
+                "running: list the measurements again in a moment."
+            }
+        ), 504
+
+
 def _syncing(call: Any) -> Any:
     try:
         return jsonify(SYNC_CALLS.run(call))

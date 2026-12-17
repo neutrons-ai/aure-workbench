@@ -211,6 +211,33 @@ def test_the_facilitys_schemas_say_what_nrw_refuses_in_a_line_another_app_writes
     assert Draft202012Validator(fields[field]).is_valid(value) is kept
 
 
+def test_any_app_may_say_a_runs_place_in_its_measurement_but_not_which_it_is() -> None:
+    """Analysis needs both right, and the facility's programs may write none."""
+    measurement = schema_of(FACILITY_RUN_SPEC, NEUTRONS)["properties"]["measurement"]
+    fields = measurement["properties"]
+
+    assert fields["first_run"][WRITERS] == [FACILITY]
+    assert fields["segment"][WRITERS] == fields["segments"][WRITERS] == [ANY_WRITER]
+    held = {"measurement": {"first_run": 234277, "segment": 2, "segments": 3}}
+    said = not_nrws(
+        FACILITY_RUN_SPEC,
+        {"measurement": {"segment": 3, "segments": 4, "first_run": 234278}},
+        held,
+        NEUTRONS,
+    )
+    assert said == ["measurement.first_run: written by facility alone"]
+
+
+def test_a_measurements_segment_count_has_no_place_in_either_set() -> None:
+    """Kept in the project: the facility's record of each run is where another
+    program reads it."""
+    from nr_workbench.tiled.schema import as_kept, never_written
+
+    assert "segments" in never_written(RUN_SPEC, ISAAC)
+    assert "segments" in never_written(RUN_SPEC, NEUTRONS)
+    assert as_kept([RUN_SPEC], {"run": 234277, "segments": 3}) == {"run": 234277}
+
+
 def test_a_projects_measurements_have_no_name_there() -> None:
     """The isaac set's schemas came first, and stay as they are: a name
     another program wrote there is not read."""
@@ -441,8 +468,8 @@ def test_the_facilitys_record_of_a_run_is_the_facilitys_and_says_its_measurement
         "run",
         "title",
         "start_time",
-        "measurement",
     }
+    assert fields["measurement"]["properties"]["first_run"][WRITERS] == [FACILITY]
 
 
 def test_nrw_may_write_nothing_of_the_facilitys_record_of_a_run() -> None:

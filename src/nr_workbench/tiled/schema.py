@@ -132,7 +132,11 @@ _FIT_APART = {
 #: form. A set or a spec not named writes it as nrw keeps it.
 FORMS: dict[str, dict[tuple[str, str], Form]] = {
     # A measurement's name came after the set's schemas: they stay as they are.
-    ISAAC: {("context-run", "2"): Form(("context-run", "2"), left_out=("name",))},
+    # Its segment count is the catalog's alone in either set: on a facility's
+    # node, the facility's record of each run holds it.
+    ISAAC: {
+        ("context-run", "2"): Form(("context-run", "2"), left_out=("name", "segments"))
+    },
     NEUTRONS: {
         ("context-run", "2"): Form(
             ("context-measurement", "1"),
@@ -141,6 +145,7 @@ FORMS: dict[str, dict[tuple[str, str], Form]] = {
             added={"written_by": "nr-workbench"},
             # The facility's record of the run says them.
             unwritten=("title", "start_time"),
+            left_out=("segments",),
         ),
         ("context-sample", "2"): Form(
             ("context-sample", "3"),

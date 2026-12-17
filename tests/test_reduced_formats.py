@@ -50,6 +50,21 @@ def test_a_combined_curve_is_not_a_segment():
     assert reduced.parse_combined_name(COMBINED) == 234277
 
 
+def test_a_combined_autoreduction_curve_is_canonical_and_never_fitted():
+    """Recognized, so the folder scan lists it; never fitted, because AuRE
+    would read it as a segment."""
+    name = reduced.combined_autoreduction_filename(234277)
+    segments = [
+        reduced.segment_filename(234277, 1, 234277, reduced.AUTOREDUCTION_DIALECT)
+    ]
+
+    assert reduced.canonical_combined_autoreduction(name) == 234277
+    assert reduced.canonical_combined_autoreduction(f"x/{name}") is None
+    assert reduced.canonical_name(name) is None, "a plain data pull leaves it"
+    assert reduced.fitting_names([name]) == []
+    assert reduced.fitting_names([*segments, name]) == segments
+
+
 def test_a_full_path_parses_the_same_as_a_bare_name():
     assert reduced.parse_segment_name(f"/data/steady/{AUTORED}") is not None
 

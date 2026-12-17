@@ -1017,7 +1017,9 @@ def tiled_push_command(**kwargs: object) -> None:
     programs keep on it, unless Tiled's copy changed since the two sides last
     agreed, or while you were asked: that one is held back and named, for
     `nrw tiled sync`; with --overwrite it is written too. A record deleted on
-    Tiled is written again. Records Tiled alone holds stay.
+    Tiled is written again. Records Tiled alone holds stay. On the facility's
+    node, a measurement's segment count goes into the facility's record of
+    each of its runs.
     """
     from nr_workbench.commands.tiled_cmd import run_push
 
@@ -1042,6 +1044,41 @@ def tiled_sync_command(**kwargs: object) -> None:
     run_sync(**kwargs)  # type: ignore[arg-type]
 
 
+@tiled_group.command("data")
+@click.option(
+    "--reduction",
+    type=click.Choice(["partial", "autoreduction"]),
+    help=(
+        "Which reduction: _partial.txt or _autoreduction.dat "
+        "[default: [tiled.pull] reduction in nrw.toml, else partial]."
+    ),
+)
+@click.option(
+    "--combined/--no-combined",
+    default=None,
+    help="Count the combined file too [default: [tiled.pull] combined, else no].",
+)
+@click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON.")
+@click.option("--root", type=click.Path(file_okay=False), help="Project root.")
+def tiled_data_command(**kwargs: object) -> None:
+    """List the experiment's reduced files on Tiled, by measurement.
+
+    Each measurement is named for its first run, and listed with the
+    reduction asked for, its segments, and its state against the data folder:
+    new (none of its files here), partly here, here, re-reduced (Tiled has a
+    newer reduction of a file here), rebuilt here (a file nr-watcher rebuilt
+    from the monitor's report), or differs here (a file like none on Tiled).
+    It is incomplete when Tiled has fewer segments than the catalog says it
+    has (`nrw experiment assign --segments`), or a gap in their numbers. A
+    measurement whose files here are of the other reduction is listed with
+    those. What was read is kept in .nrw/cache/tiled-reduced.json, and only
+    what changed is read again.
+    """
+    from nr_workbench.commands.tiled_cmd import run_data
+
+    run_data(**kwargs)  # type: ignore[arg-type]
+
+
 @tiled_group.command("pull")
 @click.option(
     "--ipts",
@@ -1056,7 +1093,36 @@ def tiled_sync_command(**kwargs: object) -> None:
 @click.option("--data", is_flag=True, help="The experiment's reduced files.")
 @click.option("--fits", is_flag=True, help="The fits, as they were recorded.")
 @click.option(
-    "--run", "runs", type=int, multiple=True, help="Only this run; repeat for more."
+    "--run",
+    "--runs",
+    "runs",
+    type=int,
+    multiple=True,
+    help=(
+        "Only the measurement this run is of, whichever of its runs it is; "
+        "repeat for more."
+    ),
+)
+@click.option(
+    "--reduction",
+    type=click.Choice(["partial", "autoreduction"]),
+    help=(
+        "With --run: its _partial.txt or _autoreduction.dat files [default: the "
+        "one here, else [tiled.pull] reduction in nrw.toml, else partial]."
+    ),
+)
+@click.option(
+    "--combined/--no-combined",
+    default=None,
+    help="With --run: its combined file too [default: [tiled.pull] combined, else no].",
+)
+@click.option(
+    "--replace-rebuilt",
+    is_flag=True,
+    help=(
+        "Move each file nr-watcher rebuilt from the monitor's report to .rebuilt/ "
+        "in the data folder, and copy Tiled's in its place."
+    ),
 )
 @click.option(
     "--into",
@@ -1073,7 +1139,15 @@ def tiled_pull_command(**kwargs: object) -> None:
 
     --context writes Tiled's records into the catalog, Tiled's copy winning.
     --data copies each reduced file the data folder lacks; the folder watcher
-    does the rest. --fits rebuilds each fit as it was recorded, with the
+    does the rest. With --run, it copies the segment files of the measurement
+    each run is of, of one reduction (--reduction), and its combined file
+    with --combined; a measurement's second reduction only once you say so
+    (--yes for a script). A file Tiled has reduced again since it was
+    copied is replaced, when its bytes here are the earlier reduction's; one
+    edited here is left. --replace-rebuilt moves each file nr-watcher rebuilt
+    from the monitor's report to .rebuilt/ in the data folder, and copies
+    Tiled's in its place. A sample's copy of a file replaced follows, when it
+    is unchanged since nrw copied it. `nrw tiled data` lists the measurements. --fits rebuilds each fit as it was recorded, with the
     reduced files it read, and writes its spec and script into its sample's
     models/; `nrw fit run --from` runs it again. After --context or --data,
     the catalog is applied to samples/, as `nrw experiment apply --write`
@@ -1199,6 +1273,62 @@ def agent_brief_command(
         click.echo(json.dumps(described, indent=2))
     else:
         click.echo(described["prompt"], nl=False)
+
+
+@agent_group.command("limits")
+@click.option(
+    "--samples",
+    type=int,
+    default=None,
+    help="Most DREAM samples a session's fit may ask for.",
+)
+@click.option("--burn", type=int, default=None, help="Most burn-in steps.")
+@click.option("--steps", type=int, default=None, help="Most steps.")
+@click.option("--pop", type=int, default=None, help="Largest population.")
+@click.option("--clear", is_flag=True, help="Take every DREAM limit out.")
+@click.option("--write", is_flag=True, help="Write the change [default: only show it].")
+@click.option(
+    "--json", "as_json", is_flag=True, help="Print the limits (and the change) as JSON."
+)
+@click.option(
+    "--root",
+    type=click.Path(exists=True, file_okay=False),
+    default=None,
+    help="The project [default: the one this folder is in].",
+)
+def agent_limits_command(
+    samples: int | None,
+    burn: int | None,
+    steps: int | None,
+    pop: int | None,
+    clear: bool,
+    write: bool,
+    as_json: bool,
+    root: str | None,
+) -> None:
+    """Show or set what an unattended session's DREAM fits may ask for.
+
+    The limits are [agent.limits.dream] in nrw.toml; nrw refuses a session's
+    fit that asks for more. With no option, they are shown. With values, or
+    --clear, the change is shown, and made with --write. Your own fits are
+    never limited.
+    """
+    from nr_workbench.commands.agent_cmd import run_limits
+    from nr_workbench.commands.experiment_cmd import _root
+
+    wanted = {
+        key: value
+        for key, value in (
+            ("samples", samples),
+            ("burn", burn),
+            ("steps", steps),
+            ("pop", pop),
+        )
+        if value is not None
+    }
+    run_limits(
+        root=_root(root), wanted=wanted, clear=clear, write=write, as_json=as_json
+    )
 
 
 @main.command("assess")
@@ -1692,6 +1822,12 @@ def experiment_settings_command(**kwargs: object) -> None:
     "--name",
     default=None,
     help="The measurement's name; empty, it reads as its first run's title.",
+)
+@click.option(
+    "--segments",
+    type=click.IntRange(min=0),
+    default=None,
+    help="How many angle segments the measurement has; 0: nobody knows.",
 )
 @click.option("--exclude", is_flag=True, help="Record the runs as not used.")
 @click.option("--include", is_flag=True, help="Record the runs as used again.")

@@ -95,6 +95,16 @@ def test_a_measurements_name_is_kept(store) -> None:
     assert catalog.runs[RunKey(218386)].name == "Cu/Pt at OCV"
 
 
+def test_a_measurements_segment_count_is_kept(store) -> None:
+    assign(store, 218386, segments=3)
+    assign(store, 218387, sample_id="Sample6")
+
+    runs = ParquetCatalogStore(store.directory, store.cache_dir).load().runs
+
+    assert runs[RunKey(218386)].segments == 3
+    assert runs[RunKey(218387)].segments is None
+
+
 def test_tables_carry_their_schema_and_name(store) -> None:
     import pyarrow.parquet as pq
 

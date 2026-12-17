@@ -651,6 +651,47 @@ def test_peoples_edits_win(expt: Path) -> None:
     assert kept.assignment()[234280][0] == "a"
 
 
+@pytest.mark.parametrize(
+    "fields", [{"segments": 3}, {"name": "Cu, OCV"}, {"include": False}]
+)
+def test_a_run_whose_count_or_name_a_program_set_is_still_placed(
+    expt: Path, fields: dict
+) -> None:
+    """Only a run's sample, type, condition or note make it a person's: a count
+    the watcher records before any assessment, or a name, does not keep it out
+    of a sample."""
+    from nr_workbench.experiment.changelog import HOW_ASSIGN
+    from nr_workbench.experiment.model import RunChange, RunKey
+    from nr_workbench.experiment.workspace import Workspace
+
+    Workspace(expt).store.update(
+        runs=[RunChange(RunKey(234277), 0, fields)], how=HOW_ASSIGN
+    )
+
+    output = _take(expt, _write_answer(expt, _sample("a", 234277, 234280)))
+
+    run = _catalog(expt).runs[RunKey(234277)]
+    assert run.sample_id == "a", output
+    assert all(getattr(run, name) == value for name, value in fields.items())
+    assert "left as a person set it" not in output
+
+
+def test_a_run_a_person_typed_is_left_as_they_set_it(expt: Path) -> None:
+    from nr_workbench.experiment.changelog import HOW_ASSIGN
+    from nr_workbench.experiment.model import RunChange, RunKey
+    from nr_workbench.experiment.workspace import Workspace
+
+    Workspace(expt).store.update(
+        runs=[RunChange(RunKey(234277), 0, {"condition": "OCV"})], how=HOW_ASSIGN
+    )
+
+    output = _take(expt, _write_answer(expt, _sample("a", 234277, 234280)))
+
+    run = _catalog(expt).runs[RunKey(234277)]
+    assert run.sample_id is None and run.condition == "OCV"
+    assert "234277: left as a person set it" in output
+
+
 def test_a_sample_a_person_made_gets_what_they_left_empty_and_stays(
     expt: Path,
 ) -> None:

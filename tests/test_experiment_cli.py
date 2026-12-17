@@ -147,9 +147,32 @@ def test_assign_names_a_measurement_and_an_empty_name_reads_as_its_title(
     assert (entry.name, entry.shown_name) == ("", "S1_air-234277-1.")
 
 
+def test_assign_counts_a_measurements_segments_and_zero_forgets_the_count(
+    expt: Path,
+) -> None:
+    """The count is what its segments are judged against, ahead of the
+    reduced files' own plan."""
+    counted = nrw(
+        "experiment", "assign", "234277", "--segments", "5", "--root", str(expt)
+    )
+    row = {row["run"]: row for row in status(expt)["runs"]}[234277]
+    forgot = nrw(
+        "experiment", "assign", "234277", "--segments", "0", "--root", str(expt)
+    )
+    after = {row["run"]: row for row in status(expt)["runs"]}[234277]
+
+    assert counted.exit_code == 0, counted.output
+    assert forgot.exit_code == 0, forgot.output
+    assert (row["segment_count"], row["n_segments"]) == (5, 5)
+    assert f"{len(row['segments'])} of 5 planned segments so far" in row["reason"]
+    assert after["segment_count"] is None
+    assert "of 5 planned" not in after["reason"]
+
+
 @pytest.mark.parametrize(
     "args,message",
     [
+        (["234277", "--segments", "-1"], "-1"),
         (["234277", "--sample", "S", "--unassign"], "contradict"),
         (["234277", "--exclude", "--include"], "contradict"),
         (["234277"], "Nothing to record"),

@@ -40,7 +40,7 @@ machine: its runs, its samples and its fits.
    enter the code it prints in the browser page that opens. It then makes the
    project in a new folder, `IPTS-34567/`, holding the experiment's samples
    and its fits, and opens its Experiment page in your browser. Reduced data
-   is copied when you choose it: `nrw tiled pull --data --runs RUN`. `Ctrl-C` in the terminal stops the server.
+   is copied when you choose it: on the Experiment page's **On Tiled** panel, or with `nrw tiled pull --data --runs RUN`. `Ctrl-C` in the terminal stops the server.
 
 3. **Open the folder in VS Code** when you want to work on the analysis with
    Claude Code or GitHub Copilot: **File → Open Folder…**, or from the project
@@ -109,7 +109,7 @@ nr-workbench replaces that with:
 | [Fitting with Claude, no coding](docs/with-claude.md) | For a newcomer using the Claude app: install, a first fit, curating fits, and contributing a skill, in six steps |
 | [Getting started](docs/getting-started.md) | One analysis end to end on real data, from an empty folder to a promoted fit |
 | [The Experiment page](docs/experiment.md) | Organizing a beamtime's runs into samples, then fitting and curating fits in `nrw serve` |
-| [Sharing through Tiled](docs/experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled) | `nrw tiled push`, `status`, `sync` and `pull`; the catalog kept in step by `nrw serve` |
+| [Sharing through Tiled](docs/experiment-sources.md#tiled-kept-in-step-by-nrw-serve-and-by-nrw-tiled) | `nrw tiled push`, `status`, `sync`, `data` and `pull`; the catalog kept in step by `nrw serve` |
 | [Linking an existing project to Tiled](docs/tiled-existing-project.md) | A project started before its data was on Tiled, joined to the experiment's node |
 | [Your first fit](docs/first-fit.md) | A first model from AuRE, when you have data and no layer stack yet |
 | [Fitting options](docs/fitting.md) | Choosing a fitter and its settings, for nrw's fits and for AuRE's |

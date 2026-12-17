@@ -201,8 +201,10 @@ nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # ta
   out stays where it was.
 - **People's edits win.** A sample's field whose last change in
   `experiment/changes.jsonl` was not an assessment's is a person's, and is
-  written only while it is empty. A run record a person changed is left as it
-  is. Only a sample an assessment made is removed when no measurement is left
+  written only while it is empty. A run a person placed (set its sample, type,
+  condition or note) is left as it is; a segment count, a name or a title set
+  by a person or another program (`nrw experiment assign --segments`, as
+  nr-watcher does) does not stop an assessment placing it. Only a sample an assessment made is removed when no measurement is left
   in it: its folder goes too when it holds only the untouched scaffold, and is
   otherwise kept and released to you.
 - With `--write` the catalog is written, logged as `nrw experiment answer`, and
@@ -818,6 +820,12 @@ burn = 1000
 steps = 300
 pop = 10
 ```
+
+`nrw agent limits` shows the DREAM table, and `--samples`, `--burn`,
+`--steps` and `--pop` with `--write` set it (`--clear` takes it out), through
+nrw's own editor, so another program, such as a watcher that starts sessions,
+sets them without editing `nrw.toml` itself. Without `--write` it shows the
+change and writes nothing; `--json` prints the limits and the change.
 
 Under `NRW_AGENT`, `nrw fit run` then refuses a fit that asks for more, before
 it starts, and names the limits and where each value came from, so the session
