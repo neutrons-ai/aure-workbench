@@ -97,3 +97,33 @@ that claim is unconfirmed.
    report gives the full id, and say when a short id names several fits.
 3. [ ] Decide whether `nrw ls` and the page mark replicates, since their short
    ids cannot tell them apart.
+
+## 2026-12-18 — cell1-popc-ddecane-1to0: two schema gaps, worked around with `post_build`
+
+**What I was doing.** Writing the model specs for the same task.
+
+**The gaps.** `nrw model validate` flags every `post_build` and asks what was
+needed. Two things, in all five specs:
+
+1. **A solvent volume fraction shared by several layers.** The declared model is
+   "one solvent volume fraction shared by the head and core layers", i.e.
+   `rho_layer(contrast) = (1 - phi)*rho_dry + phi*rho_solvent(contrast)`.
+   `parameters:` can share a parameter or free it, but it cannot build an
+   expression out of two of them, so the arithmetic is verbatim Python.
+2. **One roughness across several layers.** A parameter path addresses one
+   layer, so "one bilayer roughness carried through four lipid interfaces"
+   cannot be said in the spec either. Same for tying the two leaflets'
+   headgroup thickness to one parameter, and for tying the interstitial water's
+   SLD to the bulk solvent's.
+
+Both are ordinary soft-matter modelling, not exotica — a `mixture:` or
+`solvated:` layer kind, and a way to point several layers at one parameter,
+would remove every line of `post_build` written here.
+
+**A trap worth recording while I am at it.** The generated
+`if __name__ == "__main__":` block is emitted *above* the `post_build` code, so
+`python <model>.py` runs `_check_links()` and prints a chi-squared for the model
+**before** `post_build` has rewired it. Under `nrw fit run` the guard does not
+fire and `post_build` does apply, so the two disagree. Each spec's `post_build`
+therefore ends with its own `_check_solvation()` assertion, which runs at import
+and does fire under `nrw fit run`.
