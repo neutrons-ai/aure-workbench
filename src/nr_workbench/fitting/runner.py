@@ -1,7 +1,7 @@
 """Execute a refl1d script and capture its output.
 
-The load-bearing detail is the bumps 1.0.x export workaround documented in
-:func:`run_fit` -- getting that wrong silently discards every uncertainty
+The load-bearing detail is the bumps export workaround documented in
+:func:`_export` -- getting that wrong silently discards every uncertainty
 output, which is exactly the kind of failure this package exists to prevent.
 
 refl1d and bumps are imported inside the functions that use them: importing
@@ -189,9 +189,23 @@ def problem_path(fit_dir: Path) -> Path | None:
     parameters at the fit's values, and its data. ``None`` when the fit left
     none."""
     for path in sorted((Path(fit_dir) / "fit").glob("*.json")):
-        if not path.name.endswith(("-err.json", "-expt.json")):
+        if not path.name.endswith(("-err.json", "-expt.json")) and not (
+            _is_fit_summary(path)
+        ):
             return path
     return None
+
+
+def _is_fit_summary(path: Path) -> bool:
+    """Whether *path* is the ``<model>-fit.json`` that bumps 1.1 writes beside
+    the problem: the optimizer's answer, with no model in it.
+
+    Told by the model's own ``.par`` file, not by the name alone: a model may
+    itself be called ``nifilm-fit``, and ``nifilm-fit.json`` is then its
+    problem.
+    """
+    model = path.name.removesuffix("-fit.json")
+    return model != path.name and path.with_name(f"{model}.par").is_file()
 
 
 #: The classes a problem file may name: those of refl1d's and bumps' own
@@ -432,11 +446,13 @@ def run_fit(
         What the fit produced.
 
     Raises:
-        FitError: If the fit itself fails, or the fitter is not on the menu.
+        FitError: If the fit itself fails, its parameters could not be
+            saved, or the fitter is not on the menu.
     """
     from bumps.fitters import fit as bumps_fit
 
     from nr_workbench.fitters import FITTERS, refuse
+    from nr_workbench.fitting.workers import workers_over_pipes
 
     # Last gate before bumps. The CLI and the spec both check, but this function
     # is also the library entry point, and a fitter that reaches bumps directly
@@ -472,7 +488,7 @@ def run_fit(
     # result into the one fact nobody has.
     converged: bool | None = None
     try:
-        with warnings.catch_warnings(record=True) as caught:
+        with warnings.catch_warnings(record=True) as caught, workers_over_pipes():
             warnings.simplefilter("always")
             result = bumps_fit(problem, **kwargs)
         converged = _read_convergence(caught, method)
@@ -480,8 +496,8 @@ def run_fit(
         if parallel == 1 or not _is_multiprocessing_failure(exc):
             raise FitError(f"Fit failed: {exc}") from exc
         # Losing an hour of fitting to a multiprocessing problem is far worse
-        # than running it slowly. bumps starts a Manager and spawns workers
-        # that re-import __main__, which some environments cannot do.
+        # than running it slowly, and some environments cannot start workers:
+        # no semaphores, or a __main__ that a spawned one cannot import again.
         notify(
             f"Parallel fitting failed ({type(exc).__name__}: {exc}); "
             "falling back to a single CPU."
@@ -502,6 +518,11 @@ def run_fit(
     outcome.models = describe_models(problem)
 
     _export(problem, result, Path(output_dir), outcome, plots=plots)
+    if not outcome.export_ok and "parameters" not in outcome.artifacts:
+        # Nothing of the answer is on disk, so there is no result to call ok.
+        raise FitError(
+            f"The fit ran, but bumps' export saved none of it: {outcome.export_error}"
+        )
     return outcome
 
 
@@ -652,7 +673,7 @@ def _export(
     replaced with no-ops for the duration, and everything else is written
     exactly as before. Pass ``plots=True`` to restore them.
 
-    **Do not pass ``export=`` to ``bumps.fitters.fit``.** In bumps 1.0.x that
+    **Do not pass ``export=`` to ``bumps.fitters.fit``.** Before bumps 1.0.5 that
     path calls ``export_fit(export, problem, result.state, ...)``, forwarding a
     bare ``MCMCDraw`` as the ``fit`` argument. ``export_fit`` then does
     ``getattr(fit, "fit_state", getattr(fit, "state", None))``, which an
@@ -662,14 +683,18 @@ def _export(
     ``export_fit`` ourselves with the ``OptimizeResult`` -- the documented
     usage -- lets it recover ``result.state`` and write everything.
 
-    A failed export is recorded and does not fail the fit: the parameters are
-    already in hand, and losing them because a plot could not be written would
-    be worse than an incomplete record that says so.
+    A failed export is noted in *outcome* rather than raised: bumps writes the
+    parameters early, and losing them because a later file could not be written
+    would be worse than an incomplete record that says so. :func:`run_fit`
+    fails the fit when not even they were saved.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        from bumps.webview.server.api import export_fit
+        try:
+            from bumps.api import export_fit
+        except ImportError:  # bumps 1.0
+            from bumps.webview.server.api import export_fit
 
         with _plots_disabled(problem, enabled=plots):
             export_fit(str(output_dir), problem, result, basename=problem.name)

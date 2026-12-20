@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
+from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,12 +13,16 @@ from nr_workbench.fitting.runner import (
     FitError,
     collect_artifacts,
     load_problem,
+    problem_path,
     track_opened_files,
 )
 
 pytestmark = pytest.mark.integration
 
 pytest.importorskip("refl1d", reason="refl1d is required for runner tests")
+
+#: The installed bumps, as numbers.
+BUMPS = tuple(int(n) for n in re.findall(r"\d+", version("bumps"))[:3])
 
 TRIVIAL = """\
 import os
@@ -167,16 +174,16 @@ def test_our_export_path_writes_the_uncertainty_block(
 
 @pytest.mark.fit
 @pytest.mark.slow
+@pytest.mark.skipif(BUMPS >= (1, 0, 5), reason="bumps 1.0.5 fixed it (bumps/bumps#441)")
 def test_bumps_export_kwarg_still_drops_the_uncertainty_block(
     script_project: Path, tmp_path: Path
 ) -> None:
-    """Pin the bug the workaround exists for, so we notice when it is fixed.
+    """Pin the bug the workaround exists for, on the versions that have it.
 
-    In bumps 1.0.x, ``fit(export=...)`` forwards a bare ``MCMCDraw`` where
+    Before bumps 1.0.5, ``fit(export=...)`` forwards a bare ``MCMCDraw`` where
     ``export_fit`` expects an ``OptimizeResult``, so the uncertainty block is
-    silently skipped. If this test starts failing, bumps has been fixed and
-    ``_export`` can be simplified -- which is worth knowing rather than
-    carrying the workaround forever as folklore.
+    silently skipped. ``_export`` needs its workaround for as long as nrw
+    supports those versions.
     """
     from bumps.fitters import fit as bumps_fit
 
@@ -219,6 +226,73 @@ def test_collect_artifacts_tolerates_a_missing_directory(tmp_path: Path) -> None
     assert collect_artifacts(tmp_path / "nope") == {}
 
 
+@pytest.mark.parametrize("model", ["film", "nifilm-fit"])
+def test_problem_path_is_not_the_summary_bumps_writes_beside_it(
+    tmp_path: Path, model: str
+) -> None:
+    """bumps 1.1 writes ``<model>-fit.json``, which sorts first."""
+    out = tmp_path / "fit"
+    out.mkdir()
+    for suffix in (".par", ".json", "-fit.json", "-err.json", "-1-expt.json"):
+        (out / f"{model}{suffix}").write_text("{}", encoding="utf-8")
+
+    assert problem_path(tmp_path) == out / f"{model}.json"
+
+
+def test_problem_path_of_a_fit_that_left_only_a_summary_is_none(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "fit"
+    out.mkdir()
+    for name in ("film.par", "film-fit.json"):
+        (out / name).write_text("{}", encoding="utf-8")
+
+    assert problem_path(tmp_path) is None
+
+
+def _run_with_an_export_that_fails(
+    monkeypatch: pytest.MonkeyPatch, out: Path, *, after: tuple[str, ...]
+) -> Any:
+    """``run_fit``, when bumps' export writes the files *after* and then fails."""
+    from nr_workbench.fitting import runner
+
+    class Problem:
+        name = "p"
+        models = ()
+
+        def save(self, _basename: str) -> None:
+            """The first thing bumps' export calls."""
+            for name in after:
+                (out / name).write_text("x", encoding="utf-8")
+            raise OSError("disk full")
+
+        def chisq(self) -> float:
+            return 1.0
+
+        def getp(self) -> list[float]:
+            return []
+
+    monkeypatch.setattr("bumps.fitters.fit", lambda *a, **k: object())
+    return runner.run_fit(Problem(), out, method="amoeba", parallel=1)
+
+
+def test_a_fit_whose_parameters_were_not_saved_is_not_a_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An "ok" record with a chi-squared and an empty directory reads as a fit."""
+    with pytest.raises(FitError, match=r"saved none of it: OSError: disk full"):
+        _run_with_an_export_that_fails(monkeypatch, tmp_path, after=())
+
+
+def test_a_fit_whose_parameters_were_saved_outlives_a_later_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    outcome = _run_with_an_export_that_fails(monkeypatch, tmp_path, after=("p.par",))
+
+    assert not outcome.export_ok
+    assert outcome.artifacts == {"parameters": f"{tmp_path.name}/p.par"}
+
+
 def test_parallel_defaults_to_all_cores() -> None:
     """bumps defaults to one CPU; a fit that could use twenty should."""
     import inspect
@@ -238,8 +312,8 @@ def test_parallel_is_part_of_the_recorded_settings() -> None:
 def test_a_worker_pool_failure_falls_back_to_serial(monkeypatch) -> None:
     """Losing an hour of fitting to multiprocessing is worse than running slow.
 
-    bumps starts a Manager and spawns workers that re-import `__main__`, which
-    some environments cannot do. The model is fine; only the pool failed.
+    Some environments cannot start workers. The model is fine; only the pool
+    failed.
     """
     from nr_workbench.fitting import runner
 
@@ -248,7 +322,7 @@ def test_a_worker_pool_failure_falls_back_to_serial(monkeypatch) -> None:
     def fake_fit(problem, **kwargs):
         calls.append(kwargs["parallel"])
         if kwargs["parallel"] != 1:
-            raise EOFError("multiprocessing manager died")
+            raise EOFError("multiprocessing pool died")
         return object()
 
     monkeypatch.setattr("bumps.fitters.fit", fake_fit)

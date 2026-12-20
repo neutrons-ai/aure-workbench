@@ -160,11 +160,12 @@ absorbed by roughness.
 fit(problem, method="dream", export="results/")  # WRONG
 ```
 
-In bumps 1.0.x this silently skips the entire uncertainty block: no `-err.json`,
-no chain, no DREAM diagnostics. It does not warn. Call `export_fit` yourself:
+Before bumps 1.0.5 this silently skips the entire uncertainty block: no
+`-err.json`, no chain, no DREAM diagnostics. It does not warn. Call `export_fit`
+yourself:
 
 ```python
-from bumps.webview.server.api import export_fit
+from bumps.api import export_fit  # bumps 1.0: from bumps.webview.server.api
 
 result = fit(problem, method="dream", samples=100000)
 export_fit("results/", problem, result, basename=problem.name)
