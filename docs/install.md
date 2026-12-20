@@ -196,7 +196,7 @@ about 400 MB of scientific packages. Later installs and upgrades reuse uv's cach
 `install.ps1` is a faithful port of the shell installer and installs the same
 package, but Windows support in nr-workbench itself is newer than the rest of the
 project and is not covered by CI. Scaffolding, model specs, fitting, reporting and
-`nrw serve` are expected to work. Two things are POSIX-only today: the unattended
-assistant session (agent-launcher, which uses process groups and signals) and data
+`nrw serve` are expected to work. Two things are POSIX-only today: an unattended
+Claude Code session, whose sandbox native Windows does not have, and data
 imports that link rather than copy. If you need those, use WSL2 and the Linux
 one-liner.

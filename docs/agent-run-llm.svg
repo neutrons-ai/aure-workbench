@@ -37,7 +37,7 @@
     <rect width="630" height="660" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="2" filter="url(#shadow)"/>
     <rect width="630" height="32" rx="10" fill="#334155"/>
     <rect y="22" width="630" height="10" fill="#334155"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff">one message, on stdin  <tspan fill="#cbd5e1">≈8 KB here</tspan></text>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff">one message  <tspan fill="#cbd5e1">≈8 KB here</tspan></text>
     <text x="14" y="52" font-size="11" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">"You are running unattended during a neutron beamtime, analysing</text>
     <text x="14" y="66" font-size="11" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a"> sample `{sample}` in this nr-workbench project. Nobody will answer</text>
     <text x="14" y="80" font-size="11" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a"> a question until morning."</text>
@@ -152,11 +152,11 @@
     <text x="20" y="128" font-size="10" fill="#64748b">· no --task-file, and ## Fits to perform empty once its</text>
     <text x="20" y="142" font-size="10" fill="#64748b">   &lt;!-- guidance --&gt; is stripped</text>
     <text x="20" y="156" font-size="10" fill="#64748b">· a written report in reports/ already, and no --again</text>
-    <text x="14" y="176" font-size="11" font-weight="700" fill="#334155">agent-launcher run, before the harness starts:</text>
-    <text x="20" y="190" font-size="10" fill="#64748b">· the project's limit not installed: Claude Code's</text>
-    <text x="20" y="204" font-size="10" fill="#64748b">   PreToolUse hook, or OpenCode's plugin and deny rules</text>
+    <text x="14" y="176" font-size="11" font-weight="700" fill="#334155">for whatever runs the brief to refuse, as the brief says:</text>
+    <text x="20" y="190" font-size="10" fill="#64748b">· the project's guard not in place: Claude Code's</text>
+    <text x="20" y="204" font-size="10" fill="#64748b">   PreToolUse hook, or OpenCode's plugins</text>
     <text x="20" y="218" font-size="10" fill="#64748b">· a session already running on this sample</text>
-    <text x="20" y="232" font-size="10" fill="#64748b">· a harness with no turn cap, and no --timeout</text>
+    <text x="20" y="232" font-size="10" fill="#64748b">· a harness with no turn cap, and no time limit</text>
   </g>
   <line x1="440" y1="234" x2="474" y2="234" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow-light)" fill="none"/>
   <line x1="440" y1="340" x2="474" y2="308" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow-light)" fill="none"/>
@@ -170,9 +170,9 @@
     <rect width="490" height="82" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="2" filter="url(#shadow)"/>
     <rect width="490" height="32" rx="10" fill="#334155"/>
     <rect y="22" width="490" height="10" fill="#334155"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff">.nrw/agent/&lt;stamp&gt;-&lt;sample&gt;-prompt.md</text>
-    <text x="14" y="52" font-size="10" fill="#64748b">written before the harness starts: the record of what the</text>
-    <text x="14" y="66" font-size="10" fill="#64748b">session was told. nrw agent brief prints this text alone.</text>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff">nrw agent brief &lt;sample&gt;</text>
+    <text x="14" y="52" font-size="10" fill="#64748b">prints this text alone, for a person to read, or to give to</text>
+    <text x="14" y="66" font-size="10" fill="#64748b">an assistant started in the project with NRW_AGENT=1.</text>
   </g>
   <line x1="1110" y1="181" x2="1146" y2="181" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
   <line x1="1395" y1="222" x2="1395" y2="246" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
@@ -180,17 +180,16 @@
     <rect width="490" height="210" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.5" filter="url(#shadow)"/>
     <rect width="490" height="34" rx="12" fill="#d97706"/>
     <rect y="22" width="490" height="12" fill="#d97706"/>
-    <text x="14" y="23" font-size="13" font-weight="700" fill="#ffffff">agent-launcher run  ·  argv from its driver.py</text>
-    <text x="14" y="54" font-size="11" font-weight="700" fill="#334155">Claude Code, the default</text>
-    <text x="14" y="68" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#44403c">claude -p --max-turns 200 --output-format stream-json</text>
-    <text x="14" y="82" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#44403c">  --verbose --permission-mode dontAsk --settings '&lt;sandbox&gt;' [--model M]</text>
-    <text x="14" y="96" font-size="10" fill="#78716c">the prompt on stdin: named as -p @file, a large prompt never</text>
-    <text x="14" y="110" font-size="10" fill="#78716c">reached the model (2026-10-04)</text>
-    <text x="14" y="130" font-size="11" font-weight="700" fill="#334155">OpenCode, --harness opencode</text>
-    <text x="14" y="144" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#44403c">opencode run [--standalone] --format json --auto [--model]</text>
-    <text x="14" y="158" font-size="10" fill="#78716c">the prompt on stdin; no turn cap, so --timeout is required</text>
-    <text x="14" y="178" font-size="10" fill="#334155"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#44403c">AGENT_LAUNCHER_HARNESS</tspan><tspan fill="#78716c"> swaps the binary (a wrapper is fine); the</tspan></text>
-    <text x="14" y="194" font-size="10" fill="#334155"><tspan fill="#78716c">session runs with </tspan><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#44403c" font-weight="700">NRW_AGENT=1</tspan><tspan fill="#78716c"> in its environment, and none of nrw's keys</tspan></text>
+    <text x="14" y="23" font-size="13" font-weight="700" fill="#ffffff">the brief  ·  nrw agent brief &lt;sample&gt; --json</text>
+    <text x="14" y="54" font-size="11" font-weight="700" fill="#334155">one JSON object, for a program that runs sessions</text>
+    <text x="14" y="74" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">prompt</text><text x="126" y="74" font-size="10" fill="#78716c">this text, to be given to the harness as it is</text>
+    <text x="14" y="90" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">harnesses</text><text x="126" y="90" font-size="10" fill="#78716c">claude, opencode: where the session can run</text>
+    <text x="14" y="106" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">turns</text><text x="126" y="106" font-size="10" fill="#78716c">200 at most; OpenCode has no turn cap, so it needs a time limit</text>
+    <text x="14" y="122" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">env</text><text x="126" y="122" font-size="10" fill="#78716c">sets NRW_AGENT=1, and drops nrw's keys and settings</text>
+    <text x="14" y="138" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">unreadable</text><text x="126" y="138" font-size="10" fill="#78716c">.env, ~/.nrw, ~/.aure and a Tiled login</text>
+    <text x="14" y="154" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">guard</text><text x="126" y="154" font-size="10" fill="#78716c">what the project must hold: the hook, or the plugins</text>
+    <text x="14" y="170" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">result</text><text x="126" y="170" font-size="10" fill="#78716c">what must be written: a report in samples/&lt;id&gt;/reports/</text>
+    <text x="14" y="186" font-size="10.5" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="700" fill="#44403c">records</text><text x="126" y="186" font-size="10" fill="#78716c">.nrw/agent/: where the prompt and the transcript are kept</text>
   </g>
   <line x1="1395" y1="456" x2="1395" y2="480" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" fill="none"/>
   <g transform="translate(1150, 480)">
@@ -224,12 +223,12 @@
     <text x="24" y="162" font-size="10" fill="#64748b">before promoting anything."</text>
   </g>
   <rect x="40" y="1126" width="1600" height="152" rx="12" fill="#faf5ff" stroke="#7c3aed" stroke-width="2" filter="url(#shadow)"/>
-  <text x="60" y="1154" font-size="14" font-weight="700" letter-spacing="1" fill="#6d28d9">THE SAME SESSION, STARTED OTHER WAYS</text>
+  <text x="60" y="1154" font-size="14" font-weight="700" letter-spacing="1" fill="#6d28d9">OTHER WAYS TO A SESSION</text>
   <rect x="60" y="1170" width="419" height="94" rx="6" fill="#f5f3ff" stroke="#c4b5fd"/>
     <text x="72" y="1188" font-size="11" font-weight="700" fill="#6d28d9">another program</text>
     <text x="72" y="1202" font-size="10" fill="#64748b">Anything that can run a command can start a session:</text>
-    <text x="72" y="1216" font-size="10" fill="#64748b">for example, one that runs agent-launcher for each</text>
-    <text x="72" y="1230" font-size="10" fill="#64748b">measurement as it is ready, one session at a time.</text>
+    <text x="72" y="1216" font-size="10" fill="#64748b">it takes the brief, and what to run next from</text>
+    <text x="72" y="1230" font-size="10" fill="#64748b">nrw experiment tasks, one session at a time.</text>
   <rect x="495" y="1170" width="364.3" height="94" rx="6" fill="#f5f3ff" stroke="#c4b5fd"/>
     <text x="507" y="1188" font-size="11" font-weight="700" fill="#6d28d9">--task-file</text>
     <text x="507" y="1202" font-size="10" fill="#64748b">The task is given, not read from sample.md: the</text>
@@ -241,11 +240,11 @@
     <text x="887.3" y="1216" font-size="10" fill="#64748b">written report: the prompt's last sections tell it</text>
     <text x="887.3" y="1230" font-size="10" fill="#64748b">to read that report and do only what is left.</text>
   <rect x="1255.7" y="1170" width="364.3" height="94" rx="6" fill="#f5f3ff" stroke="#c4b5fd"/>
-    <text x="1267.7" y="1188" font-size="11" font-weight="700" fill="#6d28d9">agent-launcher check</text>
-    <text x="1267.7" y="1202" font-size="10" fill="#64748b">The same command line, --max-turns 1 on Claude Code,</text>
-    <text x="1267.7" y="1216" font-size="10" fill="#64748b">and a one-line probe: "Reply with exactly AGENT-LAUNCHER-OK</text>
-    <text x="1267.7" y="1230" font-size="10" fill="#64748b">and nothing else." One real turn; inside a session it</text>
-    <text x="1267.7" y="1244" font-size="10" fill="#64748b">declines rather than start a second harness.</text>
-  <text x="840" y="1302" font-size="12" text-anchor="middle" fill="#94a3b8">source: nr_workbench/agent/session.py (compose · observe · _prompt) · agent/brief.py · agent/guard.py · templates/harness/claude/ · agent-launcher's driver.py (claude_argv · opencode_argv)</text>
+    <text x="1267.7" y="1188" font-size="11" font-weight="700" fill="#6d28d9">nrw experiment brief</text>
+    <text x="1267.7" y="1202" font-size="10" fill="#64748b">The whole experiment, not one sample: an assessment</text>
+    <text x="1267.7" y="1216" font-size="10" fill="#64748b">places every measurement in a sample and plans the</text>
+    <text x="1267.7" y="1230" font-size="10" fill="#64748b">fits. It writes one answer file, which nrw</text>
+    <text x="1267.7" y="1244" font-size="10" fill="#64748b">experiment answer --write takes into the catalog.</text>
+  <text x="840" y="1302" font-size="12" text-anchor="middle" fill="#94a3b8">source: nr_workbench/agent/session.py (compose · observe · _prompt) · agent/brief.py · agent/guard.py · templates/harness/claude/</text>
   <text x="840" y="1326" font-size="11" text-anchor="middle" fill="#cbd5e1">measured on the Cu/THF reference sample: nrw agent brief Sample6</text>
 </svg>

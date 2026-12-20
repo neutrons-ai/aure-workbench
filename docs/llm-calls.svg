@@ -35,7 +35,7 @@
   <rect x="900" y="116" width="740" height="36" rx="14" fill="#0f766e"/>
   <rect x="900" y="138" width="740" height="14" fill="#0f766e"/>
   <text x="920" y="140" font-size="15" font-weight="700" fill="#ffffff">CODING HARNESS  ·  what an unattended session is</text>
-    <text x="920" y="176" font-size="11" fill="#334155">a tool-using loop: <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">claude</tspan> by default, <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">opencode</tspan>, or what <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">AGENT_LAUNCHER_HARNESS</tspan> names</text>
+    <text x="920" y="176" font-size="11" fill="#334155">a tool-using loop: <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">claude</tspan> or <tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0f172a">opencode</tspan>, started by you or by a program that runs sessions</text>
     <text x="920" y="190" font-size="10" fill="#64748b">it reads files and runs nrw itself; its provider is its own configuration</text>
     <text x="920" y="204" font-size="10" fill="#64748b">(an Anthropic key, Foundry, Bedrock, Vertex …), not the endpoint's</text>
   <text x="840" y="46" font-size="30" text-anchor="middle" font-weight="700" fill="#0f172a">nr-workbench · every command that reaches a language model</text>
@@ -107,22 +107,22 @@
     <rect width="700" height="130" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2" filter="url(#shadow)"/>
     <rect width="700" height="32" rx="10" fill="#0d9488"/>
     <rect y="22" width="700" height="10" fill="#0d9488"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw agent brief &lt;sample&gt;  →  agent-launcher run</tspan></text>
-    <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>one session  ·  up to 200 turns on Claude Code  ·  the prompt on stdin</text>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw agent brief &lt;sample&gt;  →  a fitting session</tspan></text>
+    <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>one session  ·  up to 200 turns on Claude Code</text>
     <text x="14" y="66" font-size="10" fill="#64748b">does the task the scientist declared under ## Fits to perform, or the</text>
     <text x="14" y="80" font-size="10" fill="#64748b">one --task-file gives: fits, notes, a three-tier report, ESCALATIONS.md</text>
-    <text x="14" y="94" font-size="10" fill="#64748b">started by a person, or by another program as each measurement is ready</text>
+    <text x="14" y="94" font-size="10" fill="#64748b">started by a person, or by a program that reads the brief (--json)</text>
     <text x="14" y="114" font-size="10.5" fill="#334155"><tspan fill="#64748b">how the prompt is built  →  </tspan><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#0369a1">agent-run-llm.svg</tspan></text>
   </g>
   <g transform="translate(920, 378)">
-    <rect width="700" height="114" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" filter="url(#shadow)"/>
-    <rect width="700" height="32" rx="10" fill="#94a3b8"/>
-    <rect y="22" width="700" height="10" fill="#94a3b8"/>
-    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">agent-launcher check</tspan></text>
-    <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>1 turn  ·  the same command line, --max-turns 1 on Claude Code</text>
-    <text x="14" y="68" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569">"This is a connectivity check, not a task. Do not use any tool and do not</tspan></text>
-    <text x="14" y="84" font-size="10" font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#334155"><tspan fill="#475569"> read or write any file. Reply with exactly AGENT-LAUNCHER-OK and nothing else."</tspan></text>
-    <text x="14" y="98" font-size="10" fill="#64748b">a real turn on the configured model: it is how an undeployed model is found</text>
+    <rect width="700" height="114" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2" filter="url(#shadow)"/>
+    <rect width="700" height="32" rx="10" fill="#0d9488"/>
+    <rect y="22" width="700" height="10" fill="#0d9488"/>
+    <text x="14" y="22" font-size="13" font-weight="700" fill="#ffffff"><tspan font-family="ui-monospace, 'SF Mono', Menlo, monospace" fill="#ffffff" font-weight="700">nrw experiment brief  →  an assessment session</tspan></text>
+    <text x="14" y="52" font-size="11" fill="#334155"><tspan fill="#0f172a" font-weight="700">calls  </tspan>one session  ·  up to 60 turns on Claude Code</text>
+    <text x="14" y="66" font-size="10" fill="#64748b">places every measurement in a sample, describes each sample, and plans</text>
+    <text x="14" y="80" font-size="10" fill="#64748b">the next fitting sessions: one answer file, and nothing else</text>
+    <text x="14" y="94" font-size="10" fill="#64748b">nrw experiment answer --write takes it into the catalog; your edits win</text>
   </g>
 
   <!-- ================================================================ -->

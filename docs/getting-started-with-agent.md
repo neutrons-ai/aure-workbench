@@ -19,34 +19,23 @@ Three things. Nothing else is required.
    the limits live.
 2. **Write `## Fits to perform`** in the sample's `sample.md`. Without it the
    agent refuses to start.
-3. **`nrw agent brief <sample> --json > brief.json`**, then
-   **`agent-launcher run --brief brief.json`**: nrw says what the session is,
-   and agent-launcher runs it.
+3. **`nrw agent brief <sample>`** — prints what the session is told. Give it
+   to your assistant, or give the whole brief (`--json`) to a program that
+   runs sessions.
 
-You also need agent-launcher installed, and a coding harness on your `PATH` —
-`claude` by default, or set `AGENT_LAUNCHER_HARNESS` to your own command. That
-is the whole list. `agent-launcher check --no-call` says what it found.
+You also need a coding harness: Claude Code's command line, `claude`, or
+OpenCode. That is the whole list. nr-workbench says what a session is for and
+what it may not do; it does not start one, and it does not mind who does.
 
 No Claude Code subscription? You may not need one. It runs on an
-`ANTHROPIC_API_KEY`, or on your institution's own Azure, AWS or GCP account:
-
-```bash
-# Microsoft Foundry, for example -- the whole configuration
-export CLAUDE_CODE_USE_FOUNDRY=1
-export ANTHROPIC_FOUNDRY_RESOURCE=your-resource-name
-export ANTHROPIC_FOUNDRY_API_KEY=your-azure-api-key
-```
-
-agent-launcher passes these through to the harness, so nothing needs
-configuring on this side. Check it with `agent-launcher check`, which makes one
-real call and names the provider, the model that answered and what it cost — a
-deployment that was never created looks exactly like a working setup until
-something asks it a question, and you would rather that happened now than at
-2am. What will *not* work is substituting an `LLM_BASE_URL` completions
-endpoint — that is a text API, and the agent needs a tool-using loop.
-[docs/agent.md](agent.md#you-may-not-need-a-subscription) has Bedrock, Vertex,
-gateways, model pinning, and the reason a daemon needs these set somewhere
-other than your shell profile.
+`ANTHROPIC_API_KEY`, or on your institution's own Azure, AWS or GCP account.
+Claude Code reads that from environment variables, so nothing needs configuring
+on this side: [docs/agent.md](agent.md#you-may-not-need-a-subscription) says
+where they are listed. Ask it one question before you leave it alone for a
+night: a deployment that was never created looks exactly like a working setup
+until something calls it. What will *not* work is substituting an
+`LLM_BASE_URL` completions endpoint — that is a text API, and the agent needs a
+tool-using loop.
 
 **You do not need an LLM endpoint.** `nrw doctor` reports one if you have it
 configured, and `nrw assess`, `nrw model new --from-notes` and `nrw isaac
@@ -87,7 +76,7 @@ to pick up `.claude/settings.json`.
 
 ```bash
 nrw doctor
-agent-launcher check --no-call
+claude --version      # or: opencode --version
 ```
 
 ```
@@ -95,12 +84,7 @@ agent-launcher check --no-call
   ✓ skills        19 installed: analysis-provenance, analyst-handoff, …
 ```
 
-```
-  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude
-```
-
-The last line is the one that matters here: a session needs the harness on
-`PATH`.
+A session needs the harness on `PATH`, where whatever starts it can find it.
 
 ### 3. Say what you want fitted
 
@@ -170,35 +154,42 @@ was filled in. That is reading the prompt doing its job.
 
 ### 5. Run it
 
+**With your own assistant.** Start it in the project folder, and give it the
+prompt from step 4:
+
+```bash
+NRW_AGENT=1 claude
+```
+
+`NRW_AGENT=1` tells nrw an assistant is driving it. The limits hold either way:
+they are in the project.
+
+**With a program that runs sessions.** Give it the brief, which holds the
+prompt, the limits and what the session must produce
+([its fields](agent.md#the-brief-for-a-program-that-runs-sessions)):
+
 ```bash
 nrw agent brief Cu1 --json > brief.json
-agent-launcher run --brief brief.json
 ```
 
-It prints what it is doing as it goes — the tool and roughly what it is
-pointed at, nothing it said or read:
+Either way, the session works with the commands you would type. This one took
+49 turns and 15 minutes:
 
 ```
-  · session started
-  · Read      samples/Cu1/sample.md
-  · Read      skills/reflectometry/nrw-model-spec/SKILL.md
-  · Bash      nrw data features samples/Cu1/data/steady/REFL_218386_1_218386_par…
-  · Write     samples/Cu1/models/cu-thf-backrefl.yaml
-  · Bash      nrw model validate samples/Cu1/models/cu-thf-backrefl.yaml
-  · Bash      nrw model generate samples/Cu1/models/cu-thf-backrefl.yaml
-  · Bash      nrw fit run samples/Cu1/models/cu-thf-backrefl.py --method amoeba
-  · Bash      nrw assess 20260810-211523Z-43667719
-  · Bash      nrw note 20260810-211523Z-43667719 -m "What I tested: a minimal 3-…
-  · done in 916s, 49 turns
-Session Cu1 finished (exit 0); transcript .nrw/agent/20260810-210331Z-Cu1.jsonl
-  result: samples/Cu1/reports/cu1-what-the-fits-show-plain.md
-  result: samples/Cu1/reports/cu1-what-the-fits-show-si.md
-  result: samples/Cu1/reports/cu1-what-the-fits-show-technical.md
+Read      samples/Cu1/sample.md
+Read      skills/reflectometry/nrw-model-spec/SKILL.md
+Bash      nrw data features samples/Cu1/data/steady/REFL_218386_1_218386_par…
+Write     samples/Cu1/models/cu-thf-backrefl.yaml
+Bash      nrw model validate samples/Cu1/models/cu-thf-backrefl.yaml
+Bash      nrw model generate samples/Cu1/models/cu-thf-backrefl.yaml
+Bash      nrw fit run samples/Cu1/models/cu-thf-backrefl.py --method amoeba
+Bash      nrw assess 20260810-211523Z-43667719
+Bash      nrw note 20260810-211523Z-43667719 -m "What I tested: a minimal 3-…
 ```
 
-`--quiet` turns that off; the transcript records everything either way.
-
-One session, one sample, and it exits. It does not wait for anything.
+One session, one sample. It does not wait for anything. To have a whole
+experiment planned and fitted session by session, see
+[docs/agent.md](agent.md#the-whole-experiment-assessment-then-fits).
 
 ### What it leaves behind
 
@@ -238,17 +229,10 @@ standard as yours. There is no badge marking a fit as an agent's:
 `agent: true` would only invite trusting one record more than another. Judge
 the fit by the fit.
 
-`nrw agent brief` takes `--again`, to describe a session even though the
-sample already has a written report, and `--task-file`. `agent-launcher run`
-takes the rest:
-
-| | |
-|---|---|
-| `--dry-run` | Print the prompt; start nothing |
-| `--turns N` | Cap on harness turns (default 200) |
-| `--model NAME` | Model to run (default: the harness's own) |
-| `--timeout SECONDS` | Kill the session after this long (required for OpenCode, which has no turn cap) |
-| `--harness NAME` | `claude` (the default) or `opencode` |
+For a second session, `nrw agent brief` takes `--again`, to describe one even
+though the sample already has a written report, and `--task-file`, to give it a
+task other than the one in `sample.md`. Which model runs, and for how long, is
+set where the session is started.
 
 ### 6. Read what it did
 
@@ -344,13 +328,12 @@ an agent told only "no" retries.
 |---|---|
 | It refuses to start | `## Fits to perform` is empty. That is the design, not a bug. |
 | It refuses: the sample already holds a written report | the task looks answered. Say what is left under `## Fits to perform`, or pass `--again` to `nrw agent brief` for a deliberate second pass |
-| It refuses: a session is already analysing the sample | `agent-launcher status --records .nrw/agent` shows what is running; `agent-launcher stop <sample> --records .nrw/agent` ends it |
-| It refuses with OpenCode: no turn cap | pass `--timeout <seconds>`; `--turns` does nothing there |
-| `agent-launcher run` says the harness is missing | `claude` is not on `PATH`; `agent-launcher check --no-call` confirms |
+| A session in OpenCode runs on and on | OpenCode has no turn cap, so the brief's `turns` does nothing there: give it a time limit where you start it |
+| A session fails as soon as it starts | Start the harness by hand in the project (`claude`): it says whether it is installed and can reach its model |
 | The prompt is missing a check | run the command it names (`nrw data reconcile`, `nrw check`) directly and compare |
 
-Transcripts are under `.nrw/agent/`, one prompt and one `.jsonl` per session.
-They are gitignored, because a transcript contains everything the session saw.
+The transcripts of sessions a program ran are under `.nrw/agent/`, one prompt
+and one `.jsonl` per session. They are gitignored, because a transcript contains everything the session saw.
 
 ---
 
@@ -360,4 +343,4 @@ They are gitignored, because a transcript contains everything the session saw.
   the evidence behind the split
 - [docs/getting-started.md](getting-started.md) — the same analysis done by
   hand, end to end, which is worth doing once before delegating it
-- `nrw agent --help`, and agent-launcher's README
+- `nrw agent --help` and `nrw experiment --help`

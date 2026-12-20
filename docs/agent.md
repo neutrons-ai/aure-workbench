@@ -37,8 +37,11 @@ Two results from that corpus say the same thing from the other side:
 So the checks report; the harness decides; you promote. What this package adds
 around the harness is three things: **observations** it reads before it starts,
 **limits** it cannot talk past, and a **brief** that says what one session is
-for. agent-launcher runs the session a brief describes, bounded, and keeps its
-transcript.
+for.
+
+nr-workbench does not start the session. Its commands answer whoever asks, a
+person or a program, and everything a session needs to be told, and held to, is
+in what they print.
 
 ---
 
@@ -57,15 +60,14 @@ nrw init            # in an existing project, this is safe and idempotent
 
 That writes `.claude/settings.json`, which is where the limits live. A project
 scaffolded before this existed will not have it; `nrw init` adds it without
-touching anything you have edited. Check the harness with:
+touching anything you have edited. To see that the limits answer:
 
 ```bash
-agent-launcher check --no-call
+nrw agent guard --command "nrw promote abc123 --reason test"     # refused
 ```
 
-```
-  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude
-```
+The session itself needs a coding harness: Claude Code or OpenCode (see
+[Choosing an assistant](#choosing-an-assistant)).
 
 ### 2. Say what you want fitted
 
@@ -115,26 +117,26 @@ where each part of it comes from.
 
 ### 4. Run one session
 
-nr-workbench describes the session; agent-launcher runs it:
+A session covers one sample, once. Start it yourself, or have a program do it.
+
+**Yourself:** start your assistant in the project folder, with `NRW_AGENT` set,
+and give it the prompt that `nrw agent brief Sample4` prints:
+
+```bash
+NRW_AGENT=1 claude
+```
+
+`NRW_AGENT` tells nrw that an assistant is driving it: the judging is left to
+the assistant ([below](#the-agent-does-not-need-an-llm-endpoint)), and a fit is
+held to the project's [fit limits](#compute-during-a-beamtime).
+
+**A program:** give it the whole brief.
 
 ```bash
 nrw agent brief Sample4 --json > brief.json
-agent-launcher run --brief brief.json
 ```
 
-```
-Session Sample4 finished (exit 0); transcript .nrw/agent/20260810-231402Z-Sample4.jsonl
-```
-
-This is one session over one sample, and it exits. Deciding when to start
-one, and over which sample, is left to whoever runs it: a person, or a program
-that asks `nrw experiment tasks` what to run next (see
-[the whole experiment](#the-whole-experiment-assessment-then-fits)).
-
-The brief holds the prompt, the task, the files and folders the session may not
-read, the variables it may not have, the guard its project must hold, and where
-its report goes. The prompt and the full transcript are kept under
-`.nrw/agent/`. `nrw agent brief` takes:
+`nrw agent brief` takes:
 
 | | |
 |---|---|
@@ -142,10 +144,35 @@ its report goes. The prompt and the full transcript are kept under
 | `--again` | Describe a session even though the sample already has a written report |
 | `--task-file FILE` | The session's task, in place of `## Fits to perform` |
 
-`agent-launcher run` takes the rest: `--turns N` (default 200, from the brief),
-`--model NAME`, `--timeout SECONDS` (required for OpenCode, which has no turn
-cap), `--harness claude|opencode`, and `--dry-run`. Its README lists how each
-exit status ends a session.
+Deciding when to start a session, and over which sample, is left to whoever
+runs it. `nrw experiment tasks` says what to run next (see
+[the whole experiment](#the-whole-experiment-assessment-then-fits)).
+
+### The brief, for a program that runs sessions
+
+The brief is one JSON object. It says everything a program needs to run the
+session and to hold it to its limits, so the program needs to know nothing else
+about nr-workbench:
+
+| Field | What it says |
+|---|---|
+| `brief` | The version of this form: 2 |
+| `tool` | The nrw that wrote it |
+| `name` | What the session is called: the sample, or `experiment.assessment`. Run one session of a name at a time |
+| `task` | What was asked for, in the words of whoever asked |
+| `prompt` | Everything the session is told, to be given to the harness as it is |
+| `root` | The project, where the session works |
+| `records` | Where to keep the session's prompt and transcript: `.nrw/agent/` in the project. `nrw handoff` reads them there, as `<time>-<name>-prompt.md` and `<time>-<name>.jsonl` |
+| `harnesses` | The harnesses it can run in, the preferred one first |
+| `turns`, `timeout` | Where to stop it: a cap on turns, and seconds (`null`: nrw sets none) |
+| `env` | Variables to `set`, such as `NRW_AGENT`; to `drop`, the ones nrw's settings files name and its keys; and `empty_dirs`, each to be set to a new, empty folder |
+| `unreadable` | The `files` and `folders` the session may not read |
+| `guard` | What must be in the project for each harness to be held to [the limits](#the-limits), and the command that puts it back |
+| `result` | What the session must write (`written`, `what`), and for an assessment the command that `take`s it |
+
+A program that runs a brief is expected to start nothing when the guard is
+missing, to keep the session from the variables and paths named, to stop it at
+its limits, and to run `take` when the session has written its result.
 
 ---
 
@@ -161,8 +188,8 @@ answer to the catalog's rules, and writes it in.
 ### An assessment session
 
 ```bash
-nrw experiment brief --json > brief.json
-agent-launcher run --brief brief.json
+nrw experiment brief            # its prompt
+nrw experiment brief --json     # the whole brief, for a program
 ```
 
 The prompt carries what a sandboxed session cannot get for itself: every steady
@@ -181,10 +208,10 @@ remove samples for want of their runs.
 
 ### Taking its answer
 
-The brief tells `agent-launcher run` how to take the answer: when the session
-has written it, the launcher runs `nrw experiment answer <file> --write` in the
-project, logs its output beside the transcript, and exits 7 if it fails. By
-hand:
+Once the session has written its answer, `nrw experiment answer <file> --write`
+takes it. The brief gives that command as `result.take`, with `{result}` for
+the answer file, so a program that runs the session can take the answer itself.
+By hand:
 
 ```bash
 nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json          # what it would change
@@ -203,10 +230,10 @@ nrw experiment answer .nrw/assessment/answer-20261214-031500Z.json --write  # ta
   `experiment/changes.jsonl` was not an assessment's is a person's, and is
   written only while it is empty. A run a person placed (set its sample, type,
   condition or note) is left as it is; a segment count, a name or a title set
-  by a person or another program (`nrw experiment assign --segments`, as
-  nr-watcher does) does not stop an assessment placing it. Only a sample an assessment made is removed when no measurement is left
-  in it: its folder goes too when it holds only the untouched scaffold, and is
-  otherwise kept and released to you.
+  by a person or a program (`nrw experiment assign --segments`) does not stop
+  an assessment placing it. Only a sample an assessment made is removed when no
+  measurement is left in it: its folder goes too when it holds only the
+  untouched scaffold, and is otherwise kept and released to you.
 - With `--write` the catalog is written, logged as `nrw experiment answer`, and
   applied as `nrw experiment apply --write` does. The assessment is written to
   `ASSESSMENT.md` at the project root for you to read, and kept in
@@ -244,25 +271,14 @@ lists what to do next, and changes nothing:
 Each task gives `brief`, the command line that prints its session's brief, and
 an assessment also `take`, the one that takes its answer, where `{result}`
 stands for the answer file. They are run in the project, `root`. The
-assessment's brief carries the same `take`, and `agent-launcher run` runs it
-itself. Which sessions
-ran, whether to retry one that failed, and waiting out a usage limit are left to
-the program that runs them. `agent-launcher process <project>` is one: with
+assessment's brief carries the same `take`, which is run once.
 
-```toml
-# ~/.agent-launcher.toml
-[tools.nrw]
-tasks = ["nrw", "experiment", "tasks", "--json"]
-
-[tools.nrw.sessions]
-fit = 10
-assessment = 0
-```
-
-it runs the tasks one session at a time, asking again after each, until none
-is left (agent-launcher's `docs/tasks.md`). The loop is: assess, fit the first sample in the
-plan, assess again with what that fit found, and so on until the plan has
-nothing more to fit.
+Whoever runs the first task and asks again after each session, a person or a
+program, gets the whole loop: assess, fit the first sample in the plan, assess
+again with what that fit found, and so on until the plan has nothing more to
+fit. nrw keeps no record of which sessions ran. Whether to retry one that
+failed, how many to allow, and waiting out a usage limit are for whoever runs
+them.
 
 ---
 
@@ -421,8 +437,7 @@ this package does not do, because the measurement says a good harness beats
 one we would write.
 
 So an unattended session needs a harness. `LLM_BASE_URL` will not stand in
-for it, and agent-launcher's error says so rather than leaving you to conclude the install is
-broken.
+for it.
 
 ### The harness can be the endpoint
 
@@ -439,8 +454,8 @@ LLM_PROVIDER=claude_code
 ```
 
 No key, no base URL. Whatever `claude` is already authenticated with — a
-subscription, `ANTHROPIC_API_KEY`, or the Foundry / Bedrock / Vertex variables
-below — is what the endpoint uses, so a machine set up for unattended sessions
+subscription, `ANTHROPIC_API_KEY`, or your organisation's cloud account
+(below) — is what the endpoint uses, so a machine set up for unattended sessions
 needs nothing further.
 
 **What this is for.** `nrw aure run` drives AuRE's own state machine, which
@@ -471,166 +486,18 @@ using your organisation's own cloud credentials and billing. If your
 institution already has an Azure, AWS or GCP account with Claude models
 enabled, that is enough.
 
-All of it is selected by environment variables, and agent-launcher passes the
-provider variables through to the harness. So there is nothing to configure
-in nr-workbench: set the provider variables in your shell (or in the daemon's
-unit file — see the warning below) and the agent uses them.
-
-#### Microsoft Foundry
-
-In the [Foundry portal](https://ai.azure.com/), create a resource and a
-deployment for each Claude model you want, noting the deployment names. Then:
-
-```bash
-export CLAUDE_CODE_USE_FOUNDRY=1
-export ANTHROPIC_FOUNDRY_RESOURCE=your-resource-name
-export ANTHROPIC_FOUNDRY_API_KEY=your-azure-api-key
-```
-
-Omit the API key to use Microsoft Entra ID instead — Claude Code falls back to
-the Azure default credential chain, so `az login` works locally and a managed
-identity works on a server.
-
-**Pin your model versions.** Foundry has no startup model check, so an
-unpinned alias that is not deployed in your account fails at the first
-request rather than at launch. Set these to *your deployment names*:
-
-```bash
-export ANTHROPIC_DEFAULT_OPUS_MODEL='claude-opus-4-8'
-export ANTHROPIC_DEFAULT_SONNET_MODEL='claude-sonnet-5'
-export ANTHROPIC_DEFAULT_HAIKU_MODEL='claude-haiku-4-5'
-```
-
-This matters more for a beamtime than for interactive use: a wrong model name
-surfaces at 2am as a session that failed on turn one.
-
-#### Amazon Bedrock
-
-```bash
-export CLAUDE_CODE_USE_BEDROCK=1
-export AWS_REGION=us-east-1
-```
-
-Authentication uses your normal AWS credentials.
-
-#### Google Cloud's Agent Platform (Vertex)
-
-```bash
-export CLAUDE_CODE_USE_VERTEX=1
-export CLOUD_ML_REGION=us-east5
-export ANTHROPIC_VERTEX_PROJECT_ID=your-project-id
-```
-
-#### Behind a gateway or proxy
-
-A corporate proxy is `HTTPS_PROXY`. An LLM gateway is `ANTHROPIC_BASE_URL`, or
-the provider-specific `ANTHROPIC_FOUNDRY_BASE_URL` /
-`ANTHROPIC_BEDROCK_BASE_URL` / `ANTHROPIC_VERTEX_BASE_URL`. With Bedrock or
-Vertex, add `CLAUDE_CODE_SKIP_BEDROCK_AUTH=1` or
-`CLAUDE_CODE_SKIP_VERTEX_AUTH=1` when the gateway handles cloud auth itself.
-
-#### Check it before the beam does
-
-```bash
-agent-launcher check
-```
-
-This makes a real call. `agent-launcher check --no-call` reports what is
-*configured* — the binary it found, the variables that are set — and a
-deployment name that was never created, an expired key and a gateway that
-resolves but refuses all look configured. `check` runs the command line a
-session runs, capped at one turn, and reports the provider it selected, the
-model that actually answered, and what the call cost:
-
-```
-  provider  microsoft foundry
-            CLAUDE_CODE_USE_FOUNDRY=1
-            ANTHROPIC_FOUNDRY_RESOURCE=your-resource-name
-            ANTHROPIC_FOUNDRY_API_KEY=set (32 chars, ...9f2c)
-            ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-4-8
-
-  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude
-  ✓ call      answered
-              model    claude-opus-4-8
-              took     3.6s, $0.0333
-```
-
-Keys are never printed, only their length and last four characters — enough to
-tell two apart, not enough to use one. It exits non-zero when a check fails, so
-it belongs in whatever script you run before a beamtime. `--model NAME` tests
-a specific deployment, which is the way to verify each of your
-`ANTHROPIC_DEFAULT_*_MODEL` pins actually exists before an overnight run finds
-out for you. `--brief brief.json` also checks that session's guard,
-environment and unreadable paths.
-
-`nrw check-llm` makes the same kind of call to the other language model, the
-endpoint. Nothing an unattended session does needs that one: that is the
-distinction the top of this section is about.
-
-The call is a real turn against your default model, so it costs what
-that model costs — a few cents. Probing something cheap would defeat the
-purpose: an undeployed model pin is precisely the failure being looked for.
-
-Claude Code's own `/status`, typed in an interactive session, reports the same
-provider and resource without making a call.
-
-> **A daemon has no shell profile.** A session started by a daemon (under
-> launchd, systemd or cron) does not read `.bashrc` or `.zshrc`, so provider variables
-> set there are invisible to it. Put them in the unit file, the plist, or a
-> wrapper script named by `AGENT_LAUNCHER_HARNESS`. This is the most likely reason an
-> agent that works by hand does nothing overnight.
-
-These variable names are current as of writing and come from Claude Code's own
-documentation — [Microsoft Foundry](https://code.claude.com/docs/en/microsoft-foundry),
+All of it is selected by environment variables that Claude Code reads, so there
+is nothing to configure in nr-workbench: set them where the session is started.
+Claude Code's documentation lists them, for
+[Microsoft Foundry](https://code.claude.com/docs/en/microsoft-foundry),
 [Amazon Bedrock](https://code.claude.com/docs/en/amazon-bedrock),
-[Vertex](https://code.claude.com/docs/en/google-vertex-ai),
-[LLM gateways](https://code.claude.com/docs/en/llm-gateway). Those pages are
-the authority; this one will go stale first.
+[Vertex](https://code.claude.com/docs/en/google-vertex-ai) and
+[LLM gateways](https://code.claude.com/docs/en/llm-gateway). A brief never asks
+for them to be dropped, unless `.env`, `~/.nrw` or `~/.aure` names them.
 
-#### Which model the session uses
-
-`agent-launcher run --model NAME` passes straight through to the harness. On a
-third-party provider that is a *deployment name*, not an Anthropic model ID.
-Leave it off and the harness uses whatever your `ANTHROPIC_DEFAULT_*_MODEL`
-pinning resolves to.
-
-### Or point us at a different harness
-
-```bash
-export AGENT_LAUNCHER_HARNESS="my-agent"                       # a name or a path
-export AGENT_LAUNCHER_HARNESS="claude --settings /etc/site.json"   # or a command
-export AGENT_LAUNCHER_HARNESS="$HOME/bin/harness-wrapper"      # or a wrapper script
-```
-
-`agent-launcher check --no-call` reports what resolved, and marks it when the
-override is in play:
-
-```
-  ✓ harness   Claude Code 2.1.156 at ~/.local/bin/claude --settings /etc/site.json  [AGENT_LAUNCHER_HARNESS]
-```
-
-**What we promise, and what we do not.** Claude Code is the only harness this
-is tested against. The contract your command has to meet is:
-
-```
-<harness> -p --max-turns N --output-format stream-json --verbose
-          --permission-mode dontAsk --settings '<json>' [--model M]   < prompt
-```
-
-…reading the prompt from stdin as UTF-8, and emitting Claude Code's
-newline-delimited JSON events on stdout, also UTF-8. A wrapper script that translates those arguments is the
-intended seam. One was verified end to end while the prompt was still named as
-`-p @<prompt-file>`; a wrapper written for that form must read stdin now,
-because Claude Code stops delivering a named file's text once it is large.
-
-If your harness emits a different event format, agent-launcher's progress
-lines go quiet rather than failing. The transcript, the fits and the records
-are unaffected, because those come from `nrw` commands, not from
-the harness's output.
-
-**The limit depends on the harness.** The `PreToolUse` hook is Claude Code's
-mechanism, so a different harness must provide its own equivalent; without
-one, nothing refuses these commands to it.
+`/status`, typed in an interactive Claude Code session, reports the provider in
+use without making a call. `nrw check-llm` calls the other language model, the
+endpoint. Nothing an unattended session does needs that one.
 
 ### Choosing an assistant
 
@@ -647,30 +514,25 @@ Sites that cannot install Claude Code, or that need to point an assistant at a
 locally hosted model, want OpenCode: it takes a provider and model in its own
 `opencode.json` rather than being tied to one vendor.
 
-Two things to know. **agent-launcher runs a session in Claude Code or
-OpenCode** (`--harness opencode`), each limited by its own guard: Claude Code's
-`PreToolUse` hook, or OpenCode's guard plugin and deny rules.
-OpenCode has no turn cap, so a session there needs `--timeout`, and refuses to
-start without one rather than run unbounded. A session that an event started
-rather than a person, as a watcher's are, runs only in Claude Code, which has a
-sandbox. And **narrowing the set never
-deletes anything**: files for an assistant you drop stay on disk, and nrw stops
-updating them, because a scientist may have edited them.
+Three things to know.
+
+- **A session can run in Claude Code or OpenCode**, and its brief names both.
+  Each is limited by its own guard: Claude Code's `PreToolUse` hook, or
+  OpenCode's guard plugin and deny rules. Any other harness must provide its
+  own equivalent; without one, nothing refuses these commands to it.
+- **OpenCode holds a session less tightly.** It has no turn cap, so the brief's
+  `turns` does nothing there and the session needs a time limit. It has no
+  sandbox, so nothing enforces the brief's `unreadable`.
+- **Narrowing the set never deletes anything**: files for an assistant you drop
+  stay on disk, and nrw stops updating them, because a scientist may have
+  edited them.
 
 ### OpenCode
 
 `nrw init --harness opencode` scaffolds a project OpenCode can work in: an
 `AGENTS.md` it reads directly, an `opencode.json` naming the shared workflow
 file and denying `nrw promote`, a dispatcher per skill in `.opencode/agents/`,
-and the guard plugin below. `agent-launcher run --harness opencode` runs a
-session there.
-
-```bash
-nrw agent brief Sample4 --json > brief.json
-agent-launcher run --brief brief.json --harness opencode --timeout 7200
-agent-launcher run --brief brief.json --harness opencode --timeout 7200 \
-    --model anthropic/claude-sonnet-4-5
-```
+and the guard plugin below.
 
 **The limits are two.** `.opencode/plugins/nrw-guard.js` hooks
 `tool.execute.before` and shells out to `nrw agent guard`, so every bash command
@@ -685,42 +547,19 @@ deny rules do **not** match was refused by the plugin under `--auto`, and with
 the plugin disabled via `--pure` the deny rules refused `nrw promote` on their
 own.
 
-**OpenCode 2 needs its own plugin file, and its own server.** Measured on
-2.0.22:
-
-- **The plugin.** It refuses to load `nrw-guard.js`, and says so only in its own
-  log, so a project with that file alone has no plugin guard at all under
-  OpenCode 2. `.opencode/plugins/nrw-guard-opencode2.js` is the same guard in the
-  form OpenCode 2 loads: a default export with an `id` and a `setup`, hooking
-  the tool's `execute.before`. The tool that runs a command is now `shell`, not
-  `bash`. The two files cannot be merged into one, because OpenCode 1 calls
-  every export as a function. Each version therefore warns about the other's
-  file in its log, which is expected. The brief names both as OpenCode's
-  guard, so a session does not start if either is missing; `nrw init` writes
-  both.
-- **The server.** By default, `opencode run` hands the session to a shared
-  background service, and the session belongs to the service. Killed at its
-  timeout, the `opencode run` that had been started went away, and the
-  session's command still ran. With `--standalone`, each session gets a private
-  server that exits with it, so agent-launcher passes `--standalone` to any OpenCode
-  that does not report version 1. A command already running when a session is
-  stopped can still finish, as with Claude Code.
-
-**`--turns` does nothing here.** `opencode run` has no `--max-turns` equivalent,
-so an OpenCode session is bounded by the clock and nothing else.
-`agent-launcher run --harness opencode` therefore *requires* `--timeout`, and says so rather than
-letting `--turns` look like a limit it is not. This is a genuinely weaker
-guarantee than the Claude Code path and is worth knowing before leaving one
-running overnight.
-
-One smaller difference: `--model` wants `provider/model`, e.g.
-`anthropic/claude-sonnet-4-5`, not a bare model name. The prompt goes in on
-stdin, as it does for Claude Code: `opencode run` takes its message
-positionally, and a composed session prompt is far past what belongs in argv.
+**OpenCode 2 needs its own plugin file** (measured on 2.0.22). It refuses to
+load `nrw-guard.js`, and says so only in its own log, so a project with that
+file alone has no plugin guard at all under OpenCode 2.
+`.opencode/plugins/nrw-guard-opencode2.js` is the same guard in the form
+OpenCode 2 loads: a default export with an `id` and a `setup`, hooking the
+tool's `execute.before`. The tool that runs a command is `shell` there, not
+`bash`. The two files cannot be merged into one, because OpenCode 1 calls every
+export as a function. Each version therefore warns about the other's file in
+its log, which is expected. `nrw init` writes both, and the brief names both as
+OpenCode's guard.
 
 One sharp edge: **`opencode --pure` skips external plugins**, and therefore
-skips the guard. Nothing here passes it, but a site wrapping `opencode` in its
-own script should not add it.
+skips the guard. Do not start a session with it.
 
 ### If you only have an endpoint
 
@@ -737,63 +576,41 @@ since those only step aside when a harness is driving.
 
 ## Permissions and the sandbox
 
-A Claude Code session runs with `--permission-mode dontAsk` and, through
-`--settings`, inside Claude Code's sandbox. Headless has nobody to approve a
-prompt: a 45-turn run with only a `deny` list spent every turn being told
-**"This command requires approval"**, then tried to write itself a
-`.claude/settings.local.json` to get out. `dontAsk` refuses whatever is not
-allowed instead of waiting, and the sandbox is what lets a command run.
+A brief says what its session may not have. Enforcing it is the part of
+whatever runs the session, with the harness's sandbox where it has one.
 
-Inside the sandbox, a command:
+- **Files it may not read:** `~/.nrw`, `~/.aure`, the project's `.env`, and a
+  Tiled login (`~/.cache/tiled`, `~/Library/Caches/tiled`).
+- **Variables it does not get:** every variable `.env`, `~/.nrw` or `~/.aure`
+  names, and nrw's own keys, wherever their values came from. A site's proxy is
+  never among them. Nothing a session does needs nrw's keys: nrw steps aside
+  from its language model when a harness drives it.
+- **A Tiled login:** `TILED_CACHE_DIR` is to be a new, empty folder, so that a
+  Tiled client in the session finds no login to act with.
 
-- cannot read `~/.nrw`, `~/.aure`, the project's `.env`, or a Tiled login
-  (`~/.cache/tiled`, `~/Library/Caches/tiled`);
-- cannot write the project's `.claude/settings.json` or
-  `.claude/settings.local.json`, where its own limits are;
-- has no network.
+Nothing a session does needs the network, so it can run with none. It can also
+run where a command may write only inside the project. This is what nrw does in
+Claude Code's sandbox:
 
-A fit in a session runs on one CPU: bumps' worker pool cannot start inside the
-sandbox, and `nrw fit run` falls back, saying so. Allowing the pool's Unix
-socket is not enough, measured: each worker then fails to lower its own
-priority, and a DREAM fit waits forever.
+- **A fit runs on one CPU.** bumps' worker pool cannot start inside the
+  sandbox, and `nrw fit run` falls back, saying so. Allowing the pool's Unix
+  socket is not enough, measured: each worker then fails to lower its own
+  priority, and a DREAM fit waits forever.
+- **Caches go in the project.** The brief sets numba's compile cache, otherwise
+  kept beside bumps' installed source, to `.nrw/cache/numba`, and matplotlib's
+  to `.nrw/cache/matplotlib`.
+- **Skills come without their dispatchers.** The sandbox keeps a command from
+  writing `.claude/agents/`, so `nrw skills add` installs each skill without
+  them and says so. The session reads the `SKILL.md`; the same command run by
+  you adds the dispatchers.
 
-numba's compile cache, which it would otherwise keep beside bumps' installed
-source, goes in the project's `.nrw/cache/numba`, and matplotlib's in
-`.nrw/cache/matplotlib`.
-
-Claude Code's sandbox also keeps a command from writing `.claude/agents/`, so
-`nrw skills add` in a session installs each skill without its dispatchers and
-says so. The session reads the `SKILL.md`; the same command run by you adds
-the dispatchers.
-
-The Read, Edit and Write tools are outside the sandbox and get the same
-paths as permission rules, and edits only inside the project. These add to
-the project's `.claude/settings.json`, so its `deny` list and the
-`nrw agent guard` hook still refuse what they refuse:
+The project's own `.claude/settings.json` holds beside the sandbox: its `deny`
+list and the `nrw agent guard` hook still refuse what they refuse.
 
 ```
 CALL:   Bash {"command": "nrw promote abc123 --reason test"}
 RESULT: PreToolUse:Bash hook error: Refused by nr-workbench (promote): …
 ```
-
-Measured with claude 2.1.273, by a session told to try each of these: without
-the sandbox, `python3 -c` read `~/.aure` past a deny rule on it, `curl`
-reached the internet, and the session wrote its own
-`.claude/settings.local.json`. With it, all three were refused, and a real
-session ran its fit and wrote its report.
-
-A session's environment leaves out what those files hold: every variable
-`.env`, `~/.nrw` or `~/.aure` names, and nrw's own keys, wherever their values
-came from. It keeps the harness's own provider settings (`ANTHROPIC_*`,
-`CLAUDE_CODE_*`, `AWS_*` and the like) and a site's proxy. Nothing a session
-does needs nrw's keys: nrw steps aside from its language model when a harness
-drives it.
-
-**On Linux, the sandbox needs `bubblewrap` and `socat`** (for example
-`sudo apt install bubblewrap socat`). Without them a session fails to start
-rather than run unconfined; `agent-launcher check` shows the same failure.
-Native Windows has no sandbox (WSL2 does), so a Claude Code session cannot run
-there.
 
 ---
 
@@ -823,8 +640,8 @@ pop = 10
 
 `nrw agent limits` shows the DREAM table, and `--samples`, `--burn`,
 `--steps` and `--pop` with `--write` set it (`--clear` takes it out), through
-nrw's own editor, so another program, such as a watcher that starts sessions,
-sets them without editing `nrw.toml` itself. Without `--write` it shows the
+nrw's own editor, so another program can set them without editing `nrw.toml`
+itself. Without `--write` it shows the
 change and writes nothing; `--json` prints the limits and the change.
 
 Under `NRW_AGENT`, `nrw fit run` then refuses a fit that asks for more, before
@@ -846,13 +663,13 @@ program wrote through nrw's own editor.
 
 ## When it goes wrong at 3am
 
-A session runs with nobody watching, so how it ends is deliberate:
+A session runs with nobody watching, so decide beforehand how it ends:
 
-- A **session that hangs** is killed at agent-launcher's `--timeout`, and killed as a process
-  group, so the `refl1d` fit it started dies with it rather than carrying on
-  writing into the project.
-- A **session that fails** for any other reason is reported, and its
-  transcript under `.nrw/agent/` says what it did up to then.
+- **Give it a time limit.** The brief caps its turns, not its hours.
+- **Stop it as a process group**, so the `refl1d` fit it started dies with it
+  rather than carrying on writing into the project.
+- **Keep its transcript** where the brief's `records` says, `.nrw/agent/`. It
+  says what a session that failed did up to then, and `nrw handoff` reads it.
 
 ---
 

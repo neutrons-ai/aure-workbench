@@ -137,8 +137,8 @@ def check_llm_command(as_json: bool) -> None:
     calls the endpoint `nrw assess`, `nrw model new --from-notes` and `nrw isaac
     export` use. Exits non-zero when it did not answer, or is not configured.
 
-    An unattended session does not use this endpoint; `agent-launcher check`
-    makes a live call to a session's harness.
+    An unattended session does not use this endpoint: its harness has a model
+    of its own.
     """
     from nr_workbench.commands.check_llm import run_check_llm
 
@@ -1066,8 +1066,8 @@ def tiled_data_command(**kwargs: object) -> None:
     Each measurement is named for its first run, and listed with the
     reduction asked for, its segments, and its state against the data folder:
     new (none of its files here), partly here, here, re-reduced (Tiled has a
-    newer reduction of a file here), rebuilt here (a file nr-watcher rebuilt
-    from the monitor's report), or differs here (a file like none on Tiled).
+    newer reduction of a file here), rebuilt here (a file rebuilt from the
+    monitor's report), or differs here (a file like none on Tiled).
     It is incomplete when Tiled has fewer segments than the catalog says it
     has (`nrw experiment assign --segments`), or a gap in their numbers. A
     measurement whose files here are of the other reduction is listed with
@@ -1120,8 +1120,8 @@ def tiled_data_command(**kwargs: object) -> None:
     "--replace-rebuilt",
     is_flag=True,
     help=(
-        "Move each file nr-watcher rebuilt from the monitor's report to .rebuilt/ "
-        "in the data folder, and copy Tiled's in its place."
+        "Move each file rebuilt from the monitor's report to .rebuilt/ in the "
+        "data folder, and copy Tiled's in its place."
     ),
 )
 @click.option(
@@ -1144,9 +1144,9 @@ def tiled_pull_command(**kwargs: object) -> None:
     with --combined; a measurement's second reduction only once you say so
     (--yes for a script). A file Tiled has reduced again since it was
     copied is replaced, when its bytes here are the earlier reduction's; one
-    edited here is left. --replace-rebuilt moves each file nr-watcher rebuilt
-    from the monitor's report to .rebuilt/ in the data folder, and copies
-    Tiled's in its place. A sample's copy of a file replaced follows, when it
+    edited here is left. --replace-rebuilt moves each file rebuilt from the
+    monitor's report to .rebuilt/ in the data folder, and copies Tiled's in
+    its place. A sample's copy of a file replaced follows, when it
     is unchanged since nrw copied it. `nrw tiled data` lists the measurements. --fits rebuilds each fit as it was recorded, with the
     reduced files it read, and writes its spec and script into its sample's
     models/; `nrw fit run --from` runs it again. After --context or --data,
@@ -1239,9 +1239,9 @@ def agent_brief_command(
 ) -> None:
     """Describe an unattended session over SAMPLE, for a program that runs it.
 
-    With --json, the brief agent-launcher runs a session from: the prompt, the
-    task, what the session may not read or have in its environment, the guard
-    it needs and where its report goes. Without it, the prompt alone.
+    With --json, the whole brief: the prompt, the task, what the session may
+    not read or have in its environment, the guard it needs and where its
+    report goes. Without it, the prompt alone, for you to give an assistant.
 
     The task is `## Fits to perform` in the sample's notes, or --task-file. With
     neither, or when the sample already has a written report and --again is
@@ -1711,8 +1711,8 @@ def experiment_brief_command(**kwargs: object) -> None:
 
     The session places every measurement in a sample, describes each sample,
     and plans the next fitting sessions. It writes one answer file under
-    .nrw/assessment/ and changes nothing else. With --json, the brief
-    agent-launcher runs it from; without it, the prompt alone.
+    .nrw/assessment/ and changes nothing else. With --json, the whole brief,
+    for a program; without it, the prompt alone.
     """
     from nr_workbench.commands.experiment_cmd import run_brief
 

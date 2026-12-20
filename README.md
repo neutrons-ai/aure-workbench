@@ -55,8 +55,7 @@ machine: its runs, its samples and its fits.
    it needs a Claude account. To use Claude for **Quick fit with AuRE** and for
    the unattended agent, also install the
    [Claude Code command line](https://code.claude.com/docs/en/setup), `claude`:
-   neither can use the copy inside the extension. The unattended agent also
-   needs agent-launcher, which runs its sessions. Fitting itself needs none of
+   neither can use the copy inside the extension. Fitting itself needs none of
    these.
 
 To get what others have pushed since, paste the same line again, or run
@@ -126,11 +125,11 @@ Working. The scaffold and skills, the provenance spine, the tNR assessment
 tools, the model spec and generator, the web UI — its Experiment page, fit
 curation and ISAAC publishing included — and the data tools are all
 implemented, along with `nrw pack`, `nrw note`, `nrw assess`, `nrw isaac
-export` and `push`, and `nrw tiled`. For the unattended agent, `nrw agent
-brief` and `nrw experiment brief` describe a session over a sample and an
-assessment of the whole experiment for agent-launcher to run, `nrw experiment
-answer` takes an assessment's answer into the catalog, and `nrw experiment
-tasks` says what to run next.
+export` and `push`, and `nrw tiled`. For unattended sessions, whatever runs
+them, `nrw agent brief` and `nrw experiment brief` describe one over a sample
+and an assessment of the whole experiment, `nrw experiment answer` takes an
+assessment's answer into the catalog, and `nrw experiment tasks` says what to
+run next.
 
 ## Development
 

@@ -345,8 +345,7 @@ Run the whole loop again on a different sample, and measure rather than judge.
    `statistics = practitioner`, `role = delegates` — so the adaptation is
    visible rather than assumed.
 3. Copy data, write `sample.md` with a `## Fits to perform`.
-4. An unattended session over `<sample>`: `nrw agent brief`, then
-   `agent-launcher run`.
+4. An unattended session over `<sample>`, from `nrw agent brief`.
 5. Start Claude Code with exactly one instruction: *"Take over from the nrw
    agent."* Nothing else. **Do not paste any context.**
 6. Record the acceptance metrics:

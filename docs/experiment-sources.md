@@ -264,7 +264,7 @@ Content-Security-Policy, that only its own scripts run. Other commands that chan
 | `nrw tiled data` | the experiment's reduced files on Tiled, by measurement: the reduction listed, its segments, and its state against the data folder (new, partly here, here, re-reduced, rebuilt here, differs here), and whether Tiled has fewer segments than the catalog says it has; `--reduction`, `--combined` and `--json`. Reads only |
 | `nrw tiled pull --data` | copies the experiment's reduced files the data folder lacks, replaces each it holds of an earlier reduction than Tiled's newest, then applies the catalog to `samples/` |
 | `nrw tiled pull --data --run RUN` | the same for the measurement a run is of, whichever of its runs it is: its segment files of one reduction (`--reduction`), its combined file with `--combined`; `--run` repeats, and is also spelled `--runs` |
-| `nrw tiled pull --data --replace-rebuilt` | also moves each file nr-watcher rebuilt from the monitor's report to `.rebuilt/` in the data folder, and copies Tiled's in its place |
+| `nrw tiled pull --data --replace-rebuilt` | also moves each file rebuilt from the monitor's report to `.rebuilt/` in the data folder, and copies Tiled's in its place |
 | `nrw tiled pull --fits` | rebuilds each fit here as it was recorded, with the reduced files it read and its log of changes, and writes its spec and script into its sample's `models/`; a fit here already is left, and the pull says which of its files Tiled holds differently, who pushed them and when, keeping Tiled's `NOTES.md` and `model.md` in the fit's `history/` beside yours |
 | `nrw tiled pull --ipts IPTS-37740` | outside a project, makes the experiment's project in `IPTS-37740/` once it is found on Tiled, and pulls into it |
 
@@ -464,10 +464,9 @@ holds of it, by the sha256 each reduction's metadata names. One whose bytes
 are an earlier reduction's is replaced with the newest; one like none of them
 (edited here, or reduced elsewhere) is left, and deleting it is how Tiled's
 is copied. A file that appears or changes while the pull runs is left too.
-A file nr-watcher rebuilt from the monitor's report (its `# Reduction
-nr-watcher … (rebuilt from the monitor's reduction report)` line, or
-`"source": "nr-watcher"` in its `# Meta:`) is left, unless
-`--replace-rebuilt`: it is then moved to `.rebuilt/` in the data folder and
+A file another program rebuilt from the monitor's report, as its header says
+(`# Reduction … (rebuilt from the monitor's reduction report)`), is left,
+unless `--replace-rebuilt`: it is then moved to `.rebuilt/` in the data folder and
 Tiled's copied in its place. When a file is replaced, each sample's copy of
 it follows, when the copy is unchanged since nrw copied it; the pull names
 each. A project's node (`autoreduction/`) keeps no hashes: a file it holds is
@@ -512,7 +511,7 @@ second reduction is copied only after **Copy the second reduction too**. The
 files land in the data folder; the page lists them, and applies those of a
 measurement already in a sample to `samples/` as it notices them there. **Exclude** and **Include** set the measurement's
 `include` in the catalog, whether its files are here or not: a measurement
-excluded may still be pulled, by a person or by nr-watcher, and is kept out
+excluded may still be pulled, by a person or a program, and is kept out
 of the samples. The panel is shown on a server bound to this machine, which
 reads Tiled with your login.
 
